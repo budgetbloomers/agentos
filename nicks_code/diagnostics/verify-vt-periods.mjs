@@ -88,7 +88,9 @@ eq('the as-at is frozen at the extract + the rule book\'s offset, so the bucket 
   eq('no clock anywhere in the engine: every "today" is passed in (D5)', src.match(/Date\.now|new\s+Date\s*\(\s*\)|(?:^|[^A-Za-z0-9_$.])Date\s*\(\s*\)/g), null); }
 
 console.log('\n== the holiday calendar is PULSE\'s, byte for byte ==');
-const block = s => { const m = s.match(/\/\* @mirror:sa-holidays start[\s\S]*?\/\* @mirror:sa-holidays end \*\//); return m && m[0]; };
+/* line endings are normalised: with core.autocrlf the two files' working copies differ in CR only by how they were last
+   written — the mirror is about the code, every other byte is still compared */
+const block = s => { const m = s.replace(/\r\n/g, '\n').match(/\/\* @mirror:sa-holidays start[\s\S]*?\/\* @mirror:sa-holidays end \*\//); return m && m[0]; };
 const pulse = block(fs.readFileSync(path.join(REPO, 'nicks_code', 'index.html'), 'latin1'));
 const mine = block(fs.readFileSync(ENGINE, 'latin1'));
 ok('PULSE carries the @mirror:sa-holidays block', !!pulse);

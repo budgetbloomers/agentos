@@ -18,9 +18,76 @@
      Without it the browser stopped parsing the page to compile the whole library
      while the login box was already on screen waiting to be typed into. -->
 <script src="/xlsx.full.min.js" defer></script>
+<!-- COMPOSITE-CORE:BEGIN — a byte-identical copy of nicks_code/composite-core.js (the Node/VT copy); inline so the
+     raw page, file:// and every diagnostic that serves only this file still score. verify-composite-core fails on drift. -->
+<script>
+/* COMPOSITE CORE — the one place a rating's points, score and band are computed (Spec Kit 074).
+ *
+ * The owner, 26 Nov 2026: VT agents' score "must be the same as the agent from vas analytics", with GWP replaced by
+ * fitment. The two ratings measure different things, but they must SCORE the same way: the same 50 % floor, the same
+ * points curve, the same renormalisation over the drivers that could be measured, the same deduction cap and the same
+ * bands. So the arithmetic lives here, once, and both callers use it:
+ *   · PULSE  compositeFor()      → the VAS agent card   (nicks_code/index.html)
+ *   · VTEngine vtComposite()     → the VT agent card    (nicks_code/vt-engine.js)
+ * It was lifted verbatim out of compositeFor (2026-11-26); verify-composite-core.mjs proves the VAS cards are unchanged.
+ *
+ * Pure: no DOM, no clock, no globals read. Loads as window.CompositeCore (PULSE, data-inline) or via require().
+ *
+ *   CompositeCore.score(rules, measures, targets, opts) → { parts, score, adj, band, nextBand, floor, weightScored,
+ *                                                           penaltyTotal, unmeasured, onTarget, weakest }
+ *     rules     { drivers:[{k,w,label}], floor, bands:[{label,min}], combinedCap }
+ *     measures  { <driver k>: value | null }        null = not measured (renormalised away, never a zero)
+ *     targets   { <driver k>: target | null }       null or 0 = no target on file (also not measured)
+ *     opts      { shownFor:{k:v}, shownNote:{k:words}, penalty, cxPoints }
+ */
+(function (root, factory) {
+  var api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api; else root.CompositeCore = api;
+})(typeof self !== 'undefined' ? self : this, function () {
+'use strict';
+
+function score(R, m, t, opts) {
+  opts = opts || {};
+  var F = +R.floor || 0.5, shownFor = opts.shownFor || {}, shownNote = opts.shownNote || {};
+  var raw = 0, wsum = 0;
+  /* NO WORKED SESSION IS NOT A ZERO: a driver with no value or no target is unmeasured, and the measured ones
+     renormalise — an empty file never reads 0 out of 100 and "Needs support". */
+  var parts = R.drivers.map(function (def) {
+    var v = m[def.k], tv = t[def.k];
+    var measured = (v != null && tv != null && tv !== 0);
+    var att = measured ? Math.max(0, Math.min(1, v / tv)) : null;
+    var scaled = measured ? Math.max(0, Math.min(1, (att - F) / (1 - F))) : null;
+    var pts = measured ? Math.round(scaled * def.w * 10) / 10 : 0;
+    if (measured) { raw += pts; wsum += def.w; }
+    return { k: def.k, w: def.w, value: v, target: tv, measured: measured,
+      shown: (!measured && shownFor[def.k] != null) ? Math.round(shownFor[def.k] * 10) / 10 : null,
+      shownNote: (!measured && shownFor[def.k] != null) ? shownNote[def.k] : null,
+      att: measured ? Math.round(att * 1000) / 10 : null, points: pts,
+      available: measured ? Math.round(Math.max(0, def.w - pts) * 10) / 10 : 0,
+      onTarget: measured ? v >= tv : false };
+  });
+  var sc = Math.round(Math.min(100, wsum ? raw / wsum * 100 : 0) * 10) / 10;
+  var penTotal = Math.min(+R.combinedCap || 15, (+opts.penalty || 0) + (+opts.cxPoints || 0));
+  var adj = Math.round(Math.max(0, sc - penTotal) * 10) / 10;
+  var band = (R.bands.filter(function (b) { return adj >= b.min; })[0] || R.bands[R.bands.length - 1]).label;
+  var next = R.bands.slice().reverse().filter(function (b) { return b.min > adj; })[0];
+  var sorted = parts.slice().sort(function (x, y) { return y.available - x.available; });
+  var labelOf = function (k) { var d = R.drivers.filter(function (x) { return x.k === k; })[0]; return (d && d.label) || k; };
+  return { parts: parts, score: sc, adj: adj, band: band, floor: Math.round(F * 100),
+    nextBand: next ? { label: next.label, pointsAway: Math.round((next.min - adj) * 10) / 10 } : null,
+    weightScored: wsum, penaltyTotal: penTotal,
+    unmeasured: parts.filter(function (p) { return !p.measured; }).map(function (p) { return labelOf(p.k); }),
+    onTarget: parts.filter(function (p) { return p.onTarget; }).length,
+    weakest: sorted[0] ? { k: sorted[0].k, label: labelOf(sorted[0].k), available: sorted[0].available } : null };
+}
+
+return { score: score };
+});
+</script>
+<!-- COMPOSITE-CORE:END -->
 <!-- VEHICLE TRACKING (spec 071): its own engine + intake, companion files that work from file:// and that
      tools/prepare-site.js inlines (data-inline) so the deployed page stays one file with one build id. -->
-<script src="vt-engine.js" data-inline></script><script src="vt-workbook.js" data-inline></script><script src="vt-pages.js" data-inline></script><script src="vt-publish.js" data-inline></script><script src="vt-app.js" data-inline></script><script src="vt-charts.js" data-inline></script><script src="vt-dashboard.js" data-inline></script><script src="vt-sheets.js" data-inline></script>
+<script src="vt-engine.js" data-inline></script><script src="vt-workbook.js" data-inline></script><script src="vt-pages.js" data-inline></script><script src="vt-publish.js" data-inline></script><script src="vt-app.js" data-inline></script><script src="vt-charts.js" data-inline></script><script src="vt-dashboard.js" data-inline></script><script src="vt-sheets.js" data-inline></script><script src="vt-targets.js" data-inline></script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
@@ -6009,6 +6076,44 @@ function leadsFor(code){
   }catch(e){ return 0; }
 }
 
+/* THE VT SCORE'S VAS-SIDE INPUTS (Spec Kit 074 — "the kpi must be the same as the agent from vas analytics"). VT agents are
+   on the HR register, the QA evaluations and ViciDial, but not in M (VT is its own module, non-negotiable 16), so their day
+   rows are derived HERE, from the same stores and with the same helpers the VAS fact builder uses — attWeight, dataOnlyDay,
+   excusedShare, attDayCovered — under the dialler rule an unnamed campaign follows (actualShiftsFrom.Courtesy): HDCA = half
+   a shift, terminated = none, otherwise the shift counts only if the agent talked. One difference, by necessity: a day's
+   VT sales are in the VT book, not here, so "had activity" is talk alone (a VT sale is made on the phone). Talk travels in
+   MINUTES. VTEngine.rating scores them through CompositeCore — the VAS card's own function. Read-only. */
+function vtVasInputs(from,to,codes){
+  const want=new Set((codes||[]).map(c=>String(c||'').toUpperCase()).filter(Boolean));
+  const days={}, evals={}, term={};
+  if(!from||!to||from>to||!want.size) return {days, evals, targets:Object.assign({},COMPOSITE_RULES.targets), convMinDataDays:+COMPOSITE_RULES.convMinDataDays||5};
+  for(let d=from; d<=to; d=addDays(d,1)){
+    const att=(S.att&&S.att[d])||{}, calls=(S.calls&&S.calls[d])||{}, ev=(S.evals&&S.evals[d])||{};
+    const covered=attDayCovered(d);
+    for(const code of want){
+      const st=att[code], cd=calls[code], talkSec=cd?(+cd.talk||0):0;
+      const w=(st!=null)?attWeight(st,d):null;
+      if(w===-1&&!term[code]) term[code]=d;
+      let emp=term[code]?0:1, act=(w===0.5)?0.5:(w===-1?0:(talkSec>0?1:0));
+      const active=talkSec>0;
+      if(!covered&&!active){ emp=0; act=0; }
+      if(!emp&&active&&!term[code]) emp=1;
+      if(act>0&&!emp) emp=1;
+      const exc=(emp>0&&!dataOnlyDay(d))?excusedShare(d,st):0;
+      if(exc>0&&!(exc>=1&&active)){ emp-=Math.min(exc,emp); act=Math.min(act,emp); }
+      if(dataOnlyDay(d)){ emp=0; act=0; }
+      if(emp||act||talkSec) (days[code]=days[code]||[]).push({d, emp, act, talk:talkSec/60});
+      for(const v of (ev[code]||[])){ const s=(typeof v==='number'?v:v&&v.s);
+        if(typeof s==='number') (evals[code]=evals[code]||[]).push({d, s, fail:/critical/i.test((v&&v.dec)||'')}); }
+    }
+  }
+  return {days, evals, targets:Object.assign({},COMPOSITE_RULES.targets), convMinDataDays:+COMPOSITE_RULES.convMinDataDays||5};
+}
+/* a cheap change stamp of the three stores vtVasInputs reads, so the VT pages' memo re-models when a new register, dialler
+   or QA file lands */
+function vtVasStamp(){ const n=o=>{ const k=Object.keys(o||{}); return k.length+':'+(k.sort().pop()||''); }; return n(S.att)+'|'+n(S.calls)+'|'+n(S.evals); }
+window.vtVasInputs=vtVasInputs; window.vtVasStamp=vtVasStamp;
+
 function compositeFor(code, agent){
   if(!M) return null;
   const R=COMPOSITE_RULES, F=+R.floor||0.5;
@@ -6143,31 +6248,10 @@ function compositeFor(code, agent){
   const shownNote={ conv:convNote?convNote:(dataDays<CONV_MIN_DAYS
     ?'your month to date so far (sales ÷ unique leads) — scored from the month\'s '+CONV_MIN_DAYS+'th working day, when it means something'
     :'your month to date — sales ÷ your unique leads') };
-  let raw=0,wsum=0;
-  /* NO WORKED SESSION IS NOT A ZERO. An agent published before they have worked a day
-     in the period — a new starter, or the first morning of a month — has nothing to
-     rate. Falling through would hand them 0 out of 100 and the words "Needs support",
-     which is a judgement on an empty file. */
-  const parts=R.drivers.map(def=>{
-    const v=m[def.k], tv=t[def.k];
-    const measured=(v!=null&&tv!=null&&tv!==0);
-    const att=measured?Math.max(0,Math.min(1,v/tv)):null;
-    const scaled=measured?Math.max(0,Math.min(1,(att-F)/(1-F))):null;
-    const pts=measured?Math.round(scaled*def.w*10)/10:0;
-    if(measured){ raw+=pts; wsum+=def.w; }
-    /* THE LABEL, NOTE AND WEIGHT ARE THE SAME FOR EVERY AGENT, so they travel ONCE
-       on the digest as `compositeDrivers` rather than 79 times over. Repeating them
-       per agent added 176 KB to a payload that is pushed every 90 seconds while a
-       VAS tab is open — nearly doubling it to carry seven strings the reader already
-       has. Only the numbers are per-agent. */
-    return {k:def.k,w:def.w,value:v,target:tv,measured,
-      shown:(!measured&&shownFor[def.k]!=null)?Math.round(shownFor[def.k]*10)/10:null,
-      shownNote:(!measured&&shownFor[def.k]!=null)?shownNote[def.k]:null,
-      att:measured?Math.round(att*1000)/10:null, points:pts,
-      available:measured?Math.round(Math.max(0,def.w-pts)*10)/10:0,
-      onTarget:measured?v>=tv:false};
-  });
-  const score=Math.round(Math.min(100,wsum?raw/wsum*100:0)*10)/10;
+  /* THE ARITHMETIC IS CompositeCore.score (nicks_code/composite-core.js, Spec Kit 074) — the one function the VAS
+     card and the VT card both score through, so the two can never drift. No worked session is not a zero: an
+     unmeasured driver leaves the denominator. The label, note and weight travel ONCE on the digest as
+     `compositeDrivers`; only the numbers are per-agent. */
   const r2a=r2aTierOf(fails,qn);
   /* THE COACHING ADJUSTMENT IS NOT MEASURED, AND THAT IS THE CORRECT ANSWER.
      It counts the worst live theme over 30 days and the rules require a
@@ -6178,26 +6262,20 @@ function compositeFor(code, agent){
      renders, so an agent learns the rule before it ever costs them. */
   const cx={points:0,tier:'Not measured',cluster:null,n:0,
     why:'Coaching themes are inferred, not coach-chosen, so none are scored yet.'};
-  const penTotal=Math.min(+R.combinedCap||15,(r2a.penalty||0)+(cx.points||0));
-  const afterPen=Math.max(0,score-penTotal);
+  const C=CompositeCore.score(R,m,t,{shownFor,shownNote,penalty:r2a.penalty,cxPoints:cx.points});
+  const parts=C.parts, score=C.score, penTotal=C.penaltyTotal, wsum=C.weightScored;
   /* THE SIGN-IN BONUS IS GONE (Nick, 2026-08-31: "remove the five points that the agent
      gets for logging in"). It ran from 2026-08-28: one point per weekday an agent opened
      Agent Analytics, up to 5, added after the deductions. The adjusted score is now the
      composite less its deductions and nothing else — a rating measures the work, not
      whether the person looked at the page. Every agent carrying the bonus loses up to five
      points at the next publish; nobody's drivers change. */
-  const adj=Math.round(afterPen*10)/10;
-  const band=(R.bands.find(b=>adj>=b.min)||R.bands[R.bands.length-1]).label;
-  const next=R.bands.slice().reverse().find(b=>b.min>adj);
-  const sorted=parts.slice().sort((x,y)=>y.available-x.available);
+  const adj=C.adj, band=C.band;
   return {rated:win.length>0, score, adj, band, floor:Math.round(F*100),   // the bar changes shade where points start
-    nextBand:next?{label:next.label,pointsAway:Math.round((next.min-adj)*10)/10}:null,
+    nextBand:C.nextBand,
     penalty:r2a.penalty, r2a, cx, cxPenalty:cx.points, penaltyTotal:penTotal,
     parts, weightScored:wsum,
-    unmeasured:parts.filter(p=>!p.measured).map(p=>(R.drivers.find(d=>d.k===p.k)||{}).label||p.k),
-    onTarget:parts.filter(p=>p.onTarget).length,
-    weakest:sorted[0]?{k:sorted[0].k,label:(R.drivers.find(d=>d.k===sorted[0].k)||{}).label||sorted[0].k,
-      available:sorted[0].available}:null,
+    unmeasured:C.unmeasured, onTarget:C.onTarget, weakest:C.weakest,
     window:win.length, windowFrom:win.length?win[0].date:null,
     windowTo:win.length?win[win.length-1].date:null,
     provisional:compositeProvisional(code),   // worked sessions whose money is not confirmed yet — shown, not rated
@@ -8355,12 +8433,12 @@ PAGES.data=()=>{
   const vtOnly = typeof VTApp!=='undefined' && typeof VTApp.on==='function' && !!VTApp.on() && typeof VTStation!=='undefined';
   if(vtOnly) return `<div class="page-head"><h2>Vehicle Tracking · Upload station</h2>
     <div class="sub">the two daily exports build every Vehicle Tracking report — drop each on its own slot, or click Choose file. The type is confirmed from the file's own columns, so a renamed file is fine. Nothing on this page can change a VAS figure.</div></div>
-    ${VTStation.slotsHtml()}${typeof VTPages!=='undefined'?VTPages.receiptsCardHtml():''}`;
+    ${VTStation.slotsHtml()}${typeof VTPages!=='undefined'?VTPages.receiptsCardHtml():''}${typeof VTTargets!=='undefined'?VTTargets.cardHtml():''}`;
   return `${listRefusedBanner()}${listAppliedBanner()}${unattributedBanner()}${staleGrainBanner()}<div class="page-head"><h2>Upload station</h2>
     <div class="sub">one slot per file — drop the file on its slot or click Choose file. Renamed files are fine: the type is confirmed from the file's own columns, and anything dropped on the wrong slot gets filed correctly with a heads-up.</div></div>
   <div class="slots">${slotCards}</div>
   ${largeFileCard()}
-  ${typeof VTStation!=='undefined'?VTStation.slotsHtml():''}${typeof VTPages!=='undefined'?VTPages.receiptsCardHtml():''}
+  ${typeof VTStation!=='undefined'?VTStation.slotsHtml():''}${typeof VTPages!=='undefined'?VTPages.receiptsCardHtml():''}${typeof VTTargets!=='undefined'?VTTargets.cardHtml():''}
   <div class="card"><div class="cardhead"><div><h3>Uploaded files</h3></div></div>${reg}
     <p class="note" style="margin:10px 0 0">Files are recognised by their <b>content</b> — re-uploading a file that's already loaded (even renamed) is skipped automatically, so you can safely upload your whole export folder every day and only new files are added. Daily sources (sales, calls, attendance, QA) <b>append</b> — each file adds to the history as the month builds up; re-uploading the same day/month refreshes it. The <b>Agent List replaces the roster</b> — upload a fresh one as often as agents join, leave or move. Everything saves to the cloud database, and <b>removing a file here removes it from the database too</b>.</p></div>
   ${cov}${ruleChecksCard()}${unHtml}${nrHtml}`;

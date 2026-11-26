@@ -1,7 +1,7 @@
 {
   "_source": "THE VT RULE BOOK OF RECORD (Spec Kit 071). Finalised from specs/071-vehicle-tracking-analytics/rules-draft.json; the evidence for every value is in that draft, spec.md (F1-F12, A1-A12, D7) and specs/vt-analytics/workbook-rules.md. The operative copy is VT_RULES inlined in nicks_code/vt-engine.js (the apps run from file://): every key here that does not start with '_' must equal VT_RULES field by field - nicks_code/diagnostics/verify-vt-rules.mjs fails on drift. Change both together, with a dated _changes[] entry.",
   "_generated": "2026-11-23",
-  "version": "vt-1.4",
+  "version": "vt-2.0",
   "_changes": [
     { "date": "2026-11-23", "by": "Spec Kit 071 Phase B builder", "key": "*", "from": "rules-draft.json (draft 1)", "to": "vt-1.0", "why": "first rule book of record; _evidence prose dropped (it lives in the draft and the spec), _cells kept" },
     { "date": "2026-11-23", "by": "Spec Kit 071 Phase B builder", "key": "vat", "from": 0.15, "to": 1.15, "why": "the draft said 'must equal MTD_RULES.vat', and MTD_RULES.vat is the MULTIPLIER 1.15 (specs/mtd_engine_rules.json reference_data.vat_multiplier); stored the same way so the equality is literal. Fitted value = charge ex VAT x vat" },
@@ -36,7 +36,8 @@
     { "date": "2026-11-25", "by": "Spec Kit 072 Phase A builder", "key": "saleDay.basisPrecedence / saleDay.schedulersData", "from": null, "to": "schedulers_data outranks opening_book and first_seen", "why": "plan U-4: on a Schedulers Data commit every case in the sheet takes col B as its sale date, and sold_basis records which source won so 'why did this case move months?' is a query and not an archaeology. A Schedulers Data commit sets book.openingBookOn with the opening book's EXACT semantics, so model()'s trackFrom, the working-day count and therefore every published SPD and target-achievement figure do not move (plan U-5, risk 2). The merge branch itself is Phase B task B2." },
 
     { "date": "2026-11-25", "by": "Spec Kit 072 Phase B builder (owner decision D1, completing the migration Phase A left additive)", "key": "detection.vtOpeningBook", "from": "the 071 opening-book detection (sheetName Schedulers Data, five headers, takeOnly case number + date, optional)", "to": null, "why": "RETIRED. One sheet, one slot, one detection rule: detect() now answers vtSchedulers for it, parseOpeningBook is gone and 'Opening book (once)' has been removed from the Upload Station. The OLD NAME still answers wherever something already uses it: vt_uploads.kind 'opening_book' stays legal in the database (migration-073 ADDS 'schedulers_data' and never edits the applied 071 CHECK), sold_basis 'opening_book' stays legal and still outranks first_seen, the receipt reads 'Opening book (retired)', and tools/vt-validate.mjs names the slot as retired. detection.vtSchedulers.requireHeaders are the retired key's own five headers, so Ops' VT_SIGNATURES copy is byte-identical and nothing that was refused before stops being refused." },
-    { "date": "2026-11-25", "by": "Spec Kit 072 Phase B builder", "key": "columns.opening / detection.vtSchedulers.readColumns", "from": "columns.opening (caseNumber F, saleDate B)", "to": "readColumns: the ten positions parseSchedulers reads, each checked by name", "why": "columns.opening described a parser that no longer exists; columns.schedulers (072 A2) supersedes it and carries the same two positions. readColumns is what the parser requires BY NAME at its position, which is where a changed sheet layout is caught (the parseBi pattern) - detection stays the five headers that identify the sheet." }
+    { "date": "2026-11-25", "by": "Spec Kit 072 Phase B builder", "key": "columns.opening / detection.vtSchedulers.readColumns", "from": "columns.opening (caseNumber F, saleDate B)", "to": "readColumns: the ten positions parseSchedulers reads, each checked by name", "why": "columns.opening described a parser that no longer exists; columns.schedulers (072 A2) supersedes it and carries the same two positions. readColumns is what the parser requires BY NAME at its position, which is where a changed sheet layout is caught (the parseBi pattern) - detection stays the five headers that identify the sheet." },
+    {"date": "2026-11-26", "by": "owner (\"remove gwp for the score and replace it with fitment\"); built under Spec Kit 074", "key": "rating.drivers / version", "from": "vt-1.4: Target Achievement 50 + Fitment Rate 50, month to date, scored inside vt-engine.js", "to": "vt-2.0: the VAS composite's drivers with both GWP KPIs replaced by ONE Fitment Rate 40 - Fitment Rate 40, Target Achievement 20, QA 20, Conversion 10, Talk Time 5, Attendance 5; the VAS windows; scored by CompositeCore.score", "why": "The owner asked that a VT agent's score use the same KPIs as a VAS agent's, with GWP removed and replaced by fitment. Fitment takes the 40 the two GWP KPIs carried (Avg GWP per Sale 25 + Total GWP 15) as ONE driver, because Fitment Rate plus a Total Fitments driver would count one outcome twice (the rule set on 24 Nov, vt-1.2). QA, Talk Time and Attendance read the same PULSE stores the VAS card does (VT agents are on the HR register, QA evaluations and ViciDial), Conversion divides by unique leads dialled (migration-074), and the arithmetic is the VAS card's own function, so the two scores can never drift."}
   ],
 
   "detection": {
@@ -261,30 +262,39 @@
 
   "rating": {
     "floor": 0.5,
-    "window": "cycle-to-date (cycle.from → last extract)",
+    "window": "per driver, the VAS composite's own windows: Fitment Rate and Conversion business month to date; Target Achievement, QA and Talk Time the last windowSessions worked sessions; Attendance the last windowSessions scheduled shifts",
+    "windowSessions": 5,
     "minCases": 5,
     "minTrackedDays": 5,
     "minInPlayToRate": 1,
     "renormalise": true,
-    "lowerIsBetter": "att = clamp(target / value, 0, 1); value 0 → 1 (kept in the engine; no driver uses it since vt-1.2)",
+    "lowerIsBetter": "att = clamp(target / value, 0, 1); value 0 -> 1 (kept in the engine; no driver uses it since vt-1.2)",
     "points": "round(w * clamp((att - floor) / (1 - floor), 0, 1), 1)",
     "score": "round(min(100, sum(points) / sum(measured w) * 100), 1)",
+    "scoredBy": "CompositeCore.score (nicks_code/composite-core.js) - the very function the VAS agent card scores through",
+    "vasInputs": "targets (targetAch, qa, talk, attendance) and convMinDataDays come from specs/composite_rules.json through PULSE (opts.vas), never copied here; without them those drivers are unmeasured",
+    "workedSession": "a cycle day the agent was employed and actually worked: the dialler rule an unnamed campaign follows (act = talk > 0; HDCA 0.5; terminated 0), Saturdays and public holidays never a shift (dataOnlyDay), excused leave out of Employed (excusedShare) - PULSE's own helpers on S.att + S.calls",
+    "targetAchFallback": "no worked session known (no dialler or register rows for the agent) - sales per working day this month / target, from minTrackedDays tracked days, as vt-1.4",
     "penalties": 0,
     "drivers": [
-      { "k": "targetAch", "label": "Target Achievement", "w": 50, "dir": "higher", "value": "reports.spd", "target": "Agent List Target (AL VT!I) for the cycle's list", "note": "How close your sales per working day come to your target." },
-      { "k": "fitRate", "label": "Fitment Rate", "w": 50, "dir": "higher", "value": "reports.fitRate (MTD in play)", "target": "budgets[cycle].fitment[sub][tenure]", "note": "Out of every 100 of your sales in play this month, how many are fitted. A missed or cancelled sale is a sale not fitted, so it counts here, once." }
+      {"k": "fitRate", "label": "Fitment Rate", "w": 40, "dir": "higher", "window": "month", "value": "reports.fitRate (MTD in play)", "target": "budgets[cycle].fitment[sub][tenure] - an in-app entry for the cycle wins (vt_cycle_targets)", "note": "Out of every 100 of your sales in play this month, how many are fitted. A missed or cancelled sale is a sale not fitted, so it counts here, once."},
+      {"k": "targetAch", "label": "Target Achievement", "w": 20, "dir": "higher", "window": "sessions", "value": "sales on your last windowSessions worked sessions / (Agent List daily target x those sessions) x 100", "target": "the VAS composite's targets.targetAch", "note": "How close your sales on your last five worked days come to your daily target."},
+      {"k": "qa", "label": "QA Score", "w": 20, "dir": "higher", "window": "sessions", "value": "average QA score of the evaluations dated on your last windowSessions worked sessions", "target": "the VAS composite's targets.qa", "note": "Your average QA score on the calls of your last five worked days."},
+      {"k": "conv", "label": "Conversion", "w": 10, "dir": "higher", "window": "month", "value": "sales dated this business month / unique leads dialled this business month x 100 (vt_dialled_leads)", "target": "the cycle's VT conversion target (convTarget, entered in the VT Upload Station); none on file - shown, not scored", "note": "Out of every 100 leads you dialled this month, how many you sold."},
+      {"k": "talk", "label": "Talk Time", "w": 5, "dir": "higher", "window": "sessions", "value": "dialler talk minutes per worked session over your last windowSessions", "target": "the VAS composite's targets.talk", "note": "Your average talk time per worked day."},
+      {"k": "attendance", "label": "Attendance", "w": 5, "dir": "higher", "window": "shifts", "value": "actual / employed shifts over your last windowSessions scheduled shifts x 100", "target": "the VAS composite's targets.attendance", "note": "Being here, on time, for the shifts you were scheduled."}
     ],
     "info": ["missed", "missRate", "missBudget", "cancelled", "canRate", "canBudget", "fitDone"],
     "notScored": {
-      "gwp": "D7-a: Charge Amount x VAT equals RPT GWP on 328/1,104; budget Avg GWP is on the bundle-price basis; SM has no amount",
+      "gwp": "vt-2.0 (owner 2026-11-26): removed from the score and replaced by Fitment Rate - its 40 is the VAS card's Avg GWP per Sale 25 + Total GWP 15",
       "hrsAhead": "D7-b: scheduler's queue, not the seller's",
-      "attendance_talk_qa_conversion_optins": "D7-c: not in the VT files",
+      "optins": "not a VAS composite driver",
       "schedulers": "D7-d",
       "missRate": "vt-1.2: removed as a driver - double counting of Fitment Rate (a missed sale is a sale not fitted); shown on the card beside the missed budget, unscored",
       "fittedVsTarget": "vt-1.2: removed as a driver - target x working days x fitment budget re-scores Target Achievement x Fitment Rate; fitments done shown on the card, unscored",
       "cancellations": "R7: shown beside the cancellation budget, never scored; a cancelled sale is still a sale and is not fitted, so it lowers Fitment Rate"
     },
-    "bands": [ { "label": "Elite", "min": 90 }, { "label": "Strong", "min": 80 }, { "label": "On track", "min": 70 }, { "label": "Building", "min": 60 }, { "label": "Needs support", "min": 0 } ]
+    "bands": [{"label": "Elite", "min": 90}, {"label": "Strong", "min": 80}, {"label": "On track", "min": 70}, {"label": "Building", "min": 60}, {"label": "Needs support", "min": 0}]
   },
 
   "budgetFallback": "latest earlier cycle; the card names the cycle used",

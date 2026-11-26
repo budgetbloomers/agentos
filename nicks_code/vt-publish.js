@@ -157,7 +157,20 @@ function receiptsNow() {
 /** VTStation.afterCommit(receipt, book, roster): publish the business month of the extract just committed */
 function afterCommit(receipt, book, roster) {
   var cyc = E().periods.cycleOf(receipt.extractOn).key;
-  return receiptsNow().then(function (rec) { return send(buildDigest(book, roster, cyc, rec)); });
+  /* the score's live inputs (targets entered in the app, dialled leads — spec 074) are loaded first, so a publish right after
+     an upload scores exactly as the page does; a read that fails is said on the card ("no dialled leads loaded"), never a 0 */
+  /* read FRESH (review 2026-11-26): a station tab open across days must not publish yesterday's leads or an older targets
+     row. If the targets table cannot be read the figures are NOT published — scoring on the rule book's month instead of the
+     one entered would be a wrong number, not an absent one; the banner says so and the page-open republish tries again. */
+  var inputs = P().loadScoreInputs ? P().loadScoreInputs(cyc, { fresh: true }).then(null, function () { return { errors: { targets: 'unreadable' } }; }) : Promise.resolve(null);
+  return Promise.all([receiptsNow(), inputs]).then(function (r) {
+    if (r[1] && r[1].errors && r[1].errors.targets) {
+      dirty(true); banner('The Vehicle Tracking cycle targets could not be read (' + r[1].errors.targets + '), so the new figures were not sent — a score on the wrong month\'s targets would be wrong. Reopen a Vehicle Tracking page to try again — it republishes once the targets read.');
+      checked = {};
+      return { ok: false, results: [], why: 'targets unreadable' };
+    }
+    return send(buildDigest(book, roster, cyc, r[0]));
+  });
 }
 /** a VT page is open on a ready model: republish when an upload landed after the live digest (one check per book) */
 var checked = {};

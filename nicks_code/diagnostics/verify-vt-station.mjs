@@ -58,6 +58,9 @@ function answer(method, p, body) {
   const J = (b, s = 200) => ({ status: s, body: JSON.stringify(b) });
   if (p.startsWith('/api/vt/uploads')) return J({ uploads: W.uploads.slice().reverse() });
   if (p.startsWith('/api/vt/roster')) return W.rosterFails ? J({ error: 'boom' }, 502) : J(ROSTER_RPC);
+  /* spec 074: the score's live inputs — read fresh by the publish after a commit (none entered; no leads in the lake) */
+  if (p.startsWith('/api/vt/targets')) return J({ rows: [] });
+  if (p.startsWith('/api/vt/leads')) return J({ from: null, to: null, rows: [] });
   if (p === '/api/vt/book') {
     const also = new Set((body.p_also || []).map(String)), from = body.p_from;
     const cs = Object.values(W.cases).filter((c) => !from || c.last_seen >= from || ['scheduled', 'missed'].includes(c.status) || also.has(String(c.case_number)));

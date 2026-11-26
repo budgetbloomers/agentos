@@ -477,8 +477,16 @@ if (!argMonth && !HISTORY && !process.argv.includes('--no-vt')) {
       const [book, roster] = await Promise.all([rpc('vt_book', { p_from: job.from }), rpc('vt_roster_at', { p_on: job.to })]);
       const rr = await fetch(`${env.SUPABASE_URL}/rest/v1/vt_uploads?select=kind,state,extract_on,committed_at&state=eq.committed&order=id.desc&limit=400`, { headers: H });
       const receipts = rr.ok ? await rr.json() : [];
-      const body = await page.evaluate((a) => (window.VTPublish && window.VTEngine && window.VTStation)
-        ? JSON.stringify(window.VTPublish.buildDigest(window.VTEngine.bookFromRpc(a.book), window.VTStation.rosterFromRpc(a.roster), a.key, a.receipts)) : '', { book, roster, key: job.key, receipts });
+      /* spec 074: the score's live inputs, read like the book (service key, read-only). Before migration-074 is applied both
+         reads fail and the digest says so on the card (rule-book targets; "no dialled leads loaded") — never a nought. */
+      const targets = await rpc('vt_targets_get', {}).then((v) => (v && v.rows) || [], (e) => { console.warn('vt targets not read — ' + String(e.message || e).slice(0, 120)); return []; });
+      const leads = await rpc('vt_dialled_leads', { p_from: job.from, p_to: job.to }).then((v) => Object.fromEntries(((v && v.rows) || []).map((r) => [r.code, +r.leads || 0])),
+        (e) => { console.warn('vt dialled leads not read — ' + String(e.message || e).slice(0, 120)); return null; });
+      const body = await page.evaluate((a) => {
+        if (!(window.VTPublish && window.VTEngine && window.VTStation)) return '';
+        if (window.VTPages && window.VTPages.setScoreInputs) window.VTPages.setScoreInputs({ targets: a.targets, leads: { [a.key]: a.leads } });
+        return JSON.stringify(window.VTPublish.buildDigest(window.VTEngine.bookFromRpc(a.book), window.VTStation.rosterFromRpc(a.roster), a.key, a.receipts));
+      }, { book, roster, key: job.key, receipts, targets, leads });
       if (!body) { console.log('vt-digest ' + job.key + ' skipped — this build carries no VTPublish'); continue; }
       const d = JSON.parse(body);
       vtBuilt.push({ job, body, empty: d.empty === true, n: (d.agents || []).length });

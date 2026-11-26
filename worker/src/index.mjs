@@ -755,7 +755,8 @@ export default {
       const stale = req.headers.get('x-cbx-client') !== 'v5';
       const OUTDATED = { error: 'This tab is an OUTDATED copy of AgentOS. Close it, go to https://chatterbox-agentos.pages.dev and press Ctrl+Shift+R.' };
       const GATED_WRITES = ['POST /api/kv', 'DELETE /api/kv', 'POST /api/eod', 'POST /api/bi', 'DELETE /api/bi', 'POST /api/bi/raw',
-        'POST /api/vt/upload/begin', 'POST /api/vt/upload/stage', 'POST /api/vt/upload/commit', 'POST /api/vt/upload/abandon'];   // VT intake (spec 071)
+        'POST /api/vt/upload/begin', 'POST /api/vt/upload/stage', 'POST /api/vt/upload/commit', 'POST /api/vt/upload/abandon',   // VT intake (spec 071)
+        'POST /api/vt/targets'];   // VT cycle targets (spec 074)
 
       // ---------- auth ----------
       if (stale && (path === '/api/me' || (path === '/api/login' && req.method === 'POST'))) return json(OUTDATED, 426);

@@ -59,9 +59,16 @@ ok('extraHolidays equal the VAS one-off public holidays', JSON.stringify(E.VT_RU
 ok('bands equal the VAS composite bands', JSON.stringify(E.VT_RULES.rating.bands) === JSON.stringify(COMP.bands.map(b => ({ label: b.label, min: b.min }))),
   JSON.stringify(COMP.bands));
 ok('driver weights total 100', E.VT_RULES.rating.drivers.reduce((s, x) => s + x.w, 0) === 100);
-ok('vt-1.2: two drivers, targetAch 50 / fitRate 50 (Missed Rate and Fitted vs target removed as double counting)',
-  E.VT_RULES.rating.drivers.map(x => x.k + ':' + x.w + ':' + x.dir).join(',') === 'targetAch:50:higher,fitRate:50:higher');
-ok('the rule book is version vt-1.4 (vt-1.2 drivers kept; vt-1.3 the BI nameHint; vt-1.4 the 072 dashboard keys)', E.VT_RULES.version === 'vt-1.4', E.VT_RULES.version);
+ok('vt-2.0: the VAS composite drivers with GWP replaced by ONE Fitment Rate 40 (owner 2026-11-26)',
+  E.VT_RULES.rating.drivers.map(x => x.k + ':' + x.w + ':' + x.dir).join(',') === 'fitRate:40:higher,targetAch:20:higher,qa:20:higher,conv:10:higher,talk:5:higher,attendance:5:higher',
+  E.VT_RULES.rating.drivers.map(x => x.k + ':' + x.w).join(','));
+ok('vt-2.0: every non-GWP VAS driver is a VT driver at its VAS weight, and Fitment carries the two GWP weights',
+  COMP.drivers.every(d => /^gwp/.test(d.k) || (E.VT_RULES.rating.drivers.find(x => x.k === d.k) || {}).w === d.w)
+  && E.VT_RULES.rating.drivers.find(x => x.k === 'fitRate').w === COMP.drivers.filter(d => /^gwp/.test(d.k)).reduce((s, d) => s + d.w, 0));
+ok('vt-2.0: no GWP driver is scored', !E.VT_RULES.rating.drivers.some(x => /gwp/i.test(x.k + x.label)));
+{ const c = SPEC._changes.find(x => x.date === '2026-11-26' && /rating\.drivers/.test(x.key));
+  ok('a dated _changes[] entry (2026-11-26) quotes the owner and gives the reason fitment is ONE driver', !!c && /replace it with fitment/.test(c.by) && /twice/.test(c.why) && /vt-2\.0/.test(c.to)); }
+ok('the rule book is version vt-2.0 (vt-1.3 the BI nameHint; vt-1.4 the 072 dashboard keys; vt-2.0 the VAS drivers)', E.VT_RULES.version === 'vt-2.0', E.VT_RULES.version);
 ok('vt-1.3: the BI header is shared with the VAS BI Active export, so detection.vtBiFitted carries nameHint "fitted" and the engine tests names with it',
   E.VT_RULES.detection.vtBiFitted.nameHint === 'fitted' && E.isBiFittedName('BI Active Fitted 231126.xlsx') && !E.isBiFittedName('BI Active 231126.xlsx'), E.VT_RULES.detection.vtBiFitted.nameHint);
 { const c = SPEC._changes.find(x => x.date === '2026-11-24' && x.key === 'detection.vtBiFitted.nameHint');

@@ -52,13 +52,21 @@ function dayRow(d, cells) {
 var CLS_NAME = /^[a-z][a-z0-9_-]{0,39}( [a-z][a-z0-9_-]{0,39}){0,3}$/;
 function clsAttr(c) { return c && CLS_NAME.test(String(c)) ? ' class="' + esc(c) + '"' : ''; }
 function daysOf(d, obj) { return ((obj && obj.days) || []).map(function (c) { return dayRow(d, c); }); }
-function fmtDrv(p) {
-  if (p.value == null) return '—';
-  return p.k === 'targetAch' ? n2(p.value) + ' a day' : p.k === 'fitted' ? n0(p.value) : p1(p.value);
+/* each driver in its own unit, as the engine sends it (vt-2.0, spec 074): Fitment Rate a fraction; Target Achievement, QA,
+   Conversion and Attendance already in percent (the VAS card's units); Talk Time in minutes per worked day */
+var PCT_ALREADY = { targetAch: 1, qa: 1, conv: 1, attendance: 1 };
+function fmtIn(k, v) {
+  if (v == null) return null;
+  return PCT_ALREADY[k] ? num(v, 1) + '%' : k === 'talk' ? n0(v) + ' min' : k === 'fitted' ? n0(v) : p1(v);
 }
-function fmtTgt(p) {
-  if (p.target == null) return 'no target';
-  return p.k === 'targetAch' ? n2(p.target) : p.k === 'fitted' ? num(p.target, 1) : p1(p.target);
+function fmtDrv(p) { var t = fmtIn(p.k, p.value); return t == null ? '—' : t; }
+function fmtTgt(p) { var t = fmtIn(p.k, p.target); return t == null ? 'no target' : t; }
+/* the window each driver covers, in words (the VAS card's windows) */
+function winWords(r) {
+  var w = r.window || {}, s = w.sessions || [];
+  return 'Fitment Rate and Conversion are your business month to date (' + esc(day(w.from)) + ' – ' + esc(day(w.to)) + '); Target Achievement, QA and Talk Time are your last '
+    + (s.length ? n0(s.length) + ' worked day' + (s.length === 1 ? '' : 's') + ' (' + esc(day(s[0])) + ' – ' + esc(day(s[s.length - 1])) + ')' : 'worked days')
+    + '; Attendance your last scheduled shifts.';
 }
 
 /* ---------------------------------------------------------------- the rating card ---- */
@@ -77,10 +85,11 @@ function cardHTML(d, me, back) {
   var wk = null; (r.parts || []).forEach(function (p) { if (p.k === r.weakest && p.measured && p.available > 0) wk = p; });
   h += '<p class="why">' + n0(r.onTarget) + ' of your ' + n0(r.measuredCount) + ' drivers are at target.'
     + (wk ? ' The most points sitting unclaimed are in <b>' + esc(drv(d, wk.k).label) + '</b> — ' + num(wk.available, 1) + ' of them.' : '') + '</p>';
-  var un = (r.parts || []).filter(function (p) { return !p.measured; });
-  h += '<div class="tiny2" style="margin-top:4px">Your rating is worked out from your own business month to date ('
-    + esc(day(r.window && r.window.from)) + ' – ' + esc(day(r.window && r.window.to)) + ') against the targets for your sub-campaign and level. It is never a ranking against your colleagues.'
+  var un = (r.parts || []).filter(function (p) { return !p.measured && !p.shownOnly; });
+  h += '<div class="tiny2" style="margin-top:4px">Your rating uses the same measures as a VAS agent\'s, with fitment in place of GWP. ' + winWords(r)
+    + ' Each is against the target for your sub-campaign and level. It is never a ranking against your colleagues.'
     + (r.budgetCycle && d.period && r.budgetCycle !== d.period.key ? ' The fitment target and the budgets below are ' + esc(monthOf(r.budgetCycle)) + '\'s: this business month\'s budget is not loaded yet.' : '')
+    + (r.convTargetCycle && d.period && r.convTargetCycle !== d.period.key ? ' The conversion target is ' + esc(monthOf(r.convTargetCycle)) + '\'s.' : '')
     + (un.length ? ' ' + un.map(function (p) { return esc(drv(d, p.k).label) + ' is not measured yet (' + esc(p.why || 'no value yet') + ')'; }).join('; ')
       + (un.length === 1 ? ', so it carries' : ', so they carry') + ' none of your points rather than counting against you; '
       + ((r.parts || []).length - un.length === 1 ? 'your other driver carries its weight.' : 'the other drivers share its weight.') : '') + '</div>';
@@ -105,10 +114,14 @@ function rowHTML(d, p, floorPct) {
   var bar = p.measured ? '<span class="pg-bar2 ' + (p.onTarget ? 'ok' : 'short') + '"><i class="pale" style="width:' + pale + '%"></i>'
     + (solid > 0 ? '<i class="solid" style="left:' + F + '%;width:' + solid + '%"></i>' : '') + (att < F ? '<u class="tick" style="left:' + F + '%"></u>' : '') + '</span>'
     : '<span class="pg-bar2"></span>';
-  var v = '<span class="pg-v num">' + fmtDrv(p) + ' <small>' + (lower ? (p.target == null ? '' : 'max ' + fmtTgt(p)) : 'of ' + fmtTgt(p)) + '</small></span>';
+  /* nothing to show yet: say why in the value's place, never "— of no target" */
+  var v = (p.value == null && !p.measured)
+    ? '<span class="pg-v"><small>' + esc(p.why || 'no value yet') + '</small></span>'
+    : '<span class="pg-v num">' + fmtDrv(p) + ' <small>' + (lower ? (p.target == null ? '' : 'max ' + fmtTgt(p)) : 'of ' + fmtTgt(p)) + '</small></span>';
   var pill = p.measured ? (p.onTarget ? '<span class="chip2 beat"><i></i>At target</span>' : '<span class="chip2 togo"><i></i>' + (lower ? 'Too high' : 'To go') + '</span>') : '';
   return '<div class="pg-row" data-k="' + esc(p.k) + '"><span class="pg-l">' + esc(lab) + (lower ? ' <small class="vt-lower">lower is better</small>' : '') + '</span>' + v + bar
-    + '<span class="pg-chip">' + (p.measured ? '<b class="num">' + num(p.pointsEff, 1) + '</b> <small>/ ' + num(p.weff, p.weff % 1 ? 1 : 0) + ' pts</small> ' : '<small>not measured</small> ') + pill + '</span></div>';
+    + '<span class="pg-chip">' + (p.measured ? '<b class="num">' + num(p.pointsEff, 1) + '</b> <small>/ ' + num(p.weff, p.weff % 1 ? 1 : 0) + ' pts</small> '
+      : p.shownOnly ? '<small title="' + esc(p.why || '') + '">shown, not scored — ' + esc(p.why || '') + '</small> ' : '<small>not measured</small> ') + pill + '</span></div>';
 }
 /* the unscored figures (vt-1.2): shown so nothing is hidden, with no pill, no bar and no points — an unscored figure must
    not look like a verdict. A missed or cancelled sale is a sale not fitted, so it already counts in Fitment Rate, once. */
@@ -334,8 +347,8 @@ function howHTML(d) {
     + ds.map(function (x) { return '<li><b>' + esc(x.label) + '</b> — ' + n0(x.w) + ' points. ' + esc(x.note || '') + (x.dir === 'lower' ? ' Lower is better: you reach its target by coming in at or under it.' : '') + '</li>'; }).join('') + '</ul>'
     + '<p class="why">Every outcome counts once. Once a sale is booked it ends up fitted or not, so a missed or cancelled sale lowers your Fitment Rate and nothing else. Your missed and cancelled sales and your fitments done are shown under the drivers for your information, but they are not scored on their own: scoring them as well would take points off twice for the same sale.</p>'
     + '<p class="why">Each driver compares your own figure with your own target. Points start once you are at half of the target and grow until you reach it; at or past the target you get the driver\'s full points. The score is the points you have earned out of the points that could be earned.</p>'
-    + '<p class="why">It is worked out over your business month to date — the whole month, not the last few days, because a sale is usually fitted a few days after it is made. Fitment Rate needs at least ' + n0(m.cases) + ' sales in play, and Target Achievement needs at least ' + n0(m.trackedDays)
-    + ' tracked working days; until then that driver is shown but not scored, and the others share its weight — it never counts against you. There are no penalties, and you are never ranked against your colleagues.</p>'
+    + '<p class="why">These are the same measures a VAS agent is scored on, with fitment in place of GWP, scored the same way. Fitment Rate and Conversion are worked out over your business month to date — the whole month, because a sale is usually fitted a few days after it is made. Target Achievement, QA and Talk Time are your last five worked days, and Attendance your last five scheduled shifts, exactly as on a VAS card.'
+    + ' Fitment Rate needs at least ' + n0(m.cases) + ' sales in play; a driver with nothing to measure yet (no QA evaluation, no dialler or register day, no conversion target for the month) is shown but not scored, and the others share its weight — it never counts against you. There are no penalties, and you are never ranked against your colleagues.</p>'
     + '<p class="why">A cancelled sale: when a Scheduled or Missed sale is in neither of a day\'s two files (BI Active Fitted and Scheduled & Missed), or the BI file shows its contract deactivated, it counts as Cancelled from that day. A cancelled sale is still a sale; it is not fitted, so it lowers your Fitment Rate. It still counts in your sales per day, and it is no longer a Missed (or Scheduled) case. Cancellations are shown, not scored: there is no cancellation driver. If a later file carries the sale again, it goes back to that file\'s status.</p></div>';
 }
 function openAgent(cb) {

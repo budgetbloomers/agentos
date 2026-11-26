@@ -111,7 +111,7 @@ head('FR-056 · the header sheet, and every sheet saying what it is');
   ok('…the business month', /November 2026/.test(fields['Business month']), fields['Business month']);
   ok('…the cycle dates', fields.Cycle === D.period.from + ' to ' + D.period.to, fields.Cycle);
   ok('…the as-at date', fields['Figures to (as at)'] === '2026-11-20', fields['Figures to (as at)']);
-  ok('…the rule-book version', fields['Rule book version'] === E.VT_RULES.version && /^vt-1\./.test(fields['Rule book version']), fields['Rule book version']);
+  ok('…the rule-book version', fields['Rule book version'] === E.VT_RULES.version && /^vt-\d+\.\d+$/.test(fields['Rule book version']), fields['Rule book version']);
   ok('…what the absent marker means, and that it is not a zero', /never a zero/i.test(fields['Absent marker']), fields['Absent marker']);
   ok('…that no customer data is in the file', /[Nn]one/.test(fields['Customer data']), fields['Customer data']);
   ok('…and that the engine built every figure', /VTEngine\.dashboard/.test(fields['Built by']), fields['Built by']);

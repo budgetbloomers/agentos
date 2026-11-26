@@ -112,7 +112,10 @@ export async function checkVtTabs(page, ok, src) {
     const pm = await page.evaluate(() => JSON.stringify(window.VTPages.state().model));
     const cyc = ENG.periods.cycleByKey(r.cycle);
     const [book, roster, uploads] = await Promise.all([src.book(cyc.from), src.roster(cyc.to), src.uploads()]);
-    const M = ENG.model(ENG.bookFromRpc(book), ST.rosterFromRpc(roster), { cycleKey: r.cycle, aliases: {}, receipts: uploads });
+    const vas = await page.evaluate((key) => { const c = window.VTEngine.periods.cycleByKey(key), st = window.VTPages.state();   // spec 074: the page's own score inputs
+      if (typeof window.vtVasInputs !== 'function') return undefined;
+      const v = window.vtVasInputs(c.from, c.to, ((st.model && st.model.agents) || []).map((a) => a.code)); v.leads = window.VTPages.scoreInputs(key).leads || null; return v; }, r.cycle);
+    const M = ENG.model(ENG.bookFromRpc(book), ST.rosterFromRpc(roster), { cycleKey: r.cycle, aliases: {}, receipts: uploads, vas });
     ok(`VT Month to date: the page's model equals VTEngine.model() over the same book, roster and receipts (${r.cycle})`, pm === JSON.stringify(M), pm.slice(0, 160));
   }
 }

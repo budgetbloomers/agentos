@@ -43,7 +43,7 @@ let pass = 0, fail = 0;
 const ok = (c, m, d) => { if (c) { pass++; console.log('  ok   ' + m); } else { fail++; console.log('  FAIL ' + m + (d !== undefined ? ' — ' + String(d).slice(0, 400) : '')); } };
 const head = (t) => console.log('\n' + t);
 const API = 'https://chatterbox-agentos-api.chatterbox-agentos.workers.dev';
-const REFUSAL = 'This is a Vehicle Tracking file. Load it in the VAS Upload Station';
+const REFUSAL = 'This is a Vehicle Tracking file. Load it in PULSE under Vehicle Tracking → Upload Station';   // owner 2026-11-25: VT files load in the Vehicle Tracking Upload Station
 const PRE071 = '55a452c';
 if (!process.argv.includes('--no-build')) spawnSync(process.execPath, [path.join(ROOT, 'tools', 'prepare-site.js')], { cwd: ROOT, encoding: 'utf8' });
 

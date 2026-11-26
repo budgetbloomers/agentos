@@ -226,7 +226,43 @@ head('W6 · receipts and roster');
   ok(ro.status === 200 && ro.rpcs[0].fn === 'vt_roster_at' && JSON.parse(ro.rpcs[0].body).p_on === '2026-11-25' && ro.j.as_of === '2026-11-02', 'GET /api/vt/roster?on= calls vt_roster_at(p_on)');
   const bad = await call('GET', '/api/vt/roster'); ok(bad.status === 400 && bad.rpcs.length === 0, 'roster without on=YYYY-MM-DD → 400'); }
 
+head('W6b · spec 074: dialled leads + cycle targets');
+{ RPC_ANSWER.vt_dialled_leads = { from: '2026-11-26', to: '2026-12-25', rows: [{ code: 'CB1', leads: 9 }] };
+  const l = await call('GET', '/api/vt/leads?from=2026-11-26&to=2026-12-25');
+  ok(l.status === 200 && l.rpcs[0].fn === 'vt_dialled_leads' && JSON.parse(l.rpcs[0].body).p_from === '2026-11-26' && l.j.rows[0].leads === 9, 'GET /api/vt/leads calls vt_dialled_leads(p_from, p_to)');
+  for (const q of ['', '?from=2026-11-26', '?from=2026-12-25&to=2026-11-26', '?from=x&to=y']) {
+    const b = await call('GET', '/api/vt/leads' + q); ok(b.status === 400 && b.rpcs.length === 0, 'leads with a bad window (' + (q || 'none') + ') → 400'); }
+  RPC_ANSWER.vt_targets_get = { rows: [{ cycle_key: 'cycle-2026-12', rev: 2, targets: { convTarget: 0.08 } }] };
+  const g = await call('GET', '/api/vt/targets');
+  ok(g.status === 200 && g.rpcs[0].fn === 'vt_targets_get' && g.j.rows[0].rev === 2, 'GET /api/vt/targets calls vt_targets_get');
+  RPC_ANSWER.vt_targets_put = { ok: true, row: { cycle_key: 'cycle-2026-12', rev: 3 } };
+  const p = await call('POST', '/api/vt/targets', JSON.stringify({ cycle: 'cycle-2026-12', targets: { convTarget: 0.09 }, rev: 2, p_user: 'someone-else' }));
+  const pb = p.rpcs[0] && JSON.parse(p.rpcs[0].body);
+  ok(p.status === 200 && p.rpcs[0].fn === 'vt_targets_put' && pb.p_cycle === 'cycle-2026-12' && pb.p_rev === 2 && pb.p_targets.convTarget === 0.09, 'POST /api/vt/targets calls vt_targets_put with the cycle, targets and rev read');
+  ok(pb && pb.p_user === 'uploader', 'the writer is the SESSION user, never the body', pb && pb.p_user);
+  RPC_ANSWER.vt_targets_put = { ok: false, error: 'stale', row: { rev: 4 } };
+  const st = await call('POST', '/api/vt/targets', JSON.stringify({ cycle: 'cycle-2026-12', targets: {}, rev: 2 }));
+  ok(st.status === 409 && st.j.error === 'stale' && st.j.row.rev === 4, 'a stale rev → 409 with the live row');
+  for (const b of [{ cycle: '2026-12', targets: {}, rev: 0 }, { cycle: 'cycle-2026-12', targets: [], rev: 0 }, { cycle: 'cycle-2026-12', targets: {}, rev: -1 }, { cycle: 'cycle-2026-12', targets: {} }]) {
+    const r = await call('POST', '/api/vt/targets', JSON.stringify(b)); ok(r.status === 400 && r.rpcs.length === 0, 'a malformed targets body is refused: ' + JSON.stringify(b)); }
+  for (const t of [{ convTarget: 0 }, { convTarget: 500 }, { other: 1 }, { budgets: { fitment: { digital: { '*': 85 } } } }, { budgets: { fitment: { digital: { '*': '0.8' } } } },
+    { cycleBudget: { sales: { lead_gen: 20.5 } } }, { budgets: { secret: { a: 1 } } }, { budgets: { fitment: [0.8] } }]) {
+    const r = await call('POST', '/api/vt/targets', JSON.stringify({ cycle: 'cycle-2026-12', targets: t, rev: 0 }));
+    ok(r.status === 400 && r.rpcs.length === 0 && /targets refused/.test(r.j.error), 'a target outside its shape is refused before the database: ' + JSON.stringify(t), r.j && r.j.error); }
+  ok(vt.targetsProblem({ budgets: { fitment: { digital: { '*': 0.8 }, predictive: { Exp: 0.8, M1: 0.7 }, floor: 0.8 }, missed: { '*': 0.05 } }, cycleBudget: { sales: { lead_gen: 2100, total: 3064 }, dialingDays: 21, fitmentRate: { '*': 0.8 } }, convTarget: 8 }) === null,
+    'a well-formed month of targets passes the shape check');
+  const far = await call('GET', '/api/vt/leads?from=2026-01-01&to=2026-12-01');
+  ok(far.status === 400 && far.rpcs.length === 0, 'a leads window over 62 days → 400 (never an empty answer that reads as "no leads")', far.status);
+  const put = await call('PUT', '/api/vt/targets', '{}'); ok(put.status === 405 && put.rpcs.length === 0, 'PUT is not a route (POST only: PUT is outside the CORS allow-list)', put.status);
+  SESSION = userRow({ role: 'viewer', tabs: { vas: ['vt_report'] } });
+  const v = await call('POST', '/api/vt/targets', JSON.stringify({ cycle: 'cycle-2026-12', targets: {}, rev: 0 }));
+  ok(v.status === 403 && v.rpcs.length === 0, 'a VT reader without the Upload Station may not write targets', v.status);
+  SESSION = userRow();
+  const old = await call('POST', '/api/vt/targets', JSON.stringify({ cycle: 'cycle-2026-12', targets: {}, rev: 0 }), { 'X-Cbx-Client': 'v1' });
+  ok(old.status === 409 && old.rpcs.length === 0, 'an outdated tab may not write targets (GATED_WRITES)', old.status); }
+
 head('W7 · gates in the router');
+ok(INDEX.includes("'POST /api/vt/targets'"), 'GATED_WRITES holds POST /api/vt/targets (spec 074)');
 for (const s of ['begin', 'stage', 'commit', 'abandon']) ok(INDEX.includes("'POST /api/vt/upload/" + s + "'"), 'GATED_WRITES holds POST /api/vt/upload/' + s);
 ok(!/['"]\/api\/vt\//.test(PORTAL.slice(PORTAL.indexOf('PORTAL_ALLOWED'), PORTAL.indexOf('PORTAL_ALLOWED') + 6000)), 'no /api/vt intake route is on the portal allow-list');
 

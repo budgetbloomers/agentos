@@ -191,11 +191,11 @@ export function evaluateVtHealth(t) {
   if (d && d.period && d.period.key === curCycle && !d.empty) {
     if (d.noBudgets || !d.budgetCycle) {
       alerts.push({ id: 'vt-budget-missing', severity: 'critical',
-        message: 'There are no Sales Review budgets for Vehicle Tracking at all, so no VT agent can be rated on fitment or missed appointments. Add this business month\'s budgets to specs/vt_engine_rules.json and its copy in nicks_code/vt-engine.js.',
+        message: 'There are no Sales Review budgets for Vehicle Tracking at all, so no VT agent can be rated on fitment or missed appointments. Enter this business month\'s targets in VAS Analytics → Upload Station → Vehicle Tracking — cycle targets (no code change since spec 074).',
         since: d.period.from || 'rules' });
     } else if (d.budgetCycle !== curCycle) {
       alerts.push({ id: 'vt-budget-missing', severity: 'warning',
-        message: 'The Sales Review budgets for ' + monthName(curCycle) + ' have not been entered, so the VT rating is using ' + monthName(d.budgetCycle) + '\'s (each card says so). Add "' + curCycle + '" to the budgets in specs/vt_engine_rules.json and its copy in nicks_code/vt-engine.js, with a dated _changes entry.',
+        message: 'The Sales Review budgets for ' + monthName(curCycle) + ' have not been entered, so the VT rating is using ' + monthName(d.budgetCycle) + '\'s (each card says so). Enter them in VAS Analytics → Upload Station → Vehicle Tracking — cycle targets: they apply at once, no code change (spec 074).',
         since: d.period.from || 'rules' });
     }
   }

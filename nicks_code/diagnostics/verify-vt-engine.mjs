@@ -348,7 +348,7 @@ console.log('\n== model wiring (small book) ==');
   eq('team totals are sums of counts', M.tlAgg.find(t => t.tlCode === 'CB9190').mtd.sales, a1.mtd.sales);
   ok('rates are ratios of sums (floor fitRate = fitted / sales)', M.floor.mtd.fitRate === M.floor.mtd.fitted / M.floor.mtd.sales);
   const D = E.digest(M, { updatedAt: '2026-11-10T08:00:00Z' });
-  eq('digest: scorecard vt, drivers once (two), empty false', [D.scorecard, D.drivers.length, D.empty, 'drivers' in D.agents[0].rating], ['vt', 2, false, false]);
+  eq('digest: scorecard vt, drivers once (six, vt-2.0), empty false', [D.scorecard, D.drivers.length, D.empty, 'drivers' in D.agents[0].rating], ['vt', 6, false, false]);
   const X = E.emptyCyclePayload('cycle-2026-12', { updatedAt: 'x' });
   eq('empty cycle payload: empty:true, no agents, null figures', [X.empty, X.agents.length, X.floor.mtd, X.period.from], [true, 0, null, '2026-11-26']);
 }
@@ -481,7 +481,7 @@ const start = day(E.emptyBook(), [['bi', biFile([{ cn: 91000001, inst: '2026-11-
     eq('…Fitment Rate unchanged (fitted ÷ all sales)', [a0.fitRate, a1.fitRate], [0.6, 0.6]);
     const r0 = M0.agents.find(x => x.code === 'CB9101').rating, r1 = M1.agents.find(x => x.code === 'CB9101').rating;
     const part = (r, k) => r.parts.find(p => p.k === k);
-    eq('the rating has its two drivers and weights (50/50) — no Missed, Fitted vs target or Cancellation driver', r1.parts.map(p => [p.k, p.w]), [['targetAch', 50], ['fitRate', 50]]);
+    eq('the rating has the vt-2.0 drivers and weights (the VAS six, GWP replaced by Fitment 40) — no Missed, Fitted vs target, Cancellation or GWP driver', r1.parts.map(p => p.k + ':' + p.w), ['fitRate:40', 'targetAch:20', 'qa:20', 'conv:10', 'talk:5', 'attendance:5']);
     eq('…a Missed sale turning Cancelled does not move the score (it was not fitted either way)', [r1.score, part(r1, 'fitRate').value], [r0.score, part(r0, 'fitRate').value]);
     eq('…the unscored info line reads the change: missed 2 → 1, cancelled 0 → 1', [r0.info.missed, r1.info.missed, r0.info.cancelled, r1.info.cancelled, r1.info.canBudget], [2, 1, 0, 1, 0.05]);
     const ag1 = M1.agents.find(x => x.code === 'CB9101');

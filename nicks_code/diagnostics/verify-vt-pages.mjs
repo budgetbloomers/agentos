@@ -92,7 +92,12 @@ function bookRpc(from) {   // what vt_book(p_from) returns (migration-071): case
   return { rev: FX.book.rev, openedOn: FX.book.openedOn, openingBookOn: FX.book.openingBookOn, cases: cs.map((c) => COLS.map((k) => (c[k] === undefined ? null : c[k]))),
     events: FX.book.events.filter((e) => keep.has(String(e.caseNumber))).map((e) => [e.caseNumber, e.onDate, e.from, e.to, e.apptOn]) };
 }
-const nodeModel = (cycleKey) => ENG.model(ENG.bookFromRpc(bookRpc(ENG.periods.cycleByKey(cycleKey).from)), ROSTER, { cycleKey, aliases: {}, receipts: FX.receipts });   // receipts: the engine's missing-day list (Phase E)
+/* spec 074: the VAS-side inputs the PAGE handed the engine (its register / dialler / QA rows and the dialled leads), so the
+   expected model is VTEngine.model() over exactly the same inputs */
+const pageVas = (pg, k) => pg.evaluate((key) => { const c = window.VTEngine.periods.cycleByKey(key), st = window.VTPages.state();
+  if (typeof window.vtVasInputs !== 'function') return undefined;
+  const v = window.vtVasInputs(c.from, c.to, ((st.model && st.model.agents) || []).map((a) => a.code)); v.leads = window.VTPages.scoreInputs(key).leads || null; return v; }, k);
+const nodeModel = (cycleKey, vas) => ENG.model(ENG.bookFromRpc(bookRpc(ENG.periods.cycleByKey(cycleKey).from)), ROSTER, { cycleKey, aliases: {}, receipts: FX.receipts, vas });   // receipts: the engine's missing-day list (Phase E)
 
 /* ---- the stub Worker ---- */
 let W;
@@ -181,7 +186,7 @@ try {
   head('P3 · the page paints the engine');
   await reset(); await open('vt_mtd');
   const pm = await page.evaluate(() => JSON.stringify(window.VTPages.state().model));
-  ok(pm === JSON.stringify(M11), 'the page\'s model equals VTEngine.model() over the same book, roster and business month (deep equal)', pm.slice(0, 120));
+  ok(pm === JSON.stringify(nodeModel('cycle-2026-11', await pageVas(page, 'cycle-2026-11'))), 'the page\'s model equals VTEngine.model() over the same book, roster, business month and score inputs (deep equal)', pm.slice(0, 120));
   const sub = N(await page.evaluate(() => document.querySelector('#view .vt-period').textContent));
   ok(/Business month November 2026 · 26 Oct – 25 Nov 2026 · figures to 10 Nov 2026 · updated \d+ Nov,? \d{2}:\d{2}/.test(sub), 'the period line: business month, its dates, "figures to <date> · updated <time>"', sub);
   ok(W.log.some((l) => l === '/api/vt/book?from=2026-10-26') && W.log.some((l) => l === '/api/vt/roster?on=2026-11-25'), 'the book is read from the month start, the Agent List in force at the month end', W.log.join(' '));
@@ -205,8 +210,8 @@ try {
   ok(at(ag, r1, 'Rating') === (a1.rating.rated ? a1.rating.score.toFixed(1) + ' · ' + a1.rating.band : '—'), 'its rating is the engine\'s score and band', at(ag, r1, 'Rating'));
   { const tips = await page.evaluate(() => [...document.querySelectorAll('.vt-table th')].filter((th) => th.textContent.trim() === 'Rating').map((th) => th.title));
     const want = 'Out of 100: ' + ENG.VT_RULES.rating.drivers.map((d) => d.label + ' ' + d.w + ' points').join(' + ');
-    ok(tips.length > 0 && tips.every((t) => t.startsWith(want) && /Target Achievement 50 points \+ Fitment Rate 50 points/.test(t) && /not scored/.test(t) && !/Missed Rate|Fitted vs target/.test(t)),
-      'the Rating column\'s tooltip names the two drivers (Target Achievement 50 + Fitment Rate 50) and says Missed / Cancelled / Fitments done are not scored', tips[0]); }
+    ok(tips.length > 0 && tips.every((t) => t.startsWith(want) && /Fitment Rate 40 points \+ Target Achievement 20 points \+ QA Score 20 points/.test(t) && /not scored/.test(t) && !/Missed Rate|Fitted vs target|GWP/.test(t)),
+      'the Rating column\'s tooltip names the vt-2.0 drivers (Fitment Rate 40 + the VAS KPIs, no GWP) and says Missed / Cancelled / Fitments done are not scored', tips[0]); }
   ok(ag.head.includes('Missed') && ag.head.includes('Missed %') && ag.head.includes('Fitments done'), 'Missed, Missed % and Fitments done stay ordinary report columns (vt-1.2: shown, not scored)');
   ok(/it is not fitted, so it lowers the agent's Fitment Rate/.test(await viewText()), 'the cancelled note says a cancelled sale is not fitted, so it lowers Fitment Rate');
   ok(ag.head.includes('Cancelled %') && ag.head.includes('Cancellation budget %') && at(ag, r1, 'Cancelled') === N(F('n', a1.mtd.cancelled))
@@ -305,7 +310,7 @@ try {
   head('P11 · period switch');
   await reset({ cycle: 'cycle-2026-10' }); await open('vt_mtd');
   const pm10 = await page.evaluate(() => JSON.stringify(window.VTPages.state().model));
-  ok(pm10 === JSON.stringify(M10), 'October 2026 (26 Sep – 25 Oct) is the engine\'s model of that business month', pm10.slice(0, 100));
+  ok(pm10 === JSON.stringify(nodeModel('cycle-2026-10', await pageVas(page, 'cycle-2026-10'))),'October 2026 (26 Sep – 25 Oct) is the engine\'s model of that business month', pm10.slice(0, 100));
   T = await tablesOnScreen(); const ag10 = T.find((t) => t.sheet === 'MTD agents'), tot10 = ag10.rows[ag10.rows.length - 1];
   ok(at(ag10, tot10, 'Sales') === N(F('n', M10.floor.mtd.sales)) && M10.floor.mtd.sales !== M11.floor.mtd.sales, 'its floor total is October\'s, not November\'s (' + M10.floor.mtd.sales + ' vs ' + M11.floor.mtd.sales + ')');
   ok(/figures to 25 Oct 2026/.test(N(await viewText())), 'a closed month reads "figures to" its last day');

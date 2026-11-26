@@ -85,7 +85,7 @@ ok(r.status === 200 && r.j.scorecard === 'vt' && r.j.me && r.j.me.code === 'CB91
 ok(r.j.me && !r.j.me.checks && !r.j.me.drill && !('comm' in r.j) && !('nba' in r.j) && !('top' in r.j), 'no VAS checks, drill-down, commission, NBA or top performers on a VT answer');
 ok(JSON.stringify(codesIn(r.t)) === '["CB9101","CB9190"]', 'the answer names nobody else (only their own CB and their leader\'s)', JSON.stringify(codesIn(r.t)));
 ok(!r.j.floor && !r.j.tlAgg && !r.j.agents && !/nobody on the list/i.test(r.t), 'no floor, team blocks, other rows or unmatched names');
-ok(r.j.drivers.length === 2 && r.j.dayCols && r.j.minima && Array.isArray(r.j.cycles), 'the dictionary travels: drivers, dayCols, minima, the published months');
+ok(r.j.drivers.length === 6 && r.j.dayCols && r.j.minima && Array.isArray(r.j.cycles), 'the dictionary travels: drivers, dayCols, minima, the published months');
 r = await get(U.vtSched, '/api/portal/overview');
 ok(r.j.scorecard === 'vt' && r.j.me.rating.why === 'scheduling' && r.j.teamHrs && r.j.teamHrs.hrsAhead, 'a scheduler: the VT answer, not rated (why scheduling), the team\'s scheduling speed as context');
 r = await get(U.vasAgent, '/api/portal/overview');
@@ -336,12 +336,18 @@ publish();
   ok(!!card, 'the card renders');
   ok(card && card.score === nf(rt.adj, 1), 'score = the engine\'s (' + nf(rt.adj, 1) + ' out of 100)', card && card.score);
   ok(card && card.verdict.startsWith(rt.band) && (!rt.nextBand || card.verdict.includes(nf(rt.nextBand.gap, 1) + ' points from ' + rt.nextBand.label)), 'tier and the gap to the next tier are the engine\'s', card && card.verdict);
-  ok(card && card.why.includes(rt.onTarget + ' of your ' + rt.measuredCount + ' drivers are at target') && rt.measuredCount === 2, '"n of your 2 drivers are at target" from the engine', card && card.why);
+  ok(card && card.why.includes(rt.onTarget + ' of your ' + rt.measuredCount + ' drivers are at target') && rt.measuredCount === rt.parts.filter((p) => p.measured).length && rt.measuredCount >= 5, '"n of your m drivers are at target" from the engine (vt-2.0: five measured — Conversion is shown, not scored, with no target on file)', card && card.why);
   const wk = rt.parts.find((p) => p.k === rt.weakest);
   ok(card && card.why.includes('The most points sitting unclaimed are in ' + VT.drivers.find((d) => d.k === rt.weakest).label + ' — ' + nf(wk.available, 1)), 'the weakest driver and its points, from the engine', card && card.why);
   ok(card && /business month to date \(26 Oct – 10 Nov\)/.test(card.tiny) && /never a ranking against your colleagues/.test(card.tiny), 'the window sentence: your business month to date (26 Oct – 10 Nov), never a ranking', card && card.tiny.slice(0, 200));
-  ok(card && JSON.stringify(card.rows.map((x) => x.k)) === '["targetAch","fitRate"]', 'exactly two driver rows (Target Achievement, Fitment Rate), no VAS driver, no Missed Rate or Fitted vs target row', card && card.rows.map((x) => x.k).join(','));
-  for (const p of rt.parts) {
+  ok(card && JSON.stringify(card.rows.map((x) => x.k)) === '["fitRate","targetAch","qa","conv","talk","attendance"]', 'the six vt-2.0 driver rows (the VAS KPIs, Fitment in place of GWP), no GWP, Missed Rate or Fitted vs target row', card && card.rows.map((x) => x.k).join(','));
+  for (const p of rt.parts.filter((x) => !x.measured)) {
+    const row = card && card.rows.find((x) => x.k === p.k);
+    ok(row && !/ pts/.test(row.t) && (p.shownOnly ? /shown, not scored/.test(row.t) : /not measured/.test(row.t)), p.k + ': unscored — "' + (p.shownOnly ? 'shown, not scored' : 'not measured') + '", no points, no pill', row && row.t);
+  }
+  { const cv = card && card.rows.find((x) => x.k === 'conv');
+    ok(cv && /10[.,]0%|[0-9][.,][0-9]%/.test(cv.t) && /no VT conversion target/.test(cv.t), 'Conversion with no target on file: its figure is shown with the reason, not scored', cv && cv.t); }
+  for (const p of rt.parts.filter((x) => x.measured)) {
     const row = card && card.rows.find((x) => x.k === p.k); const lab = VT.drivers.find((d) => d.k === p.k).label;
     const pill = p.onTarget ? 'At target' : (p.dir === 'lower' ? 'Too high' : 'To go');
     ok(row && row.t.startsWith(lab) && row.t.includes(nf(p.pointsEff, 1) + ' / ' + nf(p.weff, p.weff % 1 ? 1 : 0) + ' pts') && row.t.includes(pill), p.k + ': label, points / max and the pill (' + pill + ') are the engine\'s verdict', row && row.t);
@@ -366,7 +372,8 @@ publish();
   const how = await txt(page, '#vtOv');
   ok(VT.drivers.every((d) => how.includes(d.label + ' — ' + d.w + ' points')) && /half of the target/.test(how) && /never ranked/.test(how) && how.includes('at least ' + VT.minima.cases + ' sales'), '"How the score works" explains the VT score in words, from the payload', how.slice(0, 200));
   ok(/A cancelled sale/.test(how) && /A cancelled sale is still a sale; it is not fitted, so it lowers your Fitment Rate/.test(how) && /no cancellation driver/.test(how), '"How the score works" says what happens to a cancelled sale (still a sale, not fitted, so it lowers Fitment Rate; not scored)', how.slice(-400));
-  ok(/built from 2 drivers/.test(how) && /Every outcome counts once/.test(how) && /take points off twice/.test(how) && !/Missed Rate|Fitted vs target/.test(how), '"How the score works": 2 drivers, every outcome counts once, no Missed Rate or Fitted vs target', how.slice(0, 400));
+  ok(/built from 6 drivers/.test(how) && /same measures a VAS agent is scored on, with fitment in place of GWP/.test(how) && /last five worked days/.test(how) && /Every outcome counts once/.test(how) && /take points off twice/.test(how) && !/Missed Rate|Fitted vs target/.test(how),
+    '"How the score works": 6 drivers, the VAS measures with fitment in place of GWP, the VAS windows, every outcome counts once', how.slice(0, 400));
   await page.evaluate(() => document.getElementById('vtOv').remove());
   await page.click('[data-vthelp]'); await settle(page);
   ok(await page.evaluate(() => !!document.getElementById('helpOv') && /Send to Leader/.test(document.getElementById('helpOv').textContent)), 'Ask the team leader opens the Help Center form addressed to their leader');
@@ -396,9 +403,10 @@ head('B2 · honest states');
 { const { page, errs } = await pageAs('vtNew');
   const a = VT.agents.find((x) => x.code === 'CB9107');
   const t = await txt(page);
-  ok(a.rating.unmeasured.length === 1 && /Target Achievement is not measured yet \(fewer than 5 tracked working days\)/.test(t) && /your other driver carries its weight/.test(t), 'a driver not measured: said in words, renormalised (the other driver alone is out of 100)', t.slice(0, 300));
+  ok(a.rating.unmeasured.length === 5 && /Target Achievement is not measured yet \(fewer than 5 tracked working days\)/.test(t) && /QA Score is not measured yet \(no worked session yet this month\)/.test(t) && /your other driver carries its weight/.test(t),
+    'drivers not measured (a new starter with no register, dialler or QA rows yet): each said in words, renormalised', t.slice(0, 400));
   const rows = await page.evaluate(() => [...document.querySelectorAll('.pg-row')].map((r) => r.innerText.replace(/\s+/g, ' ')));
-  ok(rows.filter((x) => /not measured/.test(x)).length === 1 && rows.some((x) => { const w = a.rating.parts.find((p) => p.k === 'fitRate').weff; return w === 100 && x.includes('/ ' + nf(w, 0) + ' pts'); }), 'the unmeasured row says "not measured"; Fitment Rate carries the whole 100', rows.join(' / '));
+  ok(rows.filter((x) => /not measured/.test(x)).length === 5 && rows.some((x) => { const w = a.rating.parts.find((p) => p.k === 'fitRate').weff; return w === 100 && x.includes('/ ' + nf(w, 0) + ' pts'); }), 'each unmeasured row says "not measured"; Fitment Rate carries the whole 100', rows.join(' / '));
   ok(/Thu 5 Nov: no BI Active Fitted or Scheduled & Missed upload/.test(t), 'the missing day\'s upload is said (Thu 5 Nov), from the engine\'s list');
   allErrs.push(...errs); await page.close(); }
 { publish({ live: { ...VT, trackFrom: '2026-11-02' } });

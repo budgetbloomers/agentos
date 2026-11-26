@@ -25,7 +25,7 @@
 
 /* @vt-rules start */
 var VT_RULES = {
-  "version": "vt-1.4",
+  "version": "vt-2.0",
   "detection": {
     "vtBiFitted": {
       "requireHeaders": ["installation status","vehicle reg number","box number","unit type","case number","created by"],
@@ -259,46 +259,39 @@ var VT_RULES = {
   },
   "rating": {
     "floor": 0.5,
-    "window": "cycle-to-date (cycle.from → last extract)",
+    "window": "per driver, the VAS composite's own windows: Fitment Rate and Conversion business month to date; Target Achievement, QA and Talk Time the last windowSessions worked sessions; Attendance the last windowSessions scheduled shifts",
+    "windowSessions": 5,
     "minCases": 5,
     "minTrackedDays": 5,
     "minInPlayToRate": 1,
     "renormalise": true,
-    "lowerIsBetter": "att = clamp(target / value, 0, 1); value 0 → 1 (kept in the engine; no driver uses it since vt-1.2)",
+    "lowerIsBetter": "att = clamp(target / value, 0, 1); value 0 -> 1 (kept in the engine; no driver uses it since vt-1.2)",
     "points": "round(w * clamp((att - floor) / (1 - floor), 0, 1), 1)",
     "score": "round(min(100, sum(points) / sum(measured w) * 100), 1)",
+    "scoredBy": "CompositeCore.score (nicks_code/composite-core.js) - the very function the VAS agent card scores through",
+    "vasInputs": "targets (targetAch, qa, talk, attendance) and convMinDataDays come from specs/composite_rules.json through PULSE (opts.vas), never copied here; without them those drivers are unmeasured",
+    "workedSession": "a cycle day the agent was employed and actually worked: the dialler rule an unnamed campaign follows (act = talk > 0; HDCA 0.5; terminated 0), Saturdays and public holidays never a shift (dataOnlyDay), excused leave out of Employed (excusedShare) - PULSE's own helpers on S.att + S.calls",
+    "targetAchFallback": "no worked session known (no dialler or register rows for the agent) - sales per working day this month / target, from minTrackedDays tracked days, as vt-1.4",
     "penalties": 0,
     "drivers": [
-      {
-        "k": "targetAch",
-        "label": "Target Achievement",
-        "w": 50,
-        "dir": "higher",
-        "value": "reports.spd",
-        "target": "Agent List Target (AL VT!I) for the cycle's list",
-        "note": "How close your sales per working day come to your target."
-      },
-      {
-        "k": "fitRate",
-        "label": "Fitment Rate",
-        "w": 50,
-        "dir": "higher",
-        "value": "reports.fitRate (MTD in play)",
-        "target": "budgets[cycle].fitment[sub][tenure]",
-        "note": "Out of every 100 of your sales in play this month, how many are fitted. A missed or cancelled sale is a sale not fitted, so it counts here, once."
-      }
+      {"k": "fitRate", "label": "Fitment Rate", "w": 40, "dir": "higher", "window": "month", "value": "reports.fitRate (MTD in play)", "target": "budgets[cycle].fitment[sub][tenure] - an in-app entry for the cycle wins (vt_cycle_targets)", "note": "Out of every 100 of your sales in play this month, how many are fitted. A missed or cancelled sale is a sale not fitted, so it counts here, once."},
+      {"k": "targetAch", "label": "Target Achievement", "w": 20, "dir": "higher", "window": "sessions", "value": "sales on your last windowSessions worked sessions / (Agent List daily target x those sessions) x 100", "target": "the VAS composite's targets.targetAch", "note": "How close your sales on your last five worked days come to your daily target."},
+      {"k": "qa", "label": "QA Score", "w": 20, "dir": "higher", "window": "sessions", "value": "average QA score of the evaluations dated on your last windowSessions worked sessions", "target": "the VAS composite's targets.qa", "note": "Your average QA score on the calls of your last five worked days."},
+      {"k": "conv", "label": "Conversion", "w": 10, "dir": "higher", "window": "month", "value": "sales dated this business month / unique leads dialled this business month x 100 (vt_dialled_leads)", "target": "the cycle's VT conversion target (convTarget, entered in the VT Upload Station); none on file - shown, not scored", "note": "Out of every 100 leads you dialled this month, how many you sold."},
+      {"k": "talk", "label": "Talk Time", "w": 5, "dir": "higher", "window": "sessions", "value": "dialler talk minutes per worked session over your last windowSessions", "target": "the VAS composite's targets.talk", "note": "Your average talk time per worked day."},
+      {"k": "attendance", "label": "Attendance", "w": 5, "dir": "higher", "window": "shifts", "value": "actual / employed shifts over your last windowSessions scheduled shifts x 100", "target": "the VAS composite's targets.attendance", "note": "Being here, on time, for the shifts you were scheduled."}
     ],
-    "info": ["missed","missRate","missBudget","cancelled","canRate","canBudget","fitDone"],
+    "info": ["missed", "missRate", "missBudget", "cancelled", "canRate", "canBudget", "fitDone"],
     "notScored": {
-      "gwp": "D7-a: Charge Amount x VAT equals RPT GWP on 328/1,104; budget Avg GWP is on the bundle-price basis; SM has no amount",
+      "gwp": "vt-2.0 (owner 2026-11-26): removed from the score and replaced by Fitment Rate - its 40 is the VAS card's Avg GWP per Sale 25 + Total GWP 15",
       "hrsAhead": "D7-b: scheduler's queue, not the seller's",
-      "attendance_talk_qa_conversion_optins": "D7-c: not in the VT files",
+      "optins": "not a VAS composite driver",
       "schedulers": "D7-d",
       "missRate": "vt-1.2: removed as a driver - double counting of Fitment Rate (a missed sale is a sale not fitted); shown on the card beside the missed budget, unscored",
       "fittedVsTarget": "vt-1.2: removed as a driver - target x working days x fitment budget re-scores Target Achievement x Fitment Rate; fitments done shown on the card, unscored",
       "cancellations": "R7: shown beside the cancellation budget, never scored; a cancelled sale is still a sale and is not fitted, so it lowers Fitment Rate"
     },
-    "bands": [{"label":"Elite","min":90},{"label":"Strong","min":80},{"label":"On track","min":70},{"label":"Building","min":60},{"label":"Needs support","min":0}]
+    "bands": [{"label": "Elite", "min": 90}, {"label": "Strong", "min": 80}, {"label": "On track", "min": 70}, {"label": "Building", "min": 60}, {"label": "Needs support", "min": 0}]
   },
   "budgetFallback": "latest earlier cycle; the card names the cycle used",
   "channels": {
@@ -513,6 +506,9 @@ function saHolidaysFor(year){
 /* @mirror:sa-holidays end */
 
 var R = VT_RULES, DAY = 864e5, EXCEL_EPOCH = 25569;
+/* THE SCORE IS THE VAS CARD'S OWN FUNCTION (spec 074): CompositeCore — inline in PULSE ahead of this file, require()d in
+   Node. A VT and a VAS agent with the same inputs can never be scored two ways. */
+var CC = (typeof CompositeCore !== 'undefined' && CompositeCore) || (typeof require === 'function' ? require('./composite-core.js') : null);
 
 /* ---------------------------------------------------------------- small helpers ---- */
 function iso(t) { return new Date(t).toISOString().slice(0, 10); }
@@ -1065,10 +1061,50 @@ function guardUpload(kind, cases, lastCount, quietAck) {
 }
 
 /* ---------------------------------------------------------------- budgets ---- */
-function budgetFor(cycleKey) {
-  if (R.budgets[cycleKey]) return { cycle: cycleKey, b: R.budgets[cycleKey] };
-  var earlier = sortedKeys(R.budgets).filter(function (k) { return k < cycleKey; });
-  return earlier.length ? { cycle: earlier[earlier.length - 1], b: R.budgets[earlier[earlier.length - 1]] } : null;
+/* CYCLE TARGETS ENTERED IN THE APP (spec 074, migration-074 vt_cycle_targets). A business month's budgets used to be typed
+   into this rule book, so every new month needed a code edit and ran on the previous month's numbers until then. Now the VT
+   Upload Station's "Cycle targets" panel stores them per cycle and PULSE hands them here before modelling:
+     setCycleTargets([{cycle_key, targets:{budgets?, cycleBudget?, convTarget?}, rev, updated_by, updated_at}])
+   For one cycle an entered table REPLACES the rule book's table of the same name (fitment, spd, missed, …); a cycle with
+   nothing entered and nothing in the rule book carries the latest earlier cycle forward, and every page names the cycle
+   used. The rule book keeps November as the seed. Deterministic: the same entries give the same model. */
+var LIVE = {};
+function setCycleTargets(rows) {
+  var next = {};
+  (Array.isArray(rows) ? rows : []).forEach(function (r) {
+    if (!r || !/^cycle-\d{4}-(0[1-9]|1[0-2])$/.test(String(r.cycle_key || '')) || !r.targets || typeof r.targets !== 'object') return;
+    next[r.cycle_key] = { targets: r.targets, rev: +r.rev || 0, by: r.updated_by || null, at: r.updated_at || null };
+  });
+  LIVE = next; return sortedKeys(LIVE);
+}
+function cycleTargets() { var o = {}; sortedKeys(LIVE).forEach(function (k) { o[k] = { targets: LIVE[k].targets, rev: LIVE[k].rev, by: LIVE[k].by, at: LIVE[k].at }; }); return o; }
+/* one cycle's section: its rule-book tables (or, with none, the previous cycle's — carried forward) with any table entered
+   in the app laid over them, table by table — so entering only December's fitment keeps November's missed budget */
+function sectionAt(section, k) {
+  var rb = section === 'budgets' ? R.budgets[k] : R.cycleBudget[k], lv = LIVE[k] && LIVE[k].targets[section];
+  if (rb && typeof rb !== 'object') rb = null;
+  if (!lv || typeof lv !== 'object') return rb || null;
+  if (!rb) { var prev = resolveSection(section, k, true); rb = prev ? prev.b : null; }
+  var o = {}; for (var a in (rb || {})) o[a] = rb[a]; for (var b in lv) o[b] = lv[b]; return o;
+}
+function resolveSection(section, cycleKey, before) {   // before: only cycles strictly earlier than cycleKey
+  var src = section === 'budgets' ? R.budgets : R.cycleBudget, seen = {};
+  Object.keys(src).forEach(function (k) { if (/^cycle-/.test(k) && src[k] && typeof src[k] === 'object') seen[k] = 1; });
+  Object.keys(LIVE).forEach(function (k) { if (LIVE[k].targets[section] && typeof LIVE[k].targets[section] === 'object') seen[k] = 1; });
+  if (seen[cycleKey] && !before) return { cycle: cycleKey, b: sectionAt(section, cycleKey), entered: !!(LIVE[cycleKey] && LIVE[cycleKey].targets[section]) };
+  var earlier = sortedKeys(seen).filter(function (k) { return k < cycleKey; });
+  if (!earlier.length) return null;
+  var k = earlier[earlier.length - 1];
+  return { cycle: k, b: sectionAt(section, k), entered: !!(LIVE[k] && LIVE[k].targets[section]) };
+}
+function budgetFor(cycleKey) { var r = resolveSection('budgets', cycleKey); return r ? { cycle: r.cycle, b: r.b } : null; }
+/* the VT conversion target (a percentage, like the VAS card's): entered per cycle, carried forward and named; none ⇒ null,
+   and Conversion is shown, not scored */
+function convTargetFor(cycleKey) {
+  var ks = sortedKeys(LIVE).filter(function (k) { return k <= cycleKey && typeof LIVE[k].targets.convTarget === 'number' && LIVE[k].targets.convTarget > 0; });
+  if (!ks.length) return null;
+  var k = ks[ks.length - 1];
+  return { cycle: k, v: LIVE[k].targets.convTarget, fallback: k !== cycleKey };
 }
 function pick(tbl, sub, tenure) { var t = tbl && (tbl[sub] || tbl['*']); if (t == null) return null; if (typeof t === 'number') return t; return t[tenure] != null ? t[tenure] : (t['*'] != null ? t['*'] : null); }
 function fitBudget(bud, sub, tenure) { return bud ? pick(bud.b.fitment, sub, tenure) : null; }
@@ -1153,7 +1189,7 @@ function model(book, roster, opts) {
     if (!code && inPlay) unmatchedNames[row.sellerName || '(blank)'] = (unmatchedNames[row.sellerName || '(blank)'] || 0) + 1;
     (evs || []).forEach(function (e) { if (e.to === 'missed' && e.onDate <= asOf) missEv.push({ f: f, apptOn: e.apptOn }); });
   });
-  var weeks = weeksOf(cyc), dates = [], hAsAt = hrsAsAt(asOf), bud = budgetFor(cyc.key);
+  var weeks = weeksOf(cyc), dates = [], hAsAt = hrsAsAt(asOf), bud = budgetFor(cyc.key), convFor = convTargetFor(cyc.key);
   for (var d = cyc.from; d <= asOf; d = addDays(d, 1)) dates.push(d);
   var wd = function (a, b) { return a && b && a <= b ? workingDaysBetween(a, b, DO) : 0; };
   var mtdWin = { from: cyc.from, to: cyc.to };
@@ -1179,7 +1215,8 @@ function model(book, roster, opts) {
       var LW = windows(lf, le, function (x, y) { return wd(maxD(x, start), y); }); leadWeeks[l] = LW.weeks.map(finishRow); leadDays[l] = LW.days; });
     var row = { code: a.code, name: a.name, tl: a.tl, tlCode: a.tlCode, sub: a.sub, tenure: a.tenure, role: a.role, target: a.target, startDate: a.startDate || null,
       workingDays: wdays, trackedDays: wdays, mtd: W.mtd, weeks: W.weeks, days: W.days, leads: leads, leadWeeks: leadWeeks, leadDays: leadDays };
-    row.rating = rating(row, { cycleKey: cyc.key, asOf: asOf });
+    row.rating = rating(row, { cycleKey: cyc.key, asOf: asOf, vas: opts.vas || null, vasRow: vasOf(a.code, opts.vas, cyc.from, asOf, W.days),
+      conv: convFor, dataDays: wd(cyc.from, asOf) });
     row.rated = row.rating.rated;
     return row;
   });
@@ -1239,14 +1276,63 @@ function uploadGaps(receipts, M, isDataOnlyDay) {
 
 /* ---------------------------------------------------------------- rating (spec §6) ---- */
 function bandOf(score) { if (score == null) return null; var B = R.rating.bands; for (var i = 0; i < B.length; i++) if (score >= B[i].min) return B[i]; return B[B.length - 1]; }
-function driverInputs(k, a, bud) {
+/* ONE AGENT'S VAS-SIDE MEASURES (spec 074). opts.vas comes from PULSE — the same stores the VAS card reads, keyed by CB:
+     days  {CB: [{d, emp, act, talk}]}  the agent-day rows PULSE derives with attWeight / dataOnlyDay / excusedShare and the
+                                        dialler rule (act = talk > 0); talk in MINUTES (PULSE converts)
+     evals {CB: [{d, s, fail}]}          QA evaluations dated on the call
+     leads {CB: n} | null                unique leads dialled this business month (vt_dialled_leads); null = not loaded
+     targets {targetAch, qa, talk, attendance}, convMinDataDays   — the VAS rule book's own, passed in, never copied
+   Worked sessions = the agent's last windowSessions days with act > 0 in the cycle; scheduled shifts = the last
+   windowSessions days with emp > 0 (the VAS rule: attendance over worked days is 100 % by definition). */
+function vasOf(code, V, from, asOf, days) {
+  if (!V || !V.days) return null;
+  var N = R.rating.windowSessions, rows = (V.days[code] || []).filter(function (r) { return r && r.d >= from && r.d <= asOf; })
+    .sort(function (x, y) { return x.d < y.d ? -1 : x.d > y.d ? 1 : 0; });
+  var worked = rows.filter(function (r) { return +r.act > 0; }).slice(-N), sched = rows.filter(function (r) { return +r.emp > 0; }).slice(-N);
+  var on = {}, salesOn = {}; worked.forEach(function (r) { on[r.d] = 1; });
+  (days || []).forEach(function (r) { salesOn[r.d] = r.sales || 0; });
+  var ev = ((V.evals || {})[code] || []).filter(function (e) { return e && on[e.d] && typeof e.s === 'number'; });
+  var talk = worked.reduce(function (t, r) { return t + (+r.talk || 0); }, 0), actW = worked.reduce(function (t, r) { return t + (+r.act || 0); }, 0);
+  return { sessions: worked.map(function (r) { return r.d; }), n: worked.length,
+    sales: worked.reduce(function (t, r) { return t + (salesOn[r.d] || 0); }, 0),
+    qa: { v: ev.length ? ev.reduce(function (t, e) { return t + e.s; }, 0) / ev.length : null, n: ev.length, fails: ev.filter(function (e) { return !!e.fail; }).length },
+    talkMin: actW > 0 ? talk / actW : null,
+    act: sched.reduce(function (t, r) { return t + (+r.act || 0); }, 0), emp: sched.reduce(function (t, r) { return t + (+r.emp || 0); }, 0),
+    leads: V.leads ? (V.leads[code] == null ? 0 : +V.leads[code]) : null };
+}
+/* one driver's inputs: value (scored when there is evidence), shown (the figure painted when it is not scored), target,
+   why (in words, when unmeasured), window. Every absence is null, never a nought. */
+function driverInputs(k, a, bud, ctx) {
+  ctx = ctx || {};
   var m = a.mtd || {}, G = R.rating, hasT = a.target > 0, days = (a.trackedDays || 0) >= G.minTrackedDays, cases = (m.sales || 0) >= G.minCases;
-  var fb = fitBudget(bud, a.sub, a.tenure);
-  if (k === 'targetAch') return { value: m.spd, target: hasT ? a.target : null, evidence: hasT && days, why: !hasT ? 'no target' : !days ? 'fewer than ' + G.minTrackedDays + ' tracked working days' : null };
-  if (k === 'fitRate') return { value: m.fitRate, target: fb, evidence: cases && fb != null, why: !cases ? 'fewer than ' + G.minCases + ' sales in play' : fb == null ? 'no fitment budget' : null };
+  var V = ctx.vasRow || null, T = (ctx.vas && ctx.vas.targets) || {}, tv = function (x) { return typeof x === 'number' && x > 0 ? x : null; };
+  if (k === 'fitRate') { var fb = fitBudget(bud, a.sub, a.tenure);
+    return { value: m.fitRate, target: fb, evidence: cases && fb != null, window: 'month', why: !cases ? 'fewer than ' + G.minCases + ' sales in play' : fb == null ? 'no fitment budget' : null }; }
+  if (k === 'targetAch') {
+    var tT = tv(T.targetAch) || 100;
+    if (V && V.n > 0) return { value: hasT ? V.sales / (a.target * V.n) * 100 : null, target: tT, evidence: hasT, window: 'sessions', why: !hasT ? 'no target' : null };
+    return { value: hasT && m.spd != null ? m.spd / a.target * 100 : null, target: tT, evidence: hasT && days, window: 'month',
+      why: !hasT ? 'no target' : !days ? 'fewer than ' + G.minTrackedDays + ' tracked working days' : null };
+  }
+  if (k === 'qa') return { value: V && V.qa.n ? V.qa.v : null, target: tv(T.qa), evidence: !!(V && V.qa.n), window: 'sessions',
+    why: !V ? 'no QA data loaded' : !V.n ? 'no worked session yet this month' : !V.qa.n ? 'no QA evaluation on your last worked sessions' : tv(T.qa) == null ? 'no QA target' : null };
+  if (k === 'talk') return { value: V && V.n ? V.talkMin : null, target: tv(T.talk), evidence: !!(V && V.n), window: 'sessions',
+    why: !V ? 'no dialler data loaded' : !V.n ? 'no worked session yet this month' : null };
+  if (k === 'attendance') return { value: V && V.emp > 0 ? V.act / V.emp * 100 : null, target: tv(T.attendance), evidence: !!(V && V.emp > 0), window: 'shifts',
+    why: !V ? 'no attendance register loaded' : !(V.emp > 0) ? 'no scheduled shift yet this month' : null };
+  if (k === 'conv') {
+    var ct = ctx.conv || null, L = V ? V.leads : null, ps = m.current || 0, minD = +((ctx.vas && ctx.vas.convMinDataDays)) || 5;
+    if (L == null) return { value: null, target: ct ? ct.v : null, evidence: false, window: 'month', why: 'no dialled leads loaded' };
+    if (!L) return { value: null, target: ct ? ct.v : null, evidence: false, window: 'month', why: 'no leads dialled this month' };
+    if (ps > L) return { value: null, target: ct ? ct.v : null, evidence: false, window: 'month', why: 'more sales (' + ps + ') than leads dialled (' + L + ') — conversion cannot be read this month' };
+    var v = ps / L * 100;
+    if ((ctx.dataDays || 0) < minD) return { value: null, shown: v, target: ct ? ct.v : null, evidence: false, window: 'month', why: 'scored from the month\'s ' + minD + 'th working day, when it means something' };
+    if (!ct) return { value: null, shown: v, target: null, evidence: false, window: 'month', why: 'no VT conversion target has been set for this month' };
+    return { value: v, target: ct.v, evidence: true, window: 'month', why: null };
+  }
   if (k === 'missRate') { var mb = missBudget(bud, a.sub); return { value: m.missRate, target: mb, evidence: cases && mb != null, why: !cases ? 'fewer than ' + G.minCases + ' sales in play' : mb == null ? 'no missed budget' : null }; }
-  var t = hasT && fb != null ? round(a.target * (a.workingDays || 0) * fb, 3) : null;
-  return { value: m.fitDone, target: t, evidence: t != null && t > 0 && days, why: !hasT ? 'no target' : fb == null ? 'no fitment budget' : !days ? 'fewer than ' + G.minTrackedDays + ' tracked working days' : null };
+  var fb2 = fitBudget(bud, a.sub, a.tenure), t = hasT && fb2 != null ? round(a.target * (a.workingDays || 0) * fb2, 3) : null;
+  return { value: m.fitDone, target: t, evidence: t != null && t > 0 && days, why: !hasT ? 'no target' : fb2 == null ? 'no fitment budget' : !days ? 'fewer than ' + G.minTrackedDays + ' tracked working days' : null };
 }
 /* the unscored figures the card shows under its driver rows (vt-1.2): missed and cancelled beside their budgets and the
    fitments done. Carried, never scored — a missed or cancelled sale already lowers Fitment Rate, once. */
@@ -1255,31 +1341,40 @@ function ratingInfo(a, bud) {
   R.rating.info.forEach(function (k) { o[k] = k === 'missBudget' ? missBudget(bud, a.sub) : k === 'canBudget' ? canBudget(bud, a.sub) : (m[k] == null ? null : m[k]); });
   return o;
 }
-/* rating(agentRow, {cycleKey, asOf, drivers?}) — points start at half of target, unmeasured drivers renormalise,
-   effective weights published (FR-042), no penalties, no ranking. ctx.drivers replaces the rule book's driver list
-   (tests only: it keeps the lower-is-better path, which no live driver uses since vt-1.2, exercised). */
+/* rating(agentRow, {cycleKey, asOf, drivers?, vas?, vasRow?, conv?, dataDays?}) — vt-2.0: the VAS composite's drivers with
+   GWP replaced by Fitment Rate, scored by CompositeCore.score (points start at half of target, unmeasured drivers
+   renormalise), effective weights published (FR-042), no penalties, no ranking. model() supplies vas / vasRow / conv /
+   dataDays; ctx.drivers replaces the rule book's driver list (tests only: it keeps the lower-is-better path exercised). */
 function rating(a, ctx) {
   var G = R.rating, F = G.floor, cyc = cycleByKey(ctx.cycleKey), bud = budgetFor(ctx.cycleKey), DRV = ctx.drivers || G.drivers;
+  if (!('conv' in ctx)) ctx = Object.assign({}, ctx, { conv: convTargetFor(ctx.cycleKey) });
   var base = { rated: false, why: null, score: null, adj: null, band: null, nextBand: null, parts: [], weightScored: 0, unmeasured: [], weakest: null, onTarget: null, measuredCount: 0,
-    window: { from: cyc.from, to: ctx.asOf || null }, budgetCycle: bud ? bud.cycle : null, info: ratingInfo(a, bud) };
+    window: { from: cyc.from, to: ctx.asOf || null, sessions: ctx.vasRow ? ctx.vasRow.sessions : null }, budgetCycle: bud ? bud.cycle : null,
+    convTargetCycle: ctx.conv ? ctx.conv.cycle : null, info: ratingInfo(a, bud) };
+  if (ctx.vasRow) base.info.qaFails = ctx.vasRow.qa.fails;
   if (R.teams.notRated.indexOf(a.sub) > -1) { base.why = 'scheduling'; return base; }
   if (((a.mtd || {}).sales || 0) < G.minInPlayToRate) { base.why = 'nodata'; return base; }
-  var parts = DRV.map(function (d) {
-    var x = driverInputs(d.k, a, bud), v = x.value, t = x.target, att = null;
+  var X = DRV.map(function (d) { return driverInputs(d.k, a, bud, ctx); }), mm = {}, tt = {}, shownFor = {}, shownNote = {};
+  DRV.forEach(function (d, i) { var x = X[i];
+    if (d.dir === 'lower') { mm[d.k] = x.evidence && x.value != null && x.target != null ? (x.value === 0 ? 1 : x.target / x.value) : null; tt[d.k] = 1; }
+    else { mm[d.k] = x.evidence ? x.value : null; tt[d.k] = x.target; }
+    if (x.shown != null) { shownFor[d.k] = x.shown; shownNote[d.k] = x.why; } });
+  var C = CC.score({ drivers: DRV, floor: F, bands: G.bands }, mm, tt, { shownFor: shownFor, shownNote: shownNote, penalty: 0, cxPoints: 0 });
+  var parts = DRV.map(function (d, i) {
+    var x = X[i], c = C.parts[i], v = x.value != null ? x.value : (x.shown != null ? x.shown : null), t = x.target, att = null;
     if (v != null && t != null) att = d.dir === 'lower' ? (v === 0 ? 1 : clamp01(t / v)) : (t > 0 ? clamp01(v / t) : null);
-    var measured = !!x.evidence && att != null;
-    return { k: d.k, label: d.label, w: d.w, dir: d.dir, value: v, target: t, measured: measured, shown: true, att: att,
-      points: measured ? round(d.w * clamp01((att - F) / (1 - F)), 1) : null,
-      onTarget: v == null || t == null ? null : d.dir === 'lower' ? v <= t : v >= t, note: d.note, why: measured ? null : (x.why || 'no value yet') };
+    return { k: d.k, label: d.label, w: d.w, dir: d.dir, window: x.window || null, value: v, target: t, measured: c.measured, shown: true, att: att,
+      points: c.measured ? c.points : null, shownOnly: !c.measured && x.shown != null,
+      onTarget: v == null || t == null ? null : d.dir === 'lower' ? v <= t : v >= t, note: d.note, why: c.measured ? null : (x.why || 'no value yet') };
   });
-  var ws = parts.reduce(function (s, p) { return s + (p.measured ? p.w : 0); }, 0), raw = parts.reduce(function (s, p) { return s + (p.measured ? p.points : 0); }, 0);
+  var ws = C.weightScored;
   parts.forEach(function (p) { p.weff = p.measured ? round(p.w / ws * 100, 1) : null; p.pointsEff = p.measured ? round(p.points * 100 / ws, 1) : null;
     p.available = p.measured ? round(p.weff - p.pointsEff, 1) : null; });
   base.parts = parts; base.weightScored = ws; base.unmeasured = parts.filter(function (p) { return !p.measured; }).map(function (p) { return p.k; });
   if (!ws) { base.why = 'nodata'; return base; }
-  var score = round(Math.min(100, raw / ws * 100), 1), band = bandOf(score), B = G.bands, i = B.indexOf(band);
-  base.rated = true; base.score = score; base.adj = score; base.band = band.label;
-  base.nextBand = i > 0 ? { label: B[i - 1].label, min: B[i - 1].min, gap: round(B[i - 1].min - score, 1) } : null;
+  var B = G.bands, band = bandOf(C.score), i = B.indexOf(band);
+  base.rated = true; base.score = C.score; base.adj = C.adj; base.band = C.band;
+  base.nextBand = i > 0 ? { label: B[i - 1].label, min: B[i - 1].min, gap: round(B[i - 1].min - C.score, 1) } : null;
   var best = null; parts.forEach(function (p) { if (p.measured && (!best || p.available > best.available)) best = p; });
   base.weakest = best ? best.k : null;
   base.onTarget = parts.filter(function (p) { return p.measured && p.onTarget; }).length; base.measuredCount = parts.filter(function (p) { return p.measured; }).length;   // the card's "n of your m drivers" (Phase E)
@@ -1340,12 +1435,11 @@ function emptyCyclePayload(cycleKey, opts) {
  * break the reconciliation. Lead time and upcoming fitments cover ALL bookings whatever the view.
  */
 function cycleBudgetFor(cycleKey) {
-  var CB = R.cycleBudget, keys = sortedKeys(CB).filter(function (k) { return CB[k] && typeof CB[k] === 'object'; });
-  if (CB[cycleKey]) return { cycle: cycleKey, b: CB[cycleKey], fallback: false, words: 'Targets are the Sales Review\'s own, for ' + cycleKey + '.' };
-  var earlier = keys.filter(function (k) { return k < cycleKey; });
-  if (!earlier.length) return null;
-  var k = earlier[earlier.length - 1];
-  return { cycle: k, b: CB[k], fallback: true, words: 'No targets are on file for ' + cycleKey + ', so the ' + k + ' targets are shown and named.' };
+  var r = resolveSection('cycleBudget', cycleKey);
+  if (!r) return null;
+  var who = r.entered ? ' (entered in the app' + (LIVE[r.cycle].by ? ' by ' + LIVE[r.cycle].by : '') + ')' : '';
+  if (r.cycle === cycleKey) return { cycle: cycleKey, b: r.b, fallback: false, entered: r.entered, words: 'Targets are the Sales Review\'s own, for ' + cycleKey + who + '.' };
+  return { cycle: r.cycle, b: r.b, fallback: true, entered: r.entered, words: 'No targets are on file for ' + cycleKey + ', so the ' + r.cycle + ' targets are shown and named' + who + '.' };
 }
 /* the campaign → channel map, exact match on the raw Campaign/Partner, unmapped → Other (FR-026).
    With no Schedulers Data row the campaign is unknown, so the engine's own lead-source GROUP stands
@@ -1759,6 +1853,6 @@ return {
   emptyBook: emptyBook, merge: merge, bookFromRpc: bookFromRpc, BOOK_COLS: BOOK_COLS, guardUpload: guardUpload,
   cyclesInBook: cyclesInBook, prevCycleFor: prevCycleFor,
   rates: rates, model: model, dashboard: dashboard, cycleBudgetFor: cycleBudgetFor, channelOf: channelOf, rating: rating, bandOf: bandOf, digest: digest, emptyCyclePayload: emptyCyclePayload, uploadGaps: uploadGaps,
-  budgetFor: budgetFor, spdBudget: spdBudget
+  budgetFor: budgetFor, spdBudget: spdBudget, setCycleTargets: setCycleTargets, cycleTargets: cycleTargets, convTargetFor: convTargetFor, vasOf: vasOf
 };
 });

@@ -24,7 +24,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
    runs in .github/workflows/verify.yml and by hand, like every other browser suite. */
 export const VT_PURE_SUITES = ['verify-vt-rules', 'verify-vt-periods', 'verify-vt-rating', 'verify-vt-engine', 'verify-vt-oracle',
   'verify-vt-views', 'verify-vt-report-oracle', 'verify-vt-export',
-  'verify-vt-health', 'verify-vt-validate', 'verify-grant-tabs-071', 'verify-audit-permissions-071'];
+  'verify-vt-health', 'verify-vt-validate', 'verify-grant-tabs-071', 'verify-audit-permissions-071',
+  /* spec 074: the shared scorer (VAS card unchanged), the cycle-targets panel, and migration-074 in PGlite (~2 s) */
+  'verify-composite-core', 'verify-vt-targets', 'verify-vt-score-db'];
 
 export function runAll(suites = VT_PURE_SUITES, run = (s) => spawnSync(process.execPath, [path.join(ROOT, 'nicks_code', 'diagnostics', s + '.mjs')], { cwd: ROOT, encoding: 'utf8', timeout: 300000, windowsHide: true })) {
   const out = [];

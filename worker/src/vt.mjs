@@ -18,6 +18,9 @@
  *   POST /api/vt/upload/abandon              → vt_upload_abandon(…, p_user)
  *   GET  /api/vt/uploads?limit=n             → the newest n (≤ 100) receipts
  *   GET  /api/vt/roster?on=YYYY-MM-DD        → vt_roster_at(p_on)            the VT Agent List in force (migration-072)
+ *   GET  /api/vt/leads?from=…&to=…           → vt_dialled_leads              unique ViciDial leads per agent (migration-074)
+ *   GET  /api/vt/targets                     → vt_targets_get                every business month's targets (migration-074)
+  *   POST /api/vt/targets {cycle,targets,rev} → vt_targets_put                compare-and-set; 409 + live row when stale
  *
  * WHO: WRITES (the four upload steps and the station's merge read, POST book) need a full-scope staff session holding the
  * Upload Station (rules.mjs canUpload) — the same grant as every other load route. READS (GET book, receipts, roster) are
@@ -47,6 +50,42 @@ export const VT_STAGE_MAX = 512 * 1024;
 export const VT_BODY_MAX = 64 * 1024;
 export const VT_BOOK_MAX = 256 * 1024;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const CYCLE = /^cycle-\d{4}-(0[1-9]|1[0-2])$/;
+export const VT_TARGETS_MAX = 16 * 1024;   // one business month of budgets + the VT conversion target (spec 074)
+const LEADS_MAX_DAYS = 62;                  // = vt_dialled_leads' own guard (migration-074); a business month is ~31
+/* WHAT A CYCLE'S TARGETS MAY HOLD (review 2026-11-26): the panel checks its boxes, but any Upload Station session can POST,
+   so the shape is checked here too — only the known tables, every leaf a finite number in its range. Fractions (fitment,
+   missed, cancelled, the Sales Review %) are 0–1; the conversion target is a percentage 0–100 (exclusive of 0); counts are
+   whole numbers. Returns the reason in words, or null. */
+const FRACTION_TABLES = new Set(['fitment', 'missed', 'cancelled', 'fitmentRate', 'cancelledPct', 'missedPct', 'scheduledPct', 'hrsShare']);
+const COUNT_TABLES = new Set(['headcount', 'sales', 'fitments', 'dialingDays']);
+const NUMBER_TABLES = new Set(['spd', 'avgGwpShownNotScored']);
+export function targetsProblem(t) {
+  const keys = Object.keys(t);
+  if (keys.some((k) => !['budgets', 'cycleBudget', 'convTarget'].includes(k))) return 'unknown section (allowed: budgets, cycleBudget, convTarget)';
+  if ('convTarget' in t && !(typeof t.convTarget === 'number' && Number.isFinite(t.convTarget) && t.convTarget > 0 && t.convTarget <= 100)) return 'convTarget must be a percentage above 0 and at most 100';
+  const leaves = (v, depth, cb) => {
+    if (typeof v === 'number') return cb(v);
+    if (!v || typeof v !== 'object' || Array.isArray(v) || depth > 3) return 'not a number';
+    for (const k of Object.keys(v)) { if (!/^[A-Za-z0-9_*]{1,24}$/.test(k)) return 'bad key ' + k.slice(0, 24); const p = leaves(v[k], depth + 1, cb); if (p) return p; }
+    return null;
+  };
+  for (const sec of ['budgets', 'cycleBudget']) {
+    if (!(sec in t)) continue;
+    const s = t[sec];
+    if (!s || typeof s !== 'object' || Array.isArray(s)) return sec + ' must be an object';
+    for (const [k, v] of Object.entries(s)) {
+      const kind = FRACTION_TABLES.has(k) ? 'fraction' : COUNT_TABLES.has(k) ? 'count' : NUMBER_TABLES.has(k) ? 'number' : null;
+      if (!kind) return sec + '.' + k.slice(0, 24) + ' is not a known table';
+      const p = leaves(v, 0, (n) => !Number.isFinite(n) || n < 0 ? 'negative or not finite'
+        : kind === 'fraction' && n > 1 ? 'above 1 (fractions: 0.85 means 85 %)'
+        : kind === 'count' && (n % 1 !== 0 || n > 1e6) ? 'not a whole number up to 1,000,000'
+        : kind === 'number' && n > 1e6 ? 'too large' : null);
+      if (p) return sec + '.' + k + ': ' + p;
+    }
+  }
+  return null;
+}
 const STEPS = new Set(['begin', 'stage', 'commit', 'abandon']);
 const json = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } });
 const NO_UPLOAD = () => json({ error: 'Not permitted — this needs Upload Station access.' }, 403);
@@ -117,7 +156,8 @@ export async function vtIntakeRoute(req, url, env, user) {
   const path = url.pathname;
   if (!path.startsWith('/api/vt/')) return null;
   const isBook = path === '/api/vt/book', step = path.startsWith('/api/vt/upload/') ? path.slice('/api/vt/upload/'.length) : null;
-  if (!isBook && !step && path !== '/api/vt/uploads' && path !== '/api/vt/roster') return null;
+  const isLeads = path === '/api/vt/leads', isTargets = path === '/api/vt/targets';
+  if (!isBook && !step && !isLeads && !isTargets && path !== '/api/vt/uploads' && path !== '/api/vt/roster') return null;
   if (!user) return json({ error: 'not signed in' }, 401);
   /* READS (the book by GET, the receipts, the roster) are what the VT pages paint: a VT page grant is enough
      (rules.mjs vtReadAllowed). Everything else — the four upload steps and the station's merge read (POST book) — writes
@@ -125,6 +165,33 @@ export async function vtIntakeRoute(req, url, env, user) {
   const isRead = req.method === 'GET' && !step;
   if (isRead ? !vtReadAllowed(user) : !canUpload(user)) return isRead ? NO_VT_READ() : NO_UPLOAD();
 
+  /* SPEC 074 — the VT score's live inputs (migration-074). Conversion's denominator: unique leads each agent dialled on
+     ViciDial in [from, to] (≤ 62 days, the SQL refuses more). Targets: each business month's budgets and VT conversion
+     target, entered in the VT Upload Station (POST, Upload Station only, compare-and-set on rev — a stale rev answers 409
+     with the live row, never an overwrite). Reads need a VT page grant, like the book. */
+  if (isLeads) {
+    if (req.method !== 'GET') return json({ error: 'GET only' }, 405);
+    const from = url.searchParams.get('from'), to = url.searchParams.get('to');
+    if (!from || !to || !DAY.test(from) || !DAY.test(to) || from > to) return json({ error: 'from and to must be YYYY-MM-DD, from ≤ to' }, 400);
+    if ((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 864e5 > LEADS_MAX_DAYS) return json({ error: 'at most ' + LEADS_MAX_DAYS + ' days per read' }, 400);
+    return rpcStream(env, 'vt_dialled_leads', JSON.stringify({ p_from: from, p_to: to }), 'leads');
+  }
+  if (isTargets && req.method === 'GET') return rpcStream(env, 'vt_targets_get', '{}', 'targets');
+  if (isTargets && req.method === 'POST') {   // POST, never PUT: PUT is not in the CORS allow-list and a cached preflight lasts 24 h (non-negotiable 14)
+    const b = await cappedBody(req, VT_TARGETS_MAX); if (b.status) return bodyRefusal(b, VT_TARGETS_MAX);
+    let a = null; try { a = JSON.parse(b.body); } catch (e) { a = null; }
+    if (!a || typeof a !== 'object' || !CYCLE.test(String(a.cycle || '')) || !a.targets || typeof a.targets !== 'object' || Array.isArray(a.targets)
+      || !Number.isInteger(a.rev) || a.rev < 0) return json({ error: 'body must be {cycle:"cycle-YYYY-MM", targets:{…}, rev:<the rev you read, 0 for none>}' }, 400);
+    const bad = targetsProblem(a.targets);
+    if (bad) return json({ error: 'targets refused: ' + bad }, 400);
+    const r = await rpcFetch(env, 'vt_targets_put', JSON.stringify({ p_cycle: a.cycle, p_targets: a.targets, p_rev: a.rev, p_user: String(user.username) }));
+    const t = await r.text();
+    if (!r.ok) return refusal('targets', r.status, t);
+    let res = null; try { res = JSON.parse(t); } catch (e) { res = null; }
+    if (!res) return json({ error: 'vt_targets_failed' }, 502);
+    return json(res, res.ok ? 200 : 409);
+  }
+  if (isTargets) return json({ error: 'GET or POST only' }, 405);
   if (isBook && req.method === 'GET') {
     const from = url.searchParams.get('from');
     if (from && !DAY.test(from)) return json({ error: 'from must be YYYY-MM-DD' }, 400);

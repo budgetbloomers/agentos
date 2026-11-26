@@ -30,7 +30,7 @@ const at = (s) => Date.parse(s);                    // UTC instants; SAST = +2 h
 const ids = (a) => a.map((x) => x.id).sort().join();
 
 head('H1 · drift');
-const block = (s) => { const m = s.match(/\/\* @mirror:sa-holidays start[\s\S]*?\/\* @mirror:sa-holidays end \*\//); return m && m[0]; };
+const block = (s) => { const m = s.replace(/\r\n/g, '\n').match(/\/\* @mirror:sa-holidays start[\s\S]*?\/\* @mirror:sa-holidays end \*\//); return m && m[0]; };
 const pulse = block(fs.readFileSync(path.join(ROOT, 'nicks_code', 'index.html'), 'utf8'));
 const mine = block(fs.readFileSync(path.join(ROOT, 'worker', 'src', 'vt-health.mjs'), 'utf8'));
 ok('worker/src/vt-health.mjs carries the @mirror:sa-holidays block, byte-identical to PULSE', !!pulse && pulse === mine);
@@ -101,7 +101,7 @@ ok('files loaded but nothing ever published → stale, in words', /never been pu
   ok('an upload half-loaded for over an hour → vt-staging-stuck', H.evaluateVtHealth({ now: T0, uploads: st, digest: dg() }).some((x) => x.id === 'vt-staging-stuck'));
   ok('…not while it is under an hour old', !H.evaluateVtHealth({ now: at('2026-11-24T09:30:00Z'), uploads: st, digest: dg() }).some((x) => x.id === 'vt-staging-stuck')); }
 { const b = H.evaluateVtHealth({ now: T0, uploads: fresh, digest: dg({ budgetCycle: 'cycle-2026-10' }) }).find((x) => x.id === 'vt-budget-missing');
-  ok('no budgets for this business month → vt-budget-missing (warning) naming the fallback month and the file', !!b && b.severity === 'warning' && /November 2026/.test(b.message) && /October 2026/.test(b.message) && /vt_engine_rules\.json/.test(b.message), b && b.message);
+  ok('no budgets for this business month → vt-budget-missing (warning) naming the fallback month and where to enter them (the cycle targets panel, spec 074)', !!b && b.severity === 'warning' && /November 2026/.test(b.message) && /October 2026/.test(b.message) && /cycle targets/.test(b.message) && !/vt_engine_rules\.json/.test(b.message), b && b.message);
   const n = H.evaluateVtHealth({ now: T0, uploads: fresh, digest: dg({ budgetCycle: null, noBudgets: true }) }).find((x) => x.id === 'vt-budget-missing');
   ok('no budget at all → critical', !!n && n.severity === 'critical'); }
 ok('the tables past ~2× the plan → vt-db-size', H.evaluateVtHealth({ now: T0, uploads: fresh, digest: dg(), size: { vt_cases: { rows: 1, bytes: 50 * 1048576 }, vt_case_events: { rows: 1, bytes: 20 * 1048576 } } }).some((x) => x.id === 'vt-db-size'));

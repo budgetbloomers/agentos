@@ -1,6 +1,6 @@
 # Spec 074 — VT agents scored on the VAS KPIs, and VT data that never goes stale
 
-**Status:** DRAFT — awaiting the owner's approval. No code until approved.
+**Status:** APPROVED 2026-11-26 ("remove gwp for the score and replace it with fitment") — built; see plan.md.
 **Owner request (26 Nov 2026):** "now for the score in the agent analytics for the vehicle tracking, the kpi must be the
 same as the agent from vas analytics build that out, and just make sure all the data in vehicle tracking is correct and
 its not static because data will be uploaded everyday for VT — use addyosmani"

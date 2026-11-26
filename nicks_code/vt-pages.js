@@ -452,7 +452,47 @@ function pulseRoster() { var S = host(); return (S && S.roster) || []; }
 function DO() { return typeof root.dataOnlyDay === 'function' ? root.dataOnlyDay : undefined; }   // PULSE's calendar: the VT working days are the VAS ones
 
 /* THE one model call (Phase E's digest publish must use it too, so the screen and the published figures are one set) */
-function modelFor(book, roster, cycleKey, receipts) { return E().model(book, roster, { cycleKey: cycleKey, isDataOnlyDay: DO(), aliases: {}, receipts: receipts || undefined }); }
+/* THE SCORE'S LIVE INPUTS (Spec Kit 074): the business month's targets entered in the app (GET /api/vt/targets →
+   VTEngine.setCycleTargets) and the unique leads each agent dialled (GET /api/vt/leads), plus PULSE's own register / dialler /
+   QA day rows (window.vtVasInputs, index.html). modelFor attaches them, so the screen, the station's publish and the headless
+   republish score one way. A read that fails is not a nought: the rule book's targets stand and Conversion says "no dialled
+   leads loaded". setScoreInputs is how the headless republish (tools/digest-republish.mjs) hands over what it read. */
+var SCORE = { targets: null, leads: {}, tried: {}, ver: 0, err: {} };
+function setScoreInputs(o) {
+  o = o || {};
+  if ('targets' in o) { SCORE.targets = Array.isArray(o.targets) ? o.targets : []; E().setCycleTargets(SCORE.targets); SCORE.tried.targets = true; }
+  if (o.leads) for (var k in o.leads) { SCORE.leads[k] = o.leads[k] || null; SCORE.tried['leads|' + k] = true; }
+  SCORE.ver++; C.memo = null;
+}
+function leadsMap(v) { var m = {}; ((v && v.rows) || []).forEach(function (r) { var c = E().normCB(r.code) || r.code; if (c) m[c] = +r.leads || 0; }); return m; }
+function fetchTargets() {
+  /* .then(ok).then(null, fail): a refusal thrown by must() inside ok is caught too — a targets read never errors the page */
+  return ST.call(env(), 'GET', '/api/vt/targets').then(function (r) { setScoreInputs({ targets: (ST.must(r, 'Reading the VT targets') || {}).rows || [] }); SCORE.err.targets = null; })
+    .then(null, function (e) { setScoreInputs({ targets: SCORE.targets || [] }); SCORE.err.targets = String((e && e.message) || e); });
+}
+function fetchLeads(cyc) {
+  var o = {};
+  return ST.call(env(), 'GET', '/api/vt/leads?from=' + cyc.from + '&to=' + cyc.to).then(function (r) { o[cyc.key] = leadsMap(ST.must(r, 'Reading the dialled leads')); setScoreInputs({ leads: o }); SCORE.err['leads|' + cyc.key] = null; })
+    .then(null, function (e) { o[cyc.key] = null; setScoreInputs({ leads: o }); SCORE.err['leads|' + cyc.key] = String((e && e.message) || e); });
+}
+/** everything the score needs for one business month, loaded once (the station's publish waits on it) */
+/** o.fresh (the station's publish after an upload): read both again, so a tab open for days never publishes old leads or
+ *  another station's older targets. A read that failed earlier is always read again (review 2026-11-26: a transient error
+ *  must not stick for the session). */
+function loadScoreInputs(cycleKey, o) {
+  var cyc = E().periods.cycleByKey(cycleKey), jobs = [], fresh = !!(o && o.fresh);
+  if (fresh || !SCORE.tried.targets || SCORE.err.targets) jobs.push(fetchTargets());
+  if (fresh || !SCORE.tried['leads|' + cycleKey] || SCORE.err['leads|' + cycleKey]) jobs.push(fetchLeads(cyc));
+  return Promise.all(jobs).then(function () { return scoreInputs(cycleKey); });
+}
+function scoreInputs(cycleKey) { return { targets: SCORE.targets, leads: SCORE.leads[cycleKey] == null ? null : SCORE.leads[cycleKey], errors: SCORE.err, ver: SCORE.ver }; }
+function vasFor(roster, cycleKey) {
+  var f = root.vtVasInputs; if (typeof f !== 'function') return undefined;
+  var cyc = E().periods.cycleByKey(cycleKey), v = f(cyc.from, cyc.to, (roster || []).map(function (r) { return r.code; }));
+  v.leads = SCORE.leads[cycleKey] || null;   // null = not loaded → Conversion unmeasured, in words
+  return v;
+}
+function modelFor(book, roster, cycleKey, receipts) { return E().model(book, roster, { cycleKey: cycleKey, isDataOnlyDay: DO(), aliases: {}, receipts: receipts || undefined, vas: vasFor(roster, cycleKey) }); }
 function latestExtract() {
   var d = null; (C.receipts || []).forEach(function (u) { if (u.state === 'committed' && u.kind !== 'opening_book' && (!d || u.extract_on > d)) d = u.extract_on; });
   if (C.book) for (var cn in C.book.cases) { var l = C.book.cases[cn].lastSeen; if (l && (!d || l > d)) d = l; }
@@ -493,12 +533,14 @@ function ensure() {
   if (!C.receipts) job = fetchReceipts();
   else if (!C.book || C.bookFrom > cyc.from) job = fetchBook(cyc.from);
   else if (!C.rosters[cyc.key]) job = fetchRoster(cyc);
+  else if (!SCORE.tried.targets) job = fetchTargets();
+  else if (!SCORE.tried['leads|' + cyc.key]) job = fetchLeads(cyc);
   if (!job) return;
   C.status = 'loading';
   C.pending = job.then(function () { C.status = 'ready'; C.error = null; }, function (e) { C.status = 'error'; C.error = String((e && e.message) || e); })
     .then(function () { C.pending = null; ensure(); if (!C.pending) repaint(); });
 }
-function ready() { var cyc = currentCycle(); return !!(C.receipts && C.book && C.bookFrom <= cyc.from && C.rosters[cyc.key]); }
+function ready() { var cyc = currentCycle(); return !!(C.receipts && C.book && C.bookFrom <= cyc.from && C.rosters[cyc.key] && SCORE.tried.targets && SCORE.tried['leads|' + cyc.key]); }
 function retry() { C.status = 'idle'; C.error = null; ensure(); repaint(); }
 /* a station commit hands over the merged book (read from the extract's business month) and the roster it used */
 function adopt(receipt, book, roster) {
@@ -508,7 +550,7 @@ function adopt(receipt, book, roster) {
   if (onTab(/^vt_/)) { ensure(); repaint(); }
 }
 function model() {
-  var cyc = currentCycle(), key = C.bookId + '|' + cyc.key;
+  var cyc = currentCycle(), key = C.bookId + '|' + cyc.key + '|' + SCORE.ver + '|' + (typeof root.vtVasStamp === 'function' ? root.vtVasStamp() : '');
   if (!C.memo || C.memo.key !== key) C.memo = { key: key, M: modelFor(C.book, C.rosters[cyc.key], cyc.key, C.receipts) };
   return C.memo.M;
 }
@@ -813,6 +855,10 @@ function receiptsCardHtml() {
 
 return { VIEWS: VIEWS, TAB: TAB, render: render, set: set, clear: clear, step: step, retry: retry, adopt: adopt, exportView: exportView, workbookFor: workbookFor,
   receiptsCardHtml: receiptsCardHtml, modelFor: modelFor, uploadGaps: uploadGaps, fmtCell: fmtCell, tables: tables,
+  setScoreInputs: setScoreInputs, loadScoreInputs: loadScoreInputs, scoreInputs: scoreInputs,
+  /* the VT digest after a targets save (VTTargets.save): the page's own book, roster and receipts, the station's publish path */
+  republishNow: function (cycleKey) { if (!root.VTPublish || !C.book || !C.rosters[cycleKey]) return null;
+    C.memo = null; return root.VTPublish.send(root.VTPublish.buildDigest(C.book, C.rosters[cycleKey], cycleKey, C.receipts || [])); },
   state: function () { return { status: C.status, error: C.error, ready: ready(), cycle: currentCycle().key, model: ready() ? model() : null, book: C.book, receipts: C.receipts, filters: filters() }; },
-  _reset: function () { C.book = null; C.bookFrom = null; C.bookId++; C.rosters = {}; C.fallback = {}; C.receipts = null; C.recErr = false; C.status = 'idle'; C.error = null; C.pending = null; C.memo = null; C.ui = {}; } };
+  _reset: function () { C.book = null; C.bookFrom = null; C.bookId++; C.rosters = {}; C.fallback = {}; C.receipts = null; C.recErr = false; C.status = 'idle'; C.error = null; C.pending = null; C.memo = null; C.ui = {}; SCORE = { targets: null, leads: {}, tried: {}, ver: 0, err: {} }; E().setCycleTargets([]); } };
 });

@@ -65,10 +65,21 @@ export function bookRpc(from) {
   return { rev: FX.book.rev, openedOn: FX.book.openedOn, openingBookOn: FX.book.openingBookOn, cases: cs.map((c) => COLS.map((k) => (c[k] === undefined ? null : c[k]))),
     events: FX.book.events.filter((e) => keep.has(String(e.caseNumber))).map((e) => [e.caseNumber, e.onDate, e.from, e.to, e.apptOn, e.reason == null ? null : e.reason]) };
 }
+/* spec 074: the VAS-side rows PULSE hands the engine (vtVasInputs) for the fictional floor — the register / dialler day rows,
+   QA evaluations and dialled leads of the established agents. CB9107 (started 6 Nov) and CB9106 have none, so the card's
+   "not measured yet, in words" path stays covered. No conversion target is on file, so Conversion is shown, not scored. */
+const COMP = JSON.parse(require('node:fs').readFileSync(path.join(ROOT, 'specs', 'composite_rules.json'), 'utf8'));
+const WORKED = ['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06', '2026-11-09', '2026-11-10'];
+const vasDays = (talk, missed) => WORKED.map((d) => ({ d, emp: 1, act: d === missed ? 0 : 1, talk: d === missed ? 0 : talk }));
+export const VAS_FX = { targets: { ...COMP.targets }, convMinDataDays: +COMP.convMinDataDays || 5,
+  days: { CB9101: vasDays(195), CB9105: vasDays(220, '2026-11-09'), CB9102: vasDays(160), CB9103: vasDays(205) },
+  evals: { CB9101: [{ d: '2026-11-09', s: 84, fail: false }, { d: '2026-11-10', s: 92, fail: false }], CB9105: [{ d: '2026-11-06', s: 70, fail: false }],
+    CB9102: [{ d: '2026-11-04', s: 95, fail: false }] },
+  leads: { CB9101: 420, CB9105: 380, CB9102: 150, CB9103: 90 } };
 /* the published VT digest of a business month — the engine's own digest of the engine's own model (Node calendar) */
 export function vtDigest(cycleKey = CYCLE, o = {}) {
   const book = ENG.bookFromRpc(bookRpc(ENG.periods.cycleByKey(cycleKey).from));
-  const M = ENG.model(book, ROSTER, { cycleKey, aliases: {}, receipts: FX.receipts });
+  const M = ENG.model(book, ROSTER, { cycleKey, aliases: {}, receipts: FX.receipts, vas: o.vas === null ? undefined : (o.vas || VAS_FX) });
   return ENG.digest(M, { updatedAt: o.updatedAt || '2026-11-10T06:20:00Z' });
 }
 
