@@ -337,20 +337,21 @@ publish();
   ok(card && card.score === nf(rt.adj, 1), 'score = the engine\'s (' + nf(rt.adj, 1) + ' out of 100)', card && card.score);
   ok(card && card.verdict.startsWith(rt.band) && (!rt.nextBand || card.verdict.includes(nf(rt.nextBand.gap, 1) + ' points from ' + rt.nextBand.label)), 'tier and the gap to the next tier are the engine\'s', card && card.verdict);
   ok(card && card.why.includes(rt.onTarget + ' of your ' + rt.measuredCount + ' drivers are at target') && rt.measuredCount === rt.parts.filter((p) => p.measured).length && rt.measuredCount >= 5, '"n of your m drivers are at target" from the engine (vt-2.0: five measured — Conversion is shown, not scored, with no target on file)', card && card.why);
-  const wk = rt.parts.find((p) => p.k === rt.weakest);
-  ok(card && card.why.includes('The most points sitting unclaimed are in ' + VT.drivers.find((d) => d.k === rt.weakest).label + ' — ' + nf(wk.available, 1)), 'the weakest driver and its points, from the engine', card && card.why);
+  const left = (p) => p.measured ? Math.max(0, Math.round((p.w - p.points) * 10) / 10) : 0;   // points left out of the KPI's OWN weight (owner 2026-11-27)
+  const wk = rt.parts.filter((p) => p.measured && left(p) > 0).sort((a, b) => left(b) - left(a))[0];
+  ok(card && card.why.includes('The most points sitting unclaimed are in ' + VT.drivers.find((d) => d.k === wk.k).label + ' — ' + nf(left(wk), 1) + ' of its ' + wk.w), 'the most unclaimed points, out of that KPI\'s own weight', card && card.why);
   ok(card && /business month to date \(26 Oct – 10 Nov\)/.test(card.tiny) && /never a ranking against your colleagues/.test(card.tiny), 'the window sentence: your business month to date (26 Oct – 10 Nov), never a ranking', card && card.tiny.slice(0, 200));
   ok(card && JSON.stringify(card.rows.map((x) => x.k)) === '["fitRate","targetAch","qa","conv","talk","attendance"]', 'the six vt-2.0 driver rows (the VAS KPIs, Fitment in place of GWP), no GWP, Missed Rate or Fitted vs target row', card && card.rows.map((x) => x.k).join(','));
   for (const p of rt.parts.filter((x) => !x.measured)) {
     const row = card && card.rows.find((x) => x.k === p.k);
-    ok(row && !/ pts/.test(row.t) && (p.shownOnly ? /shown, not scored/.test(row.t) : /not measured/.test(row.t)), p.k + ': unscored — "' + (p.shownOnly ? 'shown, not scored' : 'not measured') + '", no points, no pill', row && row.t);
+    ok(row && row.t.includes('/ ' + p.w + ' pts') && !/At target|To go/.test(row.t) && (p.shownOnly ? /shown, not scored/.test(row.t) : /not measured/.test(row.t)), p.k + ': unscored — "' + (p.shownOnly ? 'shown, not scored' : 'not measured') + '", out of its own weight (' + p.w + '), no points, no pill', row && row.t);
   }
   { const cv = card && card.rows.find((x) => x.k === 'conv');
-    ok(cv && /10[.,]0%|[0-9][.,][0-9]%/.test(cv.t) && /no VT conversion target/.test(cv.t), 'Conversion with no target on file: its figure is shown with the reason, not scored', cv && cv.t); }
+    ok(cv && /[0-9][.,][0-9]%/.test(cv.t) && /shown, not scored/.test(cv.t) && /Conversion is shown but not scored yet \(no VT conversion target/.test(card.tiny), 'Conversion with no target on file: its figure is shown, not scored, and the reason is said above the rows', cv && cv.t); }
   for (const p of rt.parts.filter((x) => x.measured)) {
     const row = card && card.rows.find((x) => x.k === p.k); const lab = VT.drivers.find((d) => d.k === p.k).label;
     const pill = p.onTarget ? 'At target' : (p.dir === 'lower' ? 'Too high' : 'To go');
-    ok(row && row.t.startsWith(lab) && row.t.includes(nf(p.pointsEff, 1) + ' / ' + nf(p.weff, p.weff % 1 ? 1 : 0) + ' pts') && row.t.includes(pill), p.k + ': label, points / max and the pill (' + pill + ') are the engine\'s verdict', row && row.t);
+    ok(row && row.t.startsWith(lab) && row.t.includes(nf(p.points, 1) + ' / ' + p.w + ' pts') && row.t.includes(pill), p.k + ': label, points / max and the pill (' + pill + ') are the engine\'s verdict', row && row.t);
     ok(row && row.ok.includes(p.onTarget ? 'ok' : 'short') && row.pale === (p.att > 0) && row.solid === (p.att * 100 > 50), p.k + ': the two-shade bar changes shade at half of target', row && JSON.stringify(row));
   }
   ok(card && /changes shade at half of your target/.test(card.tiny) && !/lower is better/i.test(card.tiny), 'the footnote: shade at half of target, and no lower-is-better sentence (no scored driver is lower-is-better)', card && card.tiny);
@@ -362,9 +363,11 @@ publish();
   ok(ir('cancelled').startsWith('Cancelled ' + nf(ix.cancelled, 0)) && ir('cancelled').includes(pc(ix.canRate) + ' of your sales') && ir('cancelled').includes('budget ' + pc(ix.canBudget)), 'Cancelled: the engine\'s count and % of sales beside the ' + pc(ix.canBudget) + ' budget', ir('cancelled'));
   ok(ir('fitDone') === 'Fitments done this month ' + nf(ix.fitDone, 0), 'Fitments done this month: the engine\'s count', ir('fitDone'));
   ok(inf && inf.chips === 0 && !/At target|To go|Too high|pts/.test(inf.t), 'no pill, bar or points on an unscored line (it must not look like a verdict)', inf && inf.t);
-  const tipsWant = rt.parts.filter((p) => p.measured && p.available > 0.2).sort((a, b) => b.available - a.available).slice(0, 3).map((p) => VT.drivers.find((d) => d.k === p.k).label + ' · ' + nf(p.available, 1) + ' points available');
+  const tipsWant = rt.parts.filter((p) => p.measured && left(p) > 0.2).sort((a, b) => left(b) - left(a)).slice(0, 3).map((p) => VT.drivers.find((d) => d.k === p.k).label + ' · ' + nf(left(p), 1) + ' points available');
   ok(card && JSON.stringify(card.tips) === JSON.stringify(tipsWant), 'the "points available" tip boxes are the engine\'s biggest unclaimed', card && card.tips.join(' | '));
-  ok(card && card.tally.includes('Composite ' + nf(rt.score, 1)) && card.tally.includes(nf(rt.adj, 1) + ' out of 100'), 'the composite line: Composite … = … out of 100', card && card.tally);
+  { const earned = rt.parts.reduce((t, p) => t + (p.measured ? p.points : 0), 0);
+  ok(card && card.tally.includes(nf(earned, 1) + ' of the ' + rt.weightScored + ' points in play') && card.tally.includes(nf(rt.adj, 1) + ' out of 100') && rt.parts.reduce((t, p) => t + p.w, 0) === 100,
+    'the tally: points earned of the points in play = the score out of 100; the six weights add to 100', card && card.tally); }
   ok(card && card.btns.join('|') === '★ How the score works|Open my session brief|Ask Leader to help with ' + VT.drivers.find((d) => d.k === rt.weakest).label.toLowerCase(), 'the three buttons, the help one naming the leader and the weakest driver', card && card.btns.join('|'));
   ok(/Your help requests/.test(await txt(page)) && /Explain my result/.test(await txt(page)), '"Your help requests" shows below the card');
   await page.screenshot({ path: path.join(SHOTS, 'vt-agent-card.png'), fullPage: true });
@@ -406,7 +409,7 @@ head('B2 · honest states');
   ok(a.rating.unmeasured.length === 5 && /Target Achievement is not measured yet \(fewer than 5 tracked working days\)/.test(t) && /QA Score is not measured yet \(no worked session yet this month\)/.test(t) && /your other driver carries its weight/.test(t),
     'drivers not measured (a new starter with no register, dialler or QA rows yet): each said in words, renormalised', t.slice(0, 400));
   const rows = await page.evaluate(() => [...document.querySelectorAll('.pg-row')].map((r) => r.innerText.replace(/\s+/g, ' ')));
-  ok(rows.filter((x) => /not measured/.test(x)).length === 5 && rows.some((x) => { const w = a.rating.parts.find((p) => p.k === 'fitRate').weff; return w === 100 && x.includes('/ ' + nf(w, 0) + ' pts'); }), 'each unmeasured row says "not measured"; Fitment Rate carries the whole 100', rows.join(' / '));
+  ok(rows.filter((x) => /not measured/.test(x)).length === 5 && rows.some((x) => /^Fitment Rate/.test(x) && x.includes('/ 40 pts')) && a.rating.weightScored === 40, 'each unmeasured row says "not measured"; Fitment Rate shows its own 40 and is the only KPI in play', rows.join(' / '));
   ok(/Thu 5 Nov: no BI Active Fitted or Scheduled & Missed upload/.test(t), 'the missing day\'s upload is said (Thu 5 Nov), from the engine\'s list');
   allErrs.push(...errs); await page.close(); }
 { publish({ live: { ...VT, trackFrom: '2026-11-02' } });

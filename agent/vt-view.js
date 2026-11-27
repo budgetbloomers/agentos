@@ -59,6 +59,10 @@ function fmtIn(k, v) {
   if (v == null) return null;
   return PCT_ALREADY[k] ? num(v, 1) + '%' : k === 'talk' ? n0(v) + ' min' : k === 'fitted' ? n0(v) : p1(v);
 }
+/* each KPI is shown out of its own weight — 40 + 20 + 20 + 10 + 5 + 5 = 100 (owner, 2026-11-27: "create the score so all of
+   the kpi add to 100 not just fitment"), exactly as the VAS card shows its rows. A KPI with no data yet is left out of the
+   score (the owner's choice that day, as on the VAS card): the score is the points earned out of the points in play. */
+function left(p) { return p.measured ? Math.max(0, Math.round((p.w - p.points) * 10) / 10) : 0; }
 function fmtDrv(p) { var t = fmtIn(p.k, p.value); return t == null ? '—' : t; }
 function fmtTgt(p) { var t = fmtIn(p.k, p.target); return t == null ? 'no target' : t; }
 /* the window each driver covers, in words (the VAS card's windows) */
@@ -82,13 +86,15 @@ function cardHTML(d, me, back) {
   var cls = r.adj >= 80 ? 'good' : r.adj >= 65 ? 'mid' : 'low';
   h += '<div class="pg-score ' + cls + '"><b class="num">' + num(r.adj, 1) + '</b><small>out of 100</small></div>';
   h += '<h3 class="pg-verdict">' + esc(r.band || '') + (r.nextBand ? ' — ' + num(r.nextBand.gap, 1) + ' points from ' + esc(r.nextBand.label) : '') + '</h3>';
-  var wk = null; (r.parts || []).forEach(function (p) { if (p.k === r.weakest && p.measured && p.available > 0) wk = p; });
+  var wk = null; (r.parts || []).forEach(function (p) { if (p.measured && left(p) > 0 && (!wk || left(p) > left(wk))) wk = p; });
   h += '<p class="why">' + n0(r.onTarget) + ' of your ' + n0(r.measuredCount) + ' drivers are at target.'
-    + (wk ? ' The most points sitting unclaimed are in <b>' + esc(drv(d, wk.k).label) + '</b> — ' + num(wk.available, 1) + ' of them.' : '') + '</p>';
+    + (wk ? ' The most points sitting unclaimed are in <b>' + esc(drv(d, wk.k).label) + '</b> — ' + num(left(wk), 1) + ' of its ' + n0(wk.w) + '.' : '') + '</p>';
   var un = (r.parts || []).filter(function (p) { return !p.measured && !p.shownOnly; });
+  var shownOnly = (r.parts || []).filter(function (p) { return p.shownOnly; });
   h += '<div class="tiny2" style="margin-top:4px">Your rating uses the same measures as a VAS agent\'s, with fitment in place of GWP. ' + winWords(r)
     + ' Each is against the target for your sub-campaign and level. It is never a ranking against your colleagues.'
     + (r.budgetCycle && d.period && r.budgetCycle !== d.period.key ? ' The fitment target and the budgets below are ' + esc(monthOf(r.budgetCycle)) + '\'s: this business month\'s budget is not loaded yet.' : '')
+    + shownOnly.map(function (p) { return ' ' + esc(drv(d, p.k).label) + ' is shown but not scored yet (' + esc(p.why || 'no target') + ').'; }).join('')
     + (r.convTargetCycle && d.period && r.convTargetCycle !== d.period.key ? ' The conversion target is ' + esc(monthOf(r.convTargetCycle)) + '\'s.' : '')
     + (un.length ? ' ' + un.map(function (p) { return esc(drv(d, p.k).label) + ' is not measured yet (' + esc(p.why || 'no value yet') + ')'; }).join('; ')
       + (un.length === 1 ? ', so it carries' : ', so they carry') + ' none of your points rather than counting against you; '
@@ -97,14 +103,16 @@ function cardHTML(d, me, back) {
   h += infoHTML(r.info);
   h += '<div class="tiny2" style="margin-top:6px">Each bar changes shade at half of your target. Points only start there, so the solid part is what you are being paid for.'
     + ((r.parts || []).some(function (p) { return p.dir === 'lower'; }) ? ' On ' + esc(drv(d, (r.parts.filter(function (p) { return p.dir === 'lower'; })[0] || {}).k).label) + ' lower is better: the bar fills as your figure comes DOWN to its target, and it is full at the target or below.' : '') + '</div>';
-  var lev = (r.parts || []).filter(function (p) { return p.measured && p.available > 0.2; }).sort(function (a, b) { return b.available - a.available; }).slice(0, 3);
+  var lev = (r.parts || []).filter(function (p) { return p.measured && left(p) > 0.2; }).sort(function (a, b) { return left(b) - left(a); }).slice(0, 3);
   if (lev.length) h += '<div class="pg-cards">' + lev.map(function (p) {
     var lab = drv(d, p.k).label;
-    return '<div class="pg-card vt-tip"><div class="t">' + esc(lab) + ' · ' + num(p.available, 1) + ' points available</div><p>'
+    return '<div class="pg-card vt-tip"><div class="t">' + esc(lab) + ' · ' + num(left(p), 1) + ' points available</div><p>'
       + (p.dir === 'lower' ? 'You are at ' + fmtDrv(p) + ' against a ceiling of ' + fmtTgt(p) + '. Bringing it down to ' + fmtTgt(p) + ' or below pays the full '
-        : 'You are at ' + fmtDrv(p) + ' against ' + fmtTgt(p) + '. Reaching it pays the full ') + num(p.weff, p.weff % 1 ? 1 : 0) + ' points for this row.</p></div>';
+        : 'You are at ' + fmtDrv(p) + ' against ' + fmtTgt(p) + '. Reaching it pays the full ') + n0(p.w) + ' points for this row.</p></div>';
   }).join('') + '</div>';
-  h += '<div class="pg-tally">Composite ' + num(r.score, 1) + '  =  ' + num(r.adj, 1) + ' out of 100</div>';
+  var earned = (r.parts || []).reduce(function (t, p) { return t + (p.measured ? p.points : 0); }, 0), inPlay = r.weightScored || 0;
+  h += '<div class="pg-tally">' + num(earned, 1) + ' of the ' + n0(inPlay) + ' points in play' + (inPlay < 100 ? ' (the KPIs with no data yet are left out)' : '')
+    + '  =  ' + num(r.adj, 1) + ' out of 100</div>';
   return h + helpBtns(d, me, back, wk) + '</div>';
 }
 function rowHTML(d, p, floorPct) {
@@ -120,8 +128,8 @@ function rowHTML(d, p, floorPct) {
     : '<span class="pg-v num">' + fmtDrv(p) + ' <small>' + (lower ? (p.target == null ? '' : 'max ' + fmtTgt(p)) : 'of ' + fmtTgt(p)) + '</small></span>';
   var pill = p.measured ? (p.onTarget ? '<span class="chip2 beat"><i></i>At target</span>' : '<span class="chip2 togo"><i></i>' + (lower ? 'Too high' : 'To go') + '</span>') : '';
   return '<div class="pg-row" data-k="' + esc(p.k) + '"><span class="pg-l">' + esc(lab) + (lower ? ' <small class="vt-lower">lower is better</small>' : '') + '</span>' + v + bar
-    + '<span class="pg-chip">' + (p.measured ? '<b class="num">' + num(p.pointsEff, 1) + '</b> <small>/ ' + num(p.weff, p.weff % 1 ? 1 : 0) + ' pts</small> '
-      : p.shownOnly ? '<small title="' + esc(p.why || '') + '">shown, not scored — ' + esc(p.why || '') + '</small> ' : '<small>not measured</small> ') + pill + '</span></div>';
+    + '<span class="pg-chip">' + (p.measured ? '<b class="num">' + num(p.points, 1) + '</b> <small>/ ' + n0(p.w) + ' pts</small> '
+      : '<b class="num">—</b> <small>/ ' + n0(p.w) + ' pts · ' + (p.shownOnly ? '<span title="' + esc(p.why || '') + '">shown, not scored</span>' : 'not measured') + '</small> ') + pill + '</span></div>';
 }
 /* the unscored figures (vt-1.2): shown so nothing is hidden, with no pill, no bar and no points — an unscored figure must
    not look like a verdict. A missed or cancelled sale is a sale not fitted, so it already counts in Fitment Rate, once. */
