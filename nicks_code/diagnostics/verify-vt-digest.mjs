@@ -158,7 +158,7 @@ const J = fn.vtJobsFor(N26, C.cycleKeyOf, C.cycleRange);
 ok(J.length === 2 && J[0].key === 'cycle-2026-12' && J[0].live && J[1].key === 'cycle-2026-11' && !J[1].live, 'on the 26th: December live (empty until its first upload), November its (final)', JSON.stringify(J.map((x) => x.key)));
 ok(JSON.stringify(fn.vtKeysFor({ job: J[0], empty: true })) === '["vt-digest"]' && JSON.stringify(fn.vtKeysFor({ job: J[1], empty: false })) === '["vt-digest-cycle-2026-11"]' && JSON.stringify(fn.vtKeysFor({ job: J[1], empty: true })) === '[]', 'keys per job: the empty current month takes the live key only; the closed month its history key, never empty');
 /* (security review LOW-3: the call now passes the key's pointer view and the republish-path flag — the same fence, asked per key) */
-ok(/const body = JSON\.parse\(vb\.body\)/.test(TOOL) && /vtDigestFence\(key, body, own\.view, Date\.now\(\), \{ liveKey, tool: true \}\)/.test(TOOL) && /--no-vt/.test(TOOL), 'the tool asks the Worker\'s own fence per key (with that key\'s pointer, as the republish path), and can be told --no-vt');
+ok(/const body = JSON\.parse\(vb\.body\)/.test(TOOL) && /vtDigestFence\(key, body, own\.view, Date\.now\(\), \{ liveKey, tool: true(?:, revertedAt: VT_REVERTED_AT)? \}\)/.test(TOOL) && /--no-vt/.test(TOOL), 'the tool asks the Worker\'s own fence per key (with that key\'s pointer, as the republish path), and can be told --no-vt');
 ok(/window\.VTPublish\.buildDigest/.test(TOOL), 'the tool builds through the page\'s VTPublish.buildDigest (one set of numbers)');
 
 head('D7 · size');
@@ -309,7 +309,7 @@ ok(r.status === 200, 'M3 reads of other keys are unchanged (the same team leader
 // LOW-3 — the republish tool's VT write is ordered and compare-and-set
 const TOOL2 = fs.readFileSync(path.join(ROOT, 'tools', 'digest-republish.mjs'), 'utf8');
 const vtw = TOOL2.slice(TOOL2.indexOf('const vtRowOf'), TOOL2.indexOf('if (!APPLY) {'));
-ok(/vtPointerView\(/.test(TOOL2) && /\{ liveKey, tool: true \}/.test(vtw), 'LOW-3 the tool reads each pointer through the shared vtPointerView and asks the fence as the republish path ({tool:true})');
+ok(/vtPointerView\(/.test(TOOL2) && /\{ liveKey, tool: true(?:, revertedAt: VT_REVERTED_AT)? \}/.test(vtw), 'LOW-3 the tool reads each pointer through the shared vtPointerView and asks the fence as the republish path ({tool:true})');
 ok(/updated_at=eq\./.test(vtw) && /writing/.test(vtw) && /version_conflict|moved while this ran/.test(vtw), 'LOW-3 the tool claims the pointer by compare-and-set on its updated_at before it writes the blob, and re-checks on a lost race');
 ok(!/merge-duplicates/.test(vtw.slice(vtw.indexOf('claim'))) || /resolution=ignore-duplicates|return=representation/.test(vtw), 'LOW-3 a pointer that appeared meanwhile is never overwritten blind');
 console.log = quiet; console.error = err0; console.warn = warn0;
