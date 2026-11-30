@@ -104,11 +104,33 @@ export function readVtDigestHead(text) {
   const budgetCycle = pick(/"budgets":\{"cycle":"([^"]+)"/);
   const noBudgets = /"budgets":null/.test(t);
   const um = /"unmatched":\{"sellers":(\d+),"cases":(\d+)/.exec(t);
+  let umNames = null; try { const nm = /"unmatched":\{"sellers":\d+,"cases":\d+,"names":(\[[^\]]*\])/.exec(t); umNames = nm ? JSON.parse(nm[1]) : null; } catch { umNames = null; }
   const fm = /"floor":\{"mtd":\{"sales":(\d+)/.exec(t);
   const gaps = pick(/"gaps":(null|\[[^\]]*\])/);
   return { period, updatedAt, empty: empty === 'true', budgetCycle: noBudgets ? null : budgetCycle, noBudgets,
-    unmatched: um ? { sellers: +um[1], cases: +um[2] } : null, floorSales: fm ? +fm[1] : null,
+    unmatched: um ? { sellers: +um[1], cases: +um[2], names: umNames } : null, floorSales: fm ? +fm[1] : null,
     gapDays: gaps && gaps !== 'null' ? (gaps.match(/"date":/g) || []).length : 0 };
+}
+
+/* WHY A SELLER IS UNMATCHED (task B3, 30 Nov 2026). The newest VT Agent List wins the whole business month, so a seller who
+   was on an earlier VT list and is missing from the newest one has every sale this month credited to nobody — on 30 Nov
+   that was 5 of 18 unmatched sellers, a list that dropped them (leavers, or a mistake). The rest are on no list at all: a
+   Sales Force name the list does not carry. Two problems, two fixes. Pure: names as the digest prints them (lower case),
+   prior = agent_list_raw VT rows {name, sf, as_of}; a name on the newest list itself is a spelling the engine missed. */
+const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+export function classifyUnmatched(names, prior, newestAsOf) {
+  const dropped = [], left = [], never = [], onNewest = [];
+  const rows = (prior || []).map((r) => ({ keys: [normName(r.name), normName(r.sf)].filter(Boolean), as_of: String(r.as_of || '').slice(0, 10) }));
+  /* the list just before the newest: a seller on IT and not on the newest was DROPPED by the newest upload (check it);
+     a seller whose last list is older LEFT the VT list earlier in the window — most often a leaver (live 30 Nov: 5 vs 10) */
+  const previous = [...new Set(rows.map((r) => r.as_of))].filter((d) => d < newestAsOf).sort().pop() || null;
+  for (const n of names || []) {
+    const k = normName(n), hits = rows.filter((r) => r.keys.includes(k));
+    if (hits.some((r) => r.as_of === newestAsOf)) onNewest.push(n);
+    else if (hits.length) { const lastListed = hits.map((r) => r.as_of).sort().pop(); (lastListed === previous ? dropped : left).push({ name: n, lastListed }); }
+    else never.push(n);
+  }
+  return { dropped, left, never, onNewest, newest: newestAsOf, previous };
 }
 
 /**
@@ -216,9 +238,17 @@ export function evaluateVtHealth(t) {
   if (d && d.unmatched && d.period && d.period.key === curCycle) {
     const total = (d.floorSales || 0) + d.unmatched.cases;
     if (d.unmatched.cases >= VT_HEALTH.unmatchedMinCases && total > 0 && d.unmatched.cases / total > VT_HEALTH.unmatchedShare) {
+      const sp = t.unmatchedSplit, head = d.unmatched.cases + ' of this business month\'s Vehicle Tracking sales (' + Math.round(100 * d.unmatched.cases / total) + '%) name ' + d.unmatched.sellers + ' seller' + (d.unmatched.sellers === 1 ? '' : 's')
+          + ' the Agent List cannot place, so nobody is credited with them.';
+      const lf = sp && sp.left ? sp.left : [], ld = lf.map((x) => x.lastListed).sort();
+      const split = sp && (sp.dropped.length || lf.length || sp.never.length)
+        ? (sp.dropped.length ? ' ' + sp.dropped.length + (sp.dropped.length === 1 ? ' was' : ' were') + ' on the ' + dayLabel(sp.previous) + ' list and ' + (sp.dropped.length === 1 ? 'is' : 'are') + ' not on the newest (' + dayLabel(sp.newest) + ') — if they were left off by mistake, re-upload the Agent List with them.' : '')
+          + (lf.length ? ' ' + lf.length + ' left the VT list earlier (last listed ' + (ld[0] === ld[ld.length - 1] ? dayLabel(ld[0]) : dayLabel(ld[0]) + ' – ' + dayLabel(ld[ld.length - 1])) + ') — expected for leavers; their sales this month stay uncredited.' : '')
+          + (sp.never.length ? ' ' + sp.never.length + (sp.never.length === 1 ? ' is' : ' are') + ' on no Agent List — fix the Sales Force name on the list, or add an alias.' : '')
+          + ' The names are on VAS Analytics → Vehicle Tracking ("Unmatched sellers").'
+        : ' The names are on VAS Analytics → Vehicle Tracking ("Unmatched sellers"): fix the Sales Force name on the Agent List, or add an alias.';
       alerts.push({ id: 'vt-unmatched', severity: 'warning',
-        message: d.unmatched.cases + ' of this business month\'s Vehicle Tracking sales (' + Math.round(100 * d.unmatched.cases / total) + '%) name ' + d.unmatched.sellers + ' seller' + (d.unmatched.sellers === 1 ? '' : 's')
-          + ' the Agent List cannot place, so nobody is credited with them. The names are on VAS Analytics → Vehicle Tracking ("Unmatched sellers"): fix the Sales Force name on the Agent List, or add an alias.',
+        message: head + split,
         since: d.period.from || 'list' });
     }
   }
@@ -250,6 +280,16 @@ export async function gatherVt(DB, rows, nowMs = Date.now()) {
     out.digest = readVtDigestHead(text);
   } catch (e) { out.digest = null; }
   try { out.size = await DB.rpc('vt_db_size', {}); } catch (e) { out.size = null; }
+  /* task B3: the unmatched sellers split by cause — one read of the accepted VT list rows of the last 45 days, only when the
+     published figures name unmatched sellers. A failed read leaves the old single sentence (no opinion, never a guess). */
+  const umNames = out.digest && out.digest.unmatched && out.digest.unmatched.names;
+  if (Array.isArray(umNames) && umNames.length) {
+    try {
+      const since = new Date(nowMs - 45 * 864e5).toISOString().slice(0, 10);
+      const prior = await DB.select('agent_list_raw?select=name,sf,as_of&campaign=eq.VT&accepted=is.true&as_of=gte.' + since + '&order=as_of.desc&limit=5000');
+      if (Array.isArray(prior) && prior.length) out.unmatchedSplit = classifyUnmatched(umNames, prior, prior.map((r) => String(r.as_of || '').slice(0, 10)).sort().pop());
+    } catch (e) { out.unmatchedSplit = undefined; }
+  }
   let last = null;
   try { const tl = byKey[VT_TRIM_KEY]; last = tl ? JSON.parse(tl.data || '{}').at || null : null; } catch (e) { last = null; }
   if (trimDue(nowMs, last)) {

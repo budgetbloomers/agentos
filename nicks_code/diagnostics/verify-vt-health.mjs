@@ -112,6 +112,22 @@ ok('the tables past ~2× the plan → vt-db-size', H.evaluateVtHealth({ now: T0,
 { const u = H.evaluateVtHealth({ now: T0, uploads: fresh, digest: dg({ unmatched: { sellers: 9, cases: 120 }, floorSales: 1700 }) }).find((x) => x.id === 'vt-unmatched');
   ok('unmatched sellers above 5 % of the month\'s sales → vt-unmatched, no names in the alert', !!u && /120 of this business month/.test(u.message) && /9 sellers/.test(u.message), u && u.message);
   ok('the reference month\'s level (66 of ~1,756, 3.8 %) raises nothing', !H.evaluateVtHealth({ now: T0, uploads: fresh, digest: dg({ unmatched: { sellers: 8, cases: 66 }, floorSales: 1690 }) }).some((x) => x.id === 'vt-unmatched')); }
+{ /* task B3 (30 Nov 2026): 18 unmatched sellers were two different problems — 5 dropped by the newest Agent List (on the
+     27 Nov VT list, not on 30 Nov), 13 on no list at all. The alert names each cause and its fix; names stay off the alert. */
+  const prior = [{ name: 'Jeremy Pillay', sf: 'Jeremy Pillay', as_of: '2026-11-27' }, { name: 'Nikita Maharaj', sf: null, as_of: '2026-11-27' },
+    { name: 'Jeremy Pillay', sf: 'Jeremy Pillay', as_of: '2026-11-20' }, { name: 'Alpha Kept', sf: 'Alpha Kept', as_of: '2026-11-30' }];
+  prior.push({ name: 'Old Leaver', sf: null, as_of: '2026-11-12' });
+  const c = H.classifyUnmatched(['jeremy pillay', 'nikita  maharaj', 'zack mwamba', 'alpha kept', 'old leaver'], prior, '2026-11-30');
+  ok('classifyUnmatched: on the list just before the newest, not on the newest → dropped by the newest upload', c.previous === '2026-11-27' && JSON.stringify(c.dropped) === JSON.stringify([{ name: 'jeremy pillay', lastListed: '2026-11-27' }, { name: 'nikita  maharaj', lastListed: '2026-11-27' }]), JSON.stringify(c));
+  ok('…last on an OLDER list → left the VT list earlier (a leaver, most often)', JSON.stringify(c.left) === JSON.stringify([{ name: 'old leaver', lastListed: '2026-11-12' }]), JSON.stringify(c.left));
+  ok('…on no list → never listed; a name on the newest list itself is neither (a spelling the engine missed)', JSON.stringify(c.never) === JSON.stringify(['zack mwamba']) && c.onNewest.length === 1, JSON.stringify(c));
+  const L = (d) => ({ name: 'x', lastListed: d });
+  const u = H.evaluateVtHealth({ now: T0, uploads: fresh, digest: dg({ unmatched: { sellers: 18, cases: 114, names: [] }, floorSales: 830 }),
+    unmatchedSplit: { dropped: Array.from({ length: 5 }, () => L('2026-11-27')), left: [L('2026-11-03'), L('2026-11-18'), L('2026-11-12')],
+      never: Array.from({ length: 3 }, (_, i) => 'n' + i), onNewest: [], newest: '2026-11-30', previous: '2026-11-27' } }).find((x) => x.id === 'vt-unmatched');
+  ok('the alert splits the three causes, each with its fix (live 30 Nov: 5 dropped, 10 left earlier, 3 never listed)', !!u && /5 were on the Fri 27 Nov list and are not on the newest \(Mon 30 Nov\)/.test(u.message) && /re-upload/i.test(u.message)
+    && /3 left the VT list earlier \(last listed Tue 3 Nov – Wed 18 Nov\)/.test(u.message) && /3 are on no Agent List/.test(u.message) && /alias/.test(u.message), u && u.message);
+  ok('…and still carries no seller names', !!u && !/\b[a-e]\b,|n1[0-2]/.test(u.message)); }
 ok('every VT alert is plain words with an id, a severity and a since', [...H.evaluateVtHealth({ now: T0, uploads: [up('bi_fitted', '2026-11-20'), up('sched_missed', '2026-11-20'), { kind: 'bi_fitted', state: 'staging', started_at: '2026-11-24T08:00:00Z' }], digest: dg({ updatedAt: '2026-11-01T00:00:00Z', budgetCycle: 'cycle-2026-10', unmatched: { sellers: 9, cases: 400 } }), size: { vt_cases: { bytes: 9e7 } } })]
   .every((x) => /^vt-/.test(x.id) && /^(warning|critical)$/.test(x.severity) && x.since && x.message.length > 40 && !/undefined|NaN|null/.test(x.message)));
 
@@ -141,6 +157,16 @@ head('H5 · the plumbing');
   calls.length = 0;
   await H.gatherVt(DB, [{ key: 'kv:vt-digest', value: { store: 'raw/kv/vt-digest' } }], at('2026-11-24T10:00:00Z'));
   ok('a digest kept in Storage is read once; at most 3 subrequests on a weekday', calls.filter((c) => c === 'storage').length === 1 && calls.length <= 3, calls.join()); }
+{ /* task B3: with unmatched names in the digest, ONE read of the recent VT lists splits them (dropped vs never listed) */
+  const calls = [];
+  const digestText = '{"period":{"key":"cycle-2026-12","from":"2026-11-26","to":"2026-12-25"},"floor":{"mtd":{"sales":800},"unmatched":{"sellers":2,"cases":40,"names":["jeremy pillay","zack mwamba"]}}}';
+  const DB = { select: async (q) => { calls.push(q); return /^agent_list_raw/.test(q) ? [{ name: 'Jeremy Pillay', sf: 'Jeremy Pillay', as_of: '2026-11-27' }, { name: 'Alpha Kept', sf: null, as_of: '2026-11-30' }] : []; },
+    rpc: async () => ({}), storageGet: async () => digestText, insert: async () => {} };
+  const g = await H.gatherVt(DB, [{ key: 'kv:vt-digest', value: { store: 'raw/kv/vt-digest' } }], at('2026-11-30T08:00:00Z'));
+  const q = calls.find((c) => /^agent_list_raw/.test(c)) || '';
+  ok('one read of the VT lists of the last 45 days (accepted VT rows only)', /campaign=eq\.VT/.test(q) && /accepted=is\.true/.test(q) && /as_of=gte\.2026-10-16/.test(q), q);
+  ok('…and the split rides to the alert: 1 dropped (last on 27 Nov), 1 never listed, newest list 30 Nov', g.unmatchedSplit && g.unmatchedSplit.dropped.length === 1 && g.unmatchedSplit.dropped[0].lastListed === '2026-11-27' && g.unmatchedSplit.never.length === 1 && g.unmatchedSplit.newest === '2026-11-30', JSON.stringify(g.unmatchedSplit));
+  ok('…still within 4 subrequests on a weekday', calls.length + 1 <= 4, calls.join()); }
 
 head('H6 · runHealthChecks');
 { const realNow = Date.now; Date.now = () => T0;
