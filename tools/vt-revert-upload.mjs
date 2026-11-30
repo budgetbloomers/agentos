@@ -95,7 +95,9 @@ export function planRevert({ liveRows, liveEvents, targetId, replayBook, lastBy 
 async function main() {
   const args = process.argv.slice(2), flag = (k) => args.includes(k), val = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
   const target = Number(val('--upload'));
-  const fi = args.indexOf('--files'), files = fi >= 0 ? args.slice(fi + 1).filter((a) => !a.startsWith('--')) : [];
+  /* the files run from --files to the next flag (a value after --rev is not a file) */
+  const fi = args.indexOf('--files'), files = [];
+  if (fi >= 0) for (let i = fi + 1; i < args.length && !args[i].startsWith('--'); i++) files.push(args[i]);
   if (!(target > 0) || !files.length) { console.error('usage: node tools/vt-revert-upload.mjs --upload <id> --files <file> … [--apply --rev <n>]'); process.exit(2); }
   const env = Object.fromEntries(fs.readFileSync(path.join(ROOT, 'supabase.env'), 'utf8').split(/\r?\n/).filter((l) => l.includes('=') && !l.startsWith('#'))
     .map((l) => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim()]));
