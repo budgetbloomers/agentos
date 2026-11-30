@@ -269,6 +269,14 @@ ok(!!R.vtDigestFence('vt-digest-cycle-2026-11', NOVD, null, N27, { liveKey: 'cyc
 ok(/^closed_cycle/.test(R.vtDigestFence('vt-digest-cycle-2026-10', OCT, null, N26, { liveKey: '' }).error || ''), 'M1 a month two back is closed to /api/kv, whatever is live');
 ok(!!R.vtDigestFence('vt-digest-cycle-2026-11', NOVD, null, N27, { liveKey: 'cycle-2026-12', tool: true }).pointer, 'M1 the republish tool may refresh a closed month\'s (final)');
 ok(/^newer_published/.test(R.vtDigestFence('vt-digest-cycle-2026-11', OLDER, { period: CYCLE, empty: false, agents: 7, asOf: D.period.asOf, updatedAt: D.updatedAt }, N27, { tool: true }).error || ''), 'M1 …still in order: never older figures over newer');
+/* 30 Nov 2026: an upload was REVERTED (migration-075). Figures published before the revert were built from a book that held
+   the reverted file, so they are not "newer" — the republish tool (passing the revert time) may replace them with the
+   corrected figures, even as at an earlier day or empty. Without revertedAt, or for figures built AFTER the revert, the
+   ordering rules stand. */
+{ const liveBefore = { period: CYCLE, empty: false, agents: 7, asOf: D.period.asOf, updatedAt: '2026-11-30T07:45:00.000Z' };
+  ok(!!R.vtDigestFence('vt-digest-cycle-2026-11', OLDER, liveBefore, N27, { tool: true, revertedAt: '2026-11-30T08:20:00.000Z' }).pointer, 'revert: figures published before a revert are replaced by the corrected ones, even as at an earlier day');
+  ok(/^newer_published/.test(R.vtDigestFence('vt-digest-cycle-2026-11', OLDER, { ...liveBefore, updatedAt: '2026-11-30T09:00:00.000Z' }, N27, { tool: true, revertedAt: '2026-11-30T08:20:00.000Z' }).error || ''), '…but figures built AFTER the revert keep their order');
+  ok(/^newer_published/.test(R.vtDigestFence('vt-digest-cycle-2026-11', OLDER, liveBefore, N27, { tool: true }).error || ''), '…and without a revert time nothing changes'); }
 Date.now = () => N27;
 W.rules = { 'kv:vt-digest': { __raw: { store: 'raw/kv/vt-digest', period: 'cycle-2026-12', kind: 'vt', agents: 7, asOf: '2026-11-26', updatedAt: '2026-11-27T06:00:00Z' } } }; W.at = {};
 r = await post(STAFF, 'vt-digest-cycle-2026-11', D);

@@ -566,6 +566,10 @@ const describe = (mk, body) => { const pj = JSON.parse(body); const per = pj.per
    BEFORE the blob is written, and only then turned into the new version. A pointer that moved in between (a station published
    while this ran) is re-read and the fence asked again, up to three times; a claim that is never released expires after 2 min. */
 const { vtDigestFence, vtPointerView } = await import(pathToFileURL(path.join(ROOT, 'worker', 'src', 'rules.mjs')).href);
+/* the latest VT upload REVERT (migration-075): figures published before it were built from a book that held the reverted file,
+   so the fence lets the corrected ones replace them (rules.mjs vtDigestFence opts.revertedAt). null = no revert ever. */
+const VT_REVERTED_AT = await fetch(env.SUPABASE_URL + '/rest/v1/vt_uploads?state=eq.reverted&select=result', { headers: H })
+  .then((r) => (r.ok ? r.json() : [])).then((rows) => rows.map((x) => (x.result && x.result.reverted_at) || '').filter(Boolean).sort().pop() || null, () => null);
 const VT_CLAIM_TTL_MS = 120000;   // KV_WRITING_TTL_MS in worker/src/index.mjs
 const vtRowOf = async (key) => {
   const r = await fetch(`${env.SUPABASE_URL}/rest/v1/rules?key=eq.${encodeURIComponent('kv:' + key)}&select=value,updated_at`, { headers: H });
@@ -580,7 +584,7 @@ async function vtPublishOne(vb, key, apply) {
   for (let attempt = 1; attempt <= 3; attempt++) {
     const own = await vtRowOf(key);
     const liveKey = key === 'vt-digest' ? '' : (((await vtRowOf('vt-digest')).view) || {}).period || '';
-    const f = vtDigestFence(key, body, own.view, Date.now(), { liveKey, tool: true });
+    const f = vtDigestFence(key, body, own.view, Date.now(), { liveKey, tool: true, revertedAt: VT_REVERTED_AT });
     if (f.error) { console.log((apply ? '' : 'would NOT write ') + 'kv:' + key + ' NOT written — ' + f.error); return; }
     if (!apply) { console.log('would write kv:' + key + ' — Vehicle Tracking ' + vb.job.key + (vb.empty ? ' (EMPTY)' : '') + ', ' + vb.n + ' agents, ' + Math.round(vb.body.length / 1024) + ' KB'); return; }
     const pq = '?key=eq.' + encodeURIComponent('kv:' + key), mark = new Date().toISOString();

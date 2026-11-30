@@ -264,7 +264,12 @@ export function vtDigestFence(key, body, live, nowMs, opts) {
     return { status: 409, error: 'empty_history: ' + k + ' is a business month\'s final copy; a payload with no agent rows is never filed there.' };
   if (hist && pk !== cur && !opts.tool && !liveVtDigestAllowed(pk, String(opts.liveKey || ''), nowMs))
     return { status: 409, error: 'closed_cycle: ' + pk + ' is closed (the current business month ' + cur + ' is live); its final copy is refreshed only by the republish tool.' };
-  const same = !!(live && liveKey === pk);
+  /* A REVERT INVALIDATES WHAT WAS PUBLISHED BEFORE IT (30 Nov 2026, migration-075): figures built from a book that still held
+     a now-reverted upload are not "newer" — they are wrong. The republish tool passes the latest revert time; a live copy
+     built before it may be replaced by the corrected figures, even as at an earlier day or empty. The Worker never passes
+     it, so a browser tab keeps the ordering rules; once the tool has written, they apply again. */
+  const predatesRevert = !!(opts.revertedAt && live && live.updatedAt && String(live.updatedAt) < String(opts.revertedAt));
+  const same = !!(live && liveKey === pk) && !predatesRevert;
   if (em.empty && same && live.empty !== true)
     return { status: 409, error: 'empty_over_data: ' + k + ' already holds ' + pk + ' figures; an empty payload never replaces them.' };
   if (em.agents === 0 && same && live.agents !== 0)
