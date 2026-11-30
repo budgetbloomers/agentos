@@ -46,6 +46,13 @@ export function relayVerdict({ writes = [], busyAtDeadline = false, manifestSeen
      by a 200 for the same key is a save that landed; reading it as FAILED made a healthy run look broken. */
   const last = new Map(); for (const w of writes) last.set(w.key, w);
   for (const w of last.values()) if (w.status >= 400) causes.push('save refused: ' + w.key + ' ' + w.status + (w.body ? ' ' + w.body : ''));
+  /* PROGRESS CUT OFF BY THE CLOCK IS PARTIAL, NOT FAILED (task B2, 30 Nov 2026: a weekend's 32 files took the relay past
+     600 s twice; it had saved AGENT_LIST and REFERRALS and left the rest for the next run, and the health banner called it a
+     failing step). A cut-off run whose every store landed and that saved at least one is partial: the next run carries on.
+     A cut-off run that saved nothing, or with any refused save, still fails. */
+  const saved = [...last.values()].filter((w) => w.status < 400).map((w) => w.key.replace('cb-facts-', ''));
+  if (busyAtDeadline && !causes.length && saved.length && manifestSeen && !(manifestStatus >= 400))
+    return { failed: false, partial: true, causes: [], line: 'ops-relay partial — saved ' + saved.join(', ') + '; still loading at ' + maxWaitS + ' s, the rest is left for the next run' };
   if (busyAtDeadline) causes.push('DEADLINE: the relay was still loading at ' + maxWaitS + ' s — files left undecided for the next run (raise --wait)');
   if (manifestSeen && manifestStatus >= 400) causes.push('the upload manifest could not be read (HTTP ' + manifestStatus + ')');
   if (!manifestSeen) causes.push('the page never asked for the upload manifest — the relay did not run (boot or sign-in failed?)');

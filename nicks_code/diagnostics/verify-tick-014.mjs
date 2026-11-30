@@ -375,12 +375,18 @@ if (relay.mod) {
   ok('…and another store saving does not recover it', other.failed && /cb-facts-A 409/.test(other.line), other.line);
   const v2 = relayVerdict({ writes: [], busyAtDeadline: true, manifestSeen: true, manifestStatus: 200, maxWaitS: 600 });
   ok('a deadline fails the run and says so', v2.failed && /DEADLINE|still loading/.test(v2.line), v2.line);
-  const v3 = relayVerdict({ writes: [], busyAtDeadline: false, manifestSeen: true, manifestStatus: 401, maxWaitS: 600 });
+  /* task B2 (30 Nov 2026): after a weekend the relay hit 600 s with 32 files waiting — it had saved AGENT_LIST and
+     REFERRALS and left the rest for the next run, and was reported FAILED twice. Progress cut off by the clock is PARTIAL. */
+  const part = relayVerdict({ writes: [{ key: 'cb-facts-AGENT_LIST', status: 200 }, { key: 'cb-facts-REFERRALS', status: 200 }], busyAtDeadline: true, manifestSeen: true, manifestStatus: 200, maxWaitS: 600 });
+  ok('a cut-off run that SAVED something is partial, not failed — and says the rest waits for the next run', !part.failed && part.partial === true && /partial/i.test(part.line) && /next run/.test(part.line) && /AGENT_LIST/.test(part.line), part.line);
+  const partBad = relayVerdict({ writes: [{ key: 'cb-facts-A', status: 200 }, { key: 'cb-facts-B', status: 409, body: '' }], busyAtDeadline: true, manifestSeen: true, manifestStatus: 200, maxWaitS: 600 });
+  ok('…but a cut-off run with a refused save still fails', partBad.failed && !partBad.partial && /cb-facts-B 409/.test(partBad.line), partBad.line);  const v3 = relayVerdict({ writes: [], busyAtDeadline: false, manifestSeen: true, manifestStatus: 401, maxWaitS: 600 });
   ok('an unreadable manifest fails the run with its status', v3.failed && /manifest/.test(v3.line) && /401/.test(v3.line), v3.line);
   const v4 = relayVerdict({ writes: [], busyAtDeadline: false, manifestSeen: false, manifestStatus: 0, maxWaitS: 600 });
   ok('a page that never asked for the manifest is a failed relay, not a quiet day', v4.failed && /never/.test(v4.line), v4.line);
   const v5 = relayVerdict({ writes: [{ key: 'cb-facts-X', status: 200 }], busyAtDeadline: false, manifestSeen: true, manifestStatus: 200, maxWaitS: 600 });
   ok('a clean run is not failed', !v5.failed, v5.line);
+  ok('…and a clean run is not partial', v5.partial !== true);
 }
 {
   const s = src('ops-relay.mjs');
