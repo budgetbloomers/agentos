@@ -298,6 +298,16 @@ eq('BI 90 vs 100 → accepted', E.guardUpload('bi', 90, 100, false).ok, true);
 eq('BI with no earlier file this cycle → accepted', E.guardUpload('bi', 5, null, false).ok, true);
 eq('S&M 39 vs 100 → refused unless the quiet-day box is ticked', [E.guardUpload('sm', 39, 100, false).ok, E.guardUpload('sm', 39, 100, true).ok], [false, true]);
 ok('the refusal names both counts in words', /89.*100|100.*89/.test(E.guardUpload('bi', 89, 100, false).reason));
+/* task B5 (30 Nov 2026): "BI Active 281126.xlsx" (166 VT cases) was December's FIRST BI file, so nothing compared it with
+   November's last (1,104) and it loaded unquestioned. The first BI file of a month now meets the previous month's last. */
+{ const g = E.guardUpload('bi', 166, null, false, 1104);
+  ok('first BI file of a month far below the previous month\'s last → held, asking the uploader to confirm (not a silent load)', g.ok === false && g.ask === true, JSON.stringify(g));
+  ok('…the question names both counts and the export to check', /166/.test(g.reason) && /1,?104/.test(g.reason) && /first BI file/i.test(g.reason) && /BI Active Fitted/.test(g.reason), g.reason);
+  const c = E.guardUpload('bi', 166, null, true, 1104);
+  ok('…confirmed by the uploader → loaded, and the receipt says it was confirmed', c.ok === true && /confirmed/i.test(c.reason || ''), JSON.stringify(c));
+  eq('a normal first file of the month (1,050 vs 1,104) passes silently', [E.guardUpload('bi', 1050, null, false, 1104).ok, E.guardUpload('bi', 1050, null, false, 1104).reason], [true, null]);
+  eq('no previous month on file → passes as before', E.guardUpload('bi', 5, null, false, null).ok, true);
+  eq('inside a month a thin BI is still refused outright, confirmed or not', [E.guardUpload('bi', 89, 100, true, 1104).ok, !!E.guardUpload('bi', 89, 100, true, 1104).ask], [false, false]); }
 eq('a file with no VT line is refused', E.guardUpload('bi', 0, null, false).ok, false);
 
 console.log('\n== seller resolution ==');

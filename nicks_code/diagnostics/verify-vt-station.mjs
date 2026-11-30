@@ -174,6 +174,17 @@ try {
   ok(/thin pull: 2 cases against 100/.test(r4.banner) && calls('/api/vt/upload/begin') === 0, 'refused as a thin pull with both counts, nothing begun', r4.banner);
   W.uploads[0].counts.cases = 3;
 
+  head('S4b · the first BI file of a month meets the previous month\'s last (task B5)');
+  await dismiss(); resetWorker(); W.log = [];
+  W.uploads.push({ id: 900, sha256: 'f'.repeat(64), kind: 'bi_fitted', file_name: 'BI Active Fitted 201026.xlsx', extract_on: '2026-10-20', cycle_key: 'cycle-2026-10', state: 'committed', counts: { cases: 1104 }, committed_at: '2026-10-20T08:00:00Z' });
+  const r4b = await drop('BI Active Fitted 101126.xlsx', xlsxBytes(biFile([{ cn: 90000031 }, { cn: 90000032 }])));
+  ok(/first BI file of the business month/.test(r4b.banner) && /1,104/.test(r4b.banner) && /Yes, it is the BI Active Fitted export/.test(r4b.banner) && calls('/api/vt/upload/begin') === 0,
+    'a first file far below last month\'s 1,104 is held with both counts and a confirm button — nothing begun', r4b.banner);
+  await page.evaluate(() => window.VTStation.retryQuiet());
+  await page.waitForFunction(() => (window.__vtReceipts || [])[0] && /confirmed/.test(JSON.stringify(window.__vtReceipts[0])), null, { timeout: 20000 }).catch(() => {});
+  const cm = W.log.filter((x) => x.p === '/api/vt/upload/commit').pop();
+  ok(!!cm && (cm.body.p_warnings || []).some((w) => /confirmed/.test(w)), 'confirmed → committed, and the confirmation rides on the receipt\'s warnings', cm && JSON.stringify(cm.body.p_warnings));
+
   head('S5 · thin S&M and the quiet-day tick');
   await dismiss(); resetWorker(); W.log = [];
   await drop('Scheduled & Missed 091126.xlsx', xlsxBytes(smFile(Array.from({ length: 10 }, (_, i) => ({ cn: 90000100 + i })))));

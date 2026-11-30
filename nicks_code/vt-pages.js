@@ -129,6 +129,12 @@ function lastCountFor(kind, cycleKey, receipts) {
     .sort(function (a, b) { return String(b.extract_on).localeCompare(String(a.extract_on)) || (b.id - a.id); })[0];
   return hit && hit.counts && hit.counts.cases != null ? hit.counts.cases : null;
 }
+/* the newest committed BI file of an EARLIER business month (task B5): what the first BI file of a month is compared with */
+function prevMonthCountFor(cycleKey, receipts) {
+  var hit = (receipts || []).filter(function (u) { return u.state === 'committed' && u.kind === DB_KIND.vtBiFitted && u.cycle_key && u.cycle_key < cycleKey; })
+    .sort(function (a, b) { return String(b.cycle_key).localeCompare(String(a.cycle_key)) || String(b.extract_on).localeCompare(String(a.extract_on)) || (b.id - a.id); })[0];
+  return hit && hit.counts && hit.counts.cases != null ? hit.counts.cases : null;
+}
 /* one merge, turned into what the Worker carries: stage rows (PII-free by construction) and the commit's arguments */
 function planCommit(book, parsed, ctx) {
   /* ctx.receipts: the committed uploads read AFTER this book (derived cancellation, R1) — absent, nothing is cancelled */
@@ -323,12 +329,15 @@ async function ingest(name, buf, hash, expected, found, opts) {
     /* spec 072 U-6: no exemption any more - the Schedulers Data file takes the thin-pull guard like the daily files
        (its case count only grows), with the same genuine-quiet-day acknowledgement button where one applies. */
     {
-      var g = eng.guardUpload(GUARD_KIND[kind], nCases, lastCountFor(kind, cyc.key, rec.uploads), opts.quietAck);
+      var g = eng.guardUpload(GUARD_KIND[kind], nCases, lastCountFor(kind, cyc.key, rec.uploads), opts.quietAck,
+        kind === 'vtBiFitted' ? prevMonthCountFor(cyc.key, rec.uploads) : null);   // task B5: the first BI file of a month meets the previous month's last
       if (!g.ok) {
-        var again = kind !== 'vtBiFitted' && nCases > 0 ? '<button type="button" class="btn small" onclick="VTStation.retryQuiet()">This is a genuine quiet day — load it</button>' : '';
+        var label = g.ask ? 'Yes, it is the BI Active Fitted export — load it' : 'This is a genuine quiet day — load it';
+        var again = (kind !== 'vtBiFitted' || g.ask) && nCases > 0 ? '<button type="button" class="btn small" onclick="VTStation.retryQuiet()">' + label + '</button>' : '';
         if (again) root.__vtQuietRetry = function () { banner(null); return ingest(name, buf, hash, expected, found, Object.assign({}, opts, { quietAck: true })); };
         return fail(g.reason, again);
       }
+      if (kind === 'vtBiFitted' && g.reason) warnings.push(g.reason);   // a confirmed small first file says so on its receipt
     }
     var roster, fallback = false;
     try {
@@ -387,7 +396,7 @@ function retryQuiet() { return root.__vtQuietRetry ? root.__vtQuietRetry() : nul
 return { API: API, LABEL: LABEL, DB_KIND: DB_KIND, GUARD_KIND: GUARD_KIND, REFUSE_DATING_FIRST: REFUSE_DATING_FIRST, REFUSE_OPENING_FIRST: REFUSE_OPENING_FIRST,
   caseRowToDb: caseRowToDb, eventToDb: eventToDb, batches: batches, rosterFromRpc: rosterFromRpc, rosterFromPulse: rosterFromPulse,
   headerOf: headerOf, kindOfSheets: kindOfSheets, workbookAoa: workbookAoa, parseFor: parseFor, lastCountFor: lastCountFor, planCommit: planCommit,
-  receiptLines: receiptLines, slotsHtml: slotsHtml, pick: pick, drop: drop, ingest: ingest, retryQuiet: retryQuiet, call: call, must: must, afterCommit: null,
+  receiptLines: receiptLines, slotsHtml: slotsHtml, pick: pick, drop: drop, ingest: ingest, retryQuiet: retryQuiet, call: call, must: must, afterCommit: null, prevMonthCountFor: prevMonthCountFor,
   WORDS: WORDS, wordsFor: wordsFor, readBook: readBook, listWarning: listWarning, ALSO_CHUNK: ALSO_CHUNK };
 });
 /* ================= report half (Phase D) below this line ================= */

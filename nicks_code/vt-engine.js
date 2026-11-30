@@ -1046,9 +1046,20 @@ function bookFromRpc(v) {
   return b;
 }
 /* FR-006: thin pulls are refused (BI) or need the quiet-day tick (S&M); a file with no VT line is refused. */
-function guardUpload(kind, cases, lastCount, quietAck) {
+function guardUpload(kind, cases, lastCount, quietAck, prevMonthCount) {
   var G = R.guards;
   if (!cases) return { ok: false, reason: 'This file has no Vehicle Tracking lines.' };
+  /* THE FIRST BI FILE OF A MONTH MEETS THE PREVIOUS MONTH'S LAST (task B5, 30 Nov 2026). Inside a month a BI file is compared
+     with the one before; the first of a new month had nothing to meet, so "BI Active 281126.xlsx" (166 VT cases against
+     1,104 on November's last) loaded unquestioned. It is held and the uploader asked — a genuinely different export is the
+     usual cause — and loads once they confirm (quietAck), with the confirmation on the receipt. Never refused outright: a
+     new month can legitimately start smaller. */
+  if (kind === 'bi' && (lastCount == null || !(lastCount > 0)) && prevMonthCount > 0 && cases < G.thinBiShare * prevMonthCount) {
+    var fmt = function (n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); };
+    if (!quietAck) return { ok: false, ask: true, reason: 'This is the first BI file of the business month and carries ' + fmt(cases) + ' Vehicle Tracking cases against '
+      + fmt(prevMonthCount) + ' on the last BI file of the previous month. Check it is the BI Active Fitted export (not the VAS BI Active one); if it is, confirm to load it.' };
+    return { ok: true, reason: 'Loaded after the uploader confirmed it: the first BI file of the business month with ' + fmt(cases) + ' Vehicle Tracking cases against ' + fmt(prevMonthCount) + ' on the previous month\'s last.', quietDay: true };
+  }
   if (lastCount == null || !(lastCount > 0)) return { ok: true, reason: null };
   var share = kind === 'bi' ? G.thinBiShare : G.thinSmShare;
   if (cases >= share * lastCount) return { ok: true, reason: null };
