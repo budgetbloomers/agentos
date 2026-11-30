@@ -76,6 +76,10 @@ ok('files loaded but nothing ever published → stale, in words', /never been pu
   const g = a.find((x) => x.id === 'vt-upload-gap');
   ok('one working day missing → warning', !!g && g.severity === 'warning' && /BI Active Fitted file since Mon 23 Nov/.test(g.message), g && g.message);
   ok('…and it clears the tick the file lands', !H.evaluateVtHealth({ now: T0, uploads: fresh, digest: dg() }).some((x) => x.id === 'vt-upload-gap')); }
+{ /* review 2026-11-30: a long gap reads as a range, not thirteen days named twice */
+  const a = H.evaluateVtHealth({ now: Date.parse('2026-11-30T08:00:00Z'), uploads: [up('bi_fitted', '2026-11-28'), up('sched_missed', '2026-11-10')], digest: dg() });
+  const g = a.find((x) => x.id === 'vt-upload-gap');
+  ok('a long gap is a range with its count of working days', !!g && /Scheduled & Missed file since Tue 10 Nov \(missing: Wed 11 Nov – Fri 27 Nov, 13 working days\)/.test(g.message) && !/BI Active Fitted/.test(g.message), g && g.message); }
 /* spec 072 E4 · the Schedulers Data sheet behind the daily files */
 { const base = [up('bi_fitted', '2026-11-24'), up('sched_missed', '2026-11-24')];
   ok('no Schedulers Data sheet has ever landed → no vt-schedulers-stale (there is nothing to be stale against)',

@@ -95,7 +95,11 @@ head('A · THE SENTINEL, AGAINST FIXTURES');
   ok(!quiet.some((x) => x.id === 'vas-state-stale'), 'PULSE opened and saved this morning: quiet too');
   const used = evaluateFreshness({ ...base, opened: { vas: '2026-09-04T08:30:00Z', ops: '2026-09-03T09:00:00Z' } });
   const o = used.find((x) => x.id === 'cb-config-stale');
-  ok(!!o && /opened at 2026-09-03 09:00/.test(o.message), 'Ops opened after its last save and still unsaved 26h on: named, with the open time', o && o.message);
+  ok(!!o && /opened at 2026-09-03 11:00 SAST/.test(o.message) && /uploaded at 2026-09-04 10:00 SAST/.test(o.message),
+    'Ops opened after its last save and still unsaved 26h on, with files uploaded since: named, with the open and upload times in SAST (review 2026-11-30: the open time was UTC)', o && o.message);
+  /* review 2026-11-30: opened, nothing changed, nothing uploaded since its last save — there is nothing to store */
+  const looked = evaluateFreshness({ ...base, manifestAt: '2026-09-02T20:00:00Z', opened: { vas: '2026-09-04T08:30:00Z', ops: '2026-09-03T09:00:00Z' } });
+  ok(!looked.some((x) => x.id === 'cb-config-stale'), 'Ops opened to look, no upload since its last save: no alert (nothing to store)');
   const stale = evaluateFreshness({ ...base, vasAt: '2026-09-02T07:00:00Z', opened: { vas: '2026-09-03T08:30:00Z' } });
   ok(stale.some((x) => x.id === 'vas-state-stale'), 'the same rule catches a PULSE that was opened and did not save');
 }

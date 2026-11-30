@@ -154,7 +154,9 @@ export function evaluateVtHealth(t) {
   }
   if (late.length) {
     alerts.push({ id: 'vt-upload-gap', severity: late.some((x) => x.miss.length >= 2) ? 'critical' : 'warning',
-      message: 'No Vehicle Tracking ' + late.map((x) => KIND_LABEL[x.kind] + ' file since ' + dayLabel(x.last) + ' (missing: ' + x.miss.map(dayLabel).join(', ') + ')').join('; ')
+      /* a long gap reads as a range (review 2026-11-30: thirteen days listed twice filled the banner); up to three days are named */
+      message: 'No Vehicle Tracking ' + late.map((x) => KIND_LABEL[x.kind] + ' file since ' + dayLabel(x.last) + ' (missing: '
+        + (x.miss.length > 3 ? dayLabel(x.miss[0]) + ' – ' + dayLabel(x.miss[x.miss.length - 1]) + ', ' + x.miss.length + ' working days' : x.miss.map(dayLabel).join(', ')) + ')').join('; ')
         + '. Load the day\'s files on the Upload Station (VT slots). Until they are loaded, sales first seen on a later file are counted on that later day.',
       since: late.map((x) => addDays(x.last, 1)).sort()[0] });
   }

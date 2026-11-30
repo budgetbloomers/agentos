@@ -182,20 +182,29 @@ export function evaluateFreshness(t) {
      Workers, the unit fixtures) the staff-sign-in rule stands. */
   const opened = (t.opened && typeof t.opened === 'object') ? t.opened : null;
   const usedSince = (app, savedAt) => opened ? (ms(opened[app]) > savedAt) : !!t.staffLoginRecent;
-  if (vas && now - vas > 26 * HOUR && usedSince('vas', vas)) {
+  /* …AND SOMETHING ARRIVED THAT IT SHOULD HAVE STORED (review 2026-11-30). Opening a dashboard and changing nothing
+     leaves nothing to save — "cb-config-stale" fired after a quiet weekend for a look at the figures. The alert's own words
+     are "if anyone uploaded in that time": so it fires only when the upload manifest moved after that dashboard's last
+     save. No manifest stamp (older Workers, the unit fixtures) keeps the old rule. Every time is SAST (the open time was
+     printed in UTC beside a SAST save time). */
+  const uploadedSince = (savedAt) => !manifest || manifest > savedAt;
+  const openedAt = (app) => (opened && ms(opened[app]) ? sast(ms(opened[app])) : String((opened && opened[app]) || '').slice(0, 16).replace('T', ' '));
+  if (vas && now - vas > 26 * HOUR && usedSince('vas', vas) && uploadedSince(vas)) {
     alerts.push({
       id: 'vas-state-stale', severity: 'warning',
       message: 'PULSE has not saved its state since ' + sast(vas)
-        + (opened ? ' although it was opened at ' + String(opened.vas || '').slice(0, 16).replace('T', ' ') : ' despite staff signing in since')
+        + (opened ? ' although it was opened at ' + openedAt('vas') : ' despite staff signing in since')
+        + (manifest ? ' and files were uploaded at ' + sast(manifest) : '')
         + ' — if anyone uploaded in that time, their work is not stored.',
       since: new Date(vas).toISOString(),
     });
   }
-  if (ops && now - ops > 26 * HOUR && usedSince('ops', ops)) {
+  if (ops && now - ops > 26 * HOUR && usedSince('ops', ops) && uploadedSince(ops)) {
     alerts.push({
       id: 'cb-config-stale', severity: 'warning',
       message: 'AgentOS Analytics has not saved its config since ' + sast(ops)
-        + (opened ? ' although it was opened at ' + String(opened.ops || '').slice(0, 16).replace('T', ' ') : ' despite staff signing in since')
+        + (opened ? ' although it was opened at ' + openedAt('ops') : ' despite staff signing in since')
+        + (manifest ? ' and files were uploaded at ' + sast(manifest) : '')
         + '.',
       since: new Date(ops).toISOString(),
     });

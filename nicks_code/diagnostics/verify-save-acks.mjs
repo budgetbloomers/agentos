@@ -139,6 +139,13 @@ try {
       const s = String(u), m = (o && o.method) || 'GET';
       if (s.indexOf('/api/me') >= 0) return Promise.resolve(new Response('{"user":{"username":"probe","role":"admin"}}', { status: 200 }));   // signed in: the gate must not clear the token mid-test
       if (s.indexOf('/api/save-fail') >= 0) { try { window.__failReports.push(JSON.parse(o.body).status); } catch (e) {} window.__ops.push('FAIL'); return Promise.resolve(new Response('{"ok":true}', { status: 200 })); }
+      if (s.indexOf('/api/kv?key=vas-state') >= 0 && m === 'POST' && window.__postDelay) {
+        /* review 2026-11-30: count saves ON THE WIRE at once — the answer comes back after a delay, like a real 3 MB upload */
+        window.__activePosts = (window.__activePosts || 0) + 1; window.__maxActive = Math.max(window.__maxActive || 0, window.__activePosts);
+        const d = window.__postDelay; window.__postDelay = 0;
+        const res = window.fetch(u, o); window.__postDelay = d;
+        return new Promise((r) => setTimeout(r, d)).then(() => res).then((x) => { window.__activePosts--; return x; });
+      }
       if (s.indexOf('/api/kv?key=vas-state') >= 0 && m === 'POST') {
         window.__pushes++;
         const base = (o.headers || {})['X-Cbx-Base'];
@@ -193,6 +200,24 @@ try {
     const st = await page.evaluate(() => ({ ops: window.__ops }));
     let run = 0, maxRun = 0; for (const o of st.ops) { if (o === 'P409') { run++; maxRun = Math.max(maxRun, run); } else if (o[0] === 'R' || o === 'P200') run = 0; }
     ok(saved && maxRun <= 2, 'after four conflicts in a row the tab goes back to reloading — never a run of stale pushes waiting on the background poll', 'longest run of refused pushes with no reload: ' + maxRun + ' ' + JSON.stringify(st.ops));
+    await ctx.close();
+  }
+  {
+    /* review 2026-11-30: save_failures held 7 × version_conflict from ONE tab in 22 s, two in the same millisecond — a save
+       that started while another was uploading or re-reading carried the old version and started a re-read of its own.
+       Here the first save is stale (a conflict and a re-read follow) and the page asks for three more saves meanwhile. */
+    const { ctx, page } = await casPage();
+    await page.evaluate(() => { window.__postDelay = 150; window.__maxActive = 0; window.__activePosts = 0; window.__vasBase = 'v0'; window.__ops = []; window.__failReports = [];
+      window.__pushes = 0; __cloudPush(false); setTimeout(() => __cloudPush(false), 20); setTimeout(() => __cloudPush(false), 60); setTimeout(() => __cloudPush(false), 200); });
+    const saved = await page.waitForFunction(() => !window.__vasFlight && window.__ops.filter((o) => o === 'P200').length >= 1 && (window.__activePosts || 0) === 0, null, { timeout: 20000 }).then(() => true, () => false);
+    await page.waitForTimeout(600);
+    const st = await page.evaluate(() => ({ max: window.__maxActive, ops: window.__ops, pushes: window.__pushes, reports: window.__failReports, again: !!window.__vasPushAgain, flight: window.__vasFlight }));
+    ok(saved && st.max === 1, 'one save on the wire at a time — saves asked for during a save or its re-read wait for it', JSON.stringify(st));
+    ok(st.ops.filter((o) => o === 'P409').length === 1 && !st.reports.length, '…the stale save is refused ONCE, re-read and resent; no failure reported', JSON.stringify(st.ops));
+    ok(st.ops.filter((o) => o === 'P200').length === 2 && !st.again && !st.flight, '…and the saves asked for meanwhile go out together, once, after it lands (two accepted saves in all)', JSON.stringify(st.ops));
+    await page.evaluate(() => { window.__postDelay = 0; window.__vasFlight = Date.now() - 130000; window.__ops = []; __cloudPush(false); });
+    const freed = await page.waitForFunction(() => window.__ops.indexOf('P200') >= 0, null, { timeout: 10000 }).then(() => true, () => false);
+    ok(freed, 'a flight older than two minutes is treated as dead — it never blocks saving');
     await ctx.close();
   }
   {
