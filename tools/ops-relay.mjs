@@ -40,7 +40,7 @@ export function relayDone({ manifestSeen, busy, pulls, quietMs, inflight = 0 }) 
 }
 
 /** every reason this run failed, as one line ('ops-relay ok' when there is none) */
-export function relayVerdict({ writes = [], busyAtDeadline = false, manifestSeen = false, manifestStatus = 0, maxWaitS = 0 }) {
+export function relayVerdict({ writes = [], busyAtDeadline = false, manifestSeen = false, manifestStatus = 0, maxWaitS = 0, seen = null, prev = null }) {
   const causes = [];
   /* A store is judged by its LAST write (2026-11-09). The page retries a refused compare-and-set save, so a 409 followed
      by a 200 for the same key is a save that landed; reading it as FAILED made a healthy run look broken. */
@@ -51,7 +51,13 @@ export function relayVerdict({ writes = [], busyAtDeadline = false, manifestSeen
      failing step). A cut-off run whose every store landed and that saved at least one is partial: the next run carries on.
      A cut-off run that saved nothing, or with any refused save, still fails. */
   const saved = [...last.values()].filter((w) => w.status < 400).map((w) => w.key.replace('cb-facts-', ''));
-  if (busyAtDeadline && !causes.length && saved.length && manifestSeen && !(manifestStatus >= 400))
+  /* …BUT A WEDGE IS NOT PROGRESS (review, 30 Nov): AGENT_LIST and REFERRALS save on every run, so one bad file holding the
+     page busy would make every run "partial" and never red. Two cut-off runs in a row that decided no new file (the count
+     of decided files did not grow — prev is the last run's {partial, seen}) are a STALL, and fail. */
+  const stalled = prev && prev.partial && seen != null && prev.seen != null && seen <= prev.seen;
+  if (busyAtDeadline && !causes.length && saved.length && manifestSeen && !(manifestStatus >= 400) && stalled)
+    causes.push('STALL: two cut-off runs in a row decided no new file (' + seen + ' decided both times) — one file is holding the relay; read the relay log');
+  else if (busyAtDeadline && !causes.length && saved.length && manifestSeen && !(manifestStatus >= 400))
     return { failed: false, partial: true, causes: [], line: 'ops-relay partial — saved ' + saved.join(', ') + '; still loading at ' + maxWaitS + ' s, the rest is left for the next run' };
   if (busyAtDeadline) causes.push('DEADLINE: the relay was still loading at ' + maxWaitS + ' s — files left undecided for the next run (raise --wait)');
   if (manifestSeen && manifestStatus >= 400) causes.push('the upload manifest could not be read (HTTP ' + manifestStatus + ')');
@@ -116,9 +122,13 @@ async function main() {
       busy = await page.evaluate(() => typeof __uploadSyncBusy !== 'undefined' && !!__uploadSyncBusy).catch(() => false);
       if (relayDone({ manifestSeen, busy, pulls: pulls.length, quietMs: Date.now() - lastActivity, inflight })) { done = true; break; }
     }
-    if (!done && busy) console.log('DEADLINE: the relay was still loading at ' + Math.round(MAX_WAIT / 1000) + ' s — files left undecided for the next run (raise --wait)');   // a cut-off run is a FAILED run: the tick stamps it red, not green
-    verdict = relayVerdict({ writes, busyAtDeadline: !done && busy, manifestSeen, manifestStatus, maxWaitS: Math.round(MAX_WAIT / 1000) });
+    if (!done && busy) console.log('DEADLINE: the relay was still loading at ' + Math.round(MAX_WAIT / 1000) + ' s — files left undecided for the next run (raise --wait)');   // a cut-off run that saved something is PARTIAL; two in a row with no new file decided is a STALL (relayVerdict) — FAILED run: the tick stamps it red, not green
     const st = await page.evaluate(() => ({ facts: Object.fromEntries(Object.entries(state.facts || {}).map(([k, v]) => [k, (v || []).length])), seen: Object.keys(state.syncedUploads || {}).length }));
+    /* the stall ceiling (review, 30 Nov): this run's decided-file count against the last run's, kept beside the tick's step logs */
+    const lastFile = path.join(ROOT, 'reports', 'tmp', 'ops-relay-last.json');
+    let prev = null; try { prev = JSON.parse(fs.readFileSync(lastFile, 'utf8')); } catch (e) { prev = null; }
+    verdict = relayVerdict({ writes, busyAtDeadline: !done && busy, manifestSeen, manifestStatus, maxWaitS: Math.round(MAX_WAIT / 1000), seen: st.seen, prev });
+    try { fs.mkdirSync(path.dirname(lastFile), { recursive: true }); fs.writeFileSync(lastFile, JSON.stringify({ at: new Date().toISOString(), partial: !!verdict.partial, seen: st.seen })); } catch (e) { /* the ceiling waits a run */ }
     console.log('archive files pulled: ' + pulls.length + ' (' + pulls.filter((s) => s === 200).length + ' ok) · files already decided: ' + st.seen
       + (done ? ' · relay finished after ' + Math.round((Date.now() - t0) / 1000) + ' s' : ''));
     if (!writes.length) console.log('fact stores written: none — nothing new in the archive for Ops');

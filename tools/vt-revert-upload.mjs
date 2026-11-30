@@ -67,7 +67,7 @@ export async function replay(earlier, rosterFor) {
 }
 
 /** the plan: what removing the target changes, and whether the replay can be trusted (fidelity over untouched cases) */
-export function planRevert({ liveRows, liveEvents, targetId, replayBook, lastBy }) {
+export function planRevert({ liveRows, liveEvents, targetId, targetExtract, replayBook, lastBy }) {
   const replayRows = {};
   for (const r of Object.values(replayBook.cases)) replayRows[String(r.caseNumber)] = rowKey(ST.caseRowToDb(r));
   const touched = liveRows.filter((r) => Number(r.last_upload) === Number(targetId));
@@ -85,7 +85,10 @@ export function planRevert({ liveRows, liveEvents, targetId, replayBook, lastBy 
   const del = [], restore = [];
   for (const r of touched) {
     const cn = String(r.case_number);
-    if (!replayRows[cn]) del.push(cn);
+    /* a case the target CREATED was first seen on its extract day or later (review 30 Nov): one first seen earlier is not
+       the target's to delete — the replay missed it, so the plan cannot be trusted (migration-076 refuses it too) */
+    if (!replayRows[cn] && targetExtract && String(r.first_seen).slice(0, 10) < targetExtract) mismatches.push({ case: cn, why: 'would be deleted, but was first seen ' + String(r.first_seen).slice(0, 10) + ', before the target (' + targetExtract + ')' });
+    else if (!replayRows[cn]) del.push(cn);
     else restore.push({ ...replayRows[cn], last_upload: lastBy[cn] ?? null });
   }
   const events = liveEvents.filter((e) => Number(e.upload_id) === Number(targetId)).length;
@@ -125,7 +128,7 @@ async function main() {
   const liveRows = await all('vt_cases?select=*', 'case_number.asc');
   const liveEvents = await all('vt_case_events?select=case_number,upload_id,on_date,to_status', 'case_number.asc,on_date.asc,to_status.asc');
   const rev = (await get('vt_book_rev?select=rev'))[0].rev;
-  const p = planRevert({ liveRows, liveEvents, targetId: target, replayBook: book, lastBy });
+  const p = planRevert({ liveRows, liveEvents, targetId: target, targetExtract: tgt.extract_on, replayBook: book, lastBy });
   console.log('live book: ' + liveRows.length + ' cases, rev ' + rev + ' · replay: ' + Object.keys(book.cases).length + ' cases');
   console.log('fidelity over the ' + (liveRows.length - p.touched) + ' cases #' + target + ' did not touch: ' + (p.faithful ? 'EXACT' : p.mismatches.length + ' DIFFER'));
   for (const m of p.mismatches.slice(0, 10)) console.log('   ' + m.case + ' — ' + m.why + (m.fields ? ': ' + m.fields.join(', ') : ''));

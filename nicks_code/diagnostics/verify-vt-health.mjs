@@ -159,14 +159,19 @@ head('H5 · the plumbing');
   ok('a digest kept in Storage is read once; at most 3 subrequests on a weekday', calls.filter((c) => c === 'storage').length === 1 && calls.length <= 3, calls.join()); }
 { /* task B3: with unmatched names in the digest, ONE read of the recent VT lists splits them (dropped vs never listed) */
   const calls = [];
-  const digestText = '{"period":{"key":"cycle-2026-12","from":"2026-11-26","to":"2026-12-25"},"floor":{"mtd":{"sales":800},"unmatched":{"sellers":2,"cases":40,"names":["jeremy pillay","zack mwamba"]}}}';
+  const digestText = '{"period":{"key":"cycle-2026-12","from":"2026-11-26","to":"2026-12-25"},"floor":{"mtd":{"sales":800},"unmatched":{"sellers":2,"cases":120,"names":["jeremy pillay","zack mwamba"]}}}';
   const DB = { select: async (q) => { calls.push(q); return /^agent_list_raw/.test(q) ? [{ name: 'Jeremy Pillay', sf: 'Jeremy Pillay', as_of: '2026-11-27' }, { name: 'Alpha Kept', sf: null, as_of: '2026-11-30' }] : []; },
     rpc: async () => ({}), storageGet: async () => digestText, insert: async () => {} };
   const g = await H.gatherVt(DB, [{ key: 'kv:vt-digest', value: { store: 'raw/kv/vt-digest' } }], at('2026-11-30T08:00:00Z'));
   const q = calls.find((c) => /^agent_list_raw/.test(c)) || '';
   ok('one read of the VT lists of the last 45 days (accepted VT rows only)', /campaign=eq\.VT/.test(q) && /accepted=is\.true/.test(q) && /as_of=gte\.2026-10-16/.test(q), q);
   ok('…and the split rides to the alert: 1 dropped (last on 27 Nov), 1 never listed, newest list 30 Nov', g.unmatchedSplit && g.unmatchedSplit.dropped.length === 1 && g.unmatchedSplit.dropped[0].lastListed === '2026-11-27' && g.unmatchedSplit.never.length === 1 && g.unmatchedSplit.newest === '2026-11-30', JSON.stringify(g.unmatchedSplit));
-  ok('…still within 4 subrequests on a weekday', calls.length + 1 <= 4, calls.join()); }
+  ok('…still within 5 subrequests on a weekday', calls.length + 1 <= 5, calls.join());
+  calls.length = 0;
+  const quiet = digestText.replace('"cases":120', '"cases":20');
+  const DBq = { ...DB, storageGet: async () => quiet };
+  await H.gatherVt(DBq, [{ key: 'kv:vt-digest', value: { store: 'raw/kv/vt-digest' } }], at('2026-11-30T08:00:00Z'));
+  ok('below the alert threshold (20 of 820) the VT lists are NOT read — a quiet floor costs no extra subrequest', !calls.some((c) => /^agent_list_raw/.test(c)), calls.join()); }
 
 head('H6 · runHealthChecks');
 { const realNow = Date.now; Date.now = () => T0;

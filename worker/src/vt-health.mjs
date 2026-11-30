@@ -20,7 +20,7 @@
  * NOTHING HERE FIRES BEFORE THE VT TABLES EXIST: if vt_uploads cannot be read (migration 071 not applied yet, or the read
  * failed) the module has no opinion and raises nothing — the pre-deploy Worker stays quiet.
  *
- * evaluateVtHealth() is PURE (verify-vt-health.mjs feeds it fixtures); gatherVt() is the plumbing, ≤ 4 subrequests a tick
+ * evaluateVtHealth() is PURE (verify-vt-health.mjs feeds it fixtures); gatherVt() is the plumbing, ≤ 5 subrequests a tick (the 5th: the VT lists, only when vt-unmatched fires)
  * (vt_uploads, vt_db_size, at most one Storage read of the digest, and vt_trim + its log once a week).
  */
 import { cycleKeyOf } from './cycle.mjs';
@@ -282,8 +282,10 @@ export async function gatherVt(DB, rows, nowMs = Date.now()) {
   try { out.size = await DB.rpc('vt_db_size', {}); } catch (e) { out.size = null; }
   /* task B3: the unmatched sellers split by cause — one read of the accepted VT list rows of the last 45 days, only when the
      published figures name unmatched sellers. A failed read leaves the old single sentence (no opinion, never a guess). */
-  const umNames = out.digest && out.digest.unmatched && out.digest.unmatched.names;
-  if (Array.isArray(umNames) && umNames.length) {
+  const um = out.digest && out.digest.unmatched, umNames = um && um.names;
+  const umTotal = um ? (out.digest.floorSales || 0) + um.cases : 0;
+  /* only when the alert itself would fire (the same threshold as rule 6), so a quiet floor costs no extra subrequest */
+  if (Array.isArray(umNames) && umNames.length && um.cases >= VT_HEALTH.unmatchedMinCases && umTotal > 0 && um.cases / umTotal > VT_HEALTH.unmatchedShare) {
     try {
       const since = new Date(nowMs - 45 * 864e5).toISOString().slice(0, 10);
       const prior = await DB.select('agent_list_raw?select=name,sf,as_of&campaign=eq.VT&accepted=is.true&as_of=gte.' + since + '&order=as_of.desc&limit=5000');

@@ -197,6 +197,23 @@ try {
   const cmc = W.log.filter((x) => x.p === '/api/vt/upload/commit').pop();
   ok(!!cmc && (cmc.body.p_warnings || []).some((w) => /confirmed/.test(w) && /Fitted/.test(w)), 'confirmed → committed, and the receipt says the uploader confirmed a file not named Fitted', cmc && JSON.stringify(cmc.body.p_warnings));
 
+  head('S4d · BOTH questions: not named Fitted AND far below last month — asked in turn, each confirmation kept');
+  await dismiss(); resetWorker(); W.log = [];
+  W.uploads.push({ id: 901, sha256: 'e'.repeat(64), kind: 'bi_fitted', file_name: 'BI Active Fitted 201026.xlsx', extract_on: '2026-10-20', cycle_key: 'cycle-2026-10', state: 'committed', counts: { cases: 1104 }, committed_at: '2026-10-20T08:00:00Z' });
+  const q1 = await drop('BI Active 101126.xlsx', xlsxBytes(biFile([{ cn: 90000051 }, { cn: 90000052 }])), 'vtBiFitted');
+  ok(/does not say .?Fitted/.test(q1.banner) && calls('/api/vt/upload/begin') === 0, 'first question: the name — nothing begun', q1.banner);
+  await page.evaluate(() => window.VTStation.retryQuiet());
+  await page.waitForFunction(() => /first BI file of the business month/.test((document.getElementById('vtBanner') || {}).innerText || ''), null, { timeout: 15000 }).catch(() => {});
+  const q2 = await page.evaluate(() => (document.getElementById('vtBanner') || {}).innerText || '');
+  ok(/first BI file of the business month/.test(q2) && /Yes, it is the BI Active Fitted export — load it/.test(q2) && calls('/api/vt/upload/begin') === 0,
+    'second question: the size against last month (its own button) — still nothing begun; the name confirmation did not skip it', q2);
+  await page.evaluate(() => window.VTStation.retryQuiet());
+  await page.waitForFunction(() => (window.__vtReceipts || [])[0] && /90000051|confirmed/.test(JSON.stringify(window.__vtReceipts[0])), null, { timeout: 20000 }).catch(() => {});
+  const cmd = W.log.filter((x) => x.p === '/api/vt/upload/commit').pop();
+  const ws = (cmd && cmd.body.p_warnings) || [];
+  ok(!!cmd && ws.some((w) => /does not say "Fitted"/.test(w)) && ws.some((w) => /first BI file of the business month/.test(w)),
+    'after both confirmations it commits, and the receipt carries BOTH confirmations (the name one survived the second retry)', JSON.stringify(ws));
+
   head('S5 · thin S&M and the quiet-day tick');
   await dismiss(); resetWorker(); W.log = [];
   await drop('Scheduled & Missed 091126.xlsx', xlsxBytes(smFile(Array.from({ length: 10 }, (_, i) => ({ cn: 90000100 + i })))));

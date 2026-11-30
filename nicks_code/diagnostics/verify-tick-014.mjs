@@ -380,7 +380,14 @@ if (relay.mod) {
   const part = relayVerdict({ writes: [{ key: 'cb-facts-AGENT_LIST', status: 200 }, { key: 'cb-facts-REFERRALS', status: 200 }], busyAtDeadline: true, manifestSeen: true, manifestStatus: 200, maxWaitS: 600 });
   ok('a cut-off run that SAVED something is partial, not failed — and says the rest waits for the next run', !part.failed && part.partial === true && /partial/i.test(part.line) && /next run/.test(part.line) && /AGENT_LIST/.test(part.line), part.line);
   const partBad = relayVerdict({ writes: [{ key: 'cb-facts-A', status: 200 }, { key: 'cb-facts-B', status: 409, body: '' }], busyAtDeadline: true, manifestSeen: true, manifestStatus: 200, maxWaitS: 600 });
-  ok('…but a cut-off run with a refused save still fails', partBad.failed && !partBad.partial && /cb-facts-B 409/.test(partBad.line), partBad.line);  const v3 = relayVerdict({ writes: [], busyAtDeadline: false, manifestSeen: true, manifestStatus: 401, maxWaitS: 600 });
+  ok('…but a cut-off run with a refused save still fails', partBad.failed && !partBad.partial && /cb-facts-B 409/.test(partBad.line), partBad.line);
+  /* review (30 Nov): a wedged file would make EVERY run "partial" (AGENT_LIST and REFERRALS save each time) and never red */
+  const cut = { writes: [{ key: 'cb-facts-AGENT_LIST', status: 200 }], busyAtDeadline: true, manifestSeen: true, manifestStatus: 200, maxWaitS: 600 };
+  const stall = relayVerdict({ ...cut, seen: 517, prev: { partial: true, seen: 517 } });
+  ok('two cut-off runs in a row that decided NO new file → failed as a stall, said why', stall.failed && !stall.partial && /STALL/.test(stall.line) && /517/.test(stall.line), stall.line);
+  const moving = relayVerdict({ ...cut, seen: 530, prev: { partial: true, seen: 517 } });
+  ok('…a second partial run that decided more files is still partial (a backlog being worked through)', !moving.failed && moving.partial === true, moving.line);
+  ok('…and the first partial run after a clean one is partial', relayVerdict({ ...cut, seen: 517, prev: { partial: false, seen: 517 } }).partial === true);  const v3 = relayVerdict({ writes: [], busyAtDeadline: false, manifestSeen: true, manifestStatus: 401, maxWaitS: 600 });
   ok('an unreadable manifest fails the run with its status', v3.failed && /manifest/.test(v3.line) && /401/.test(v3.line), v3.line);
   const v4 = relayVerdict({ writes: [], busyAtDeadline: false, manifestSeen: false, manifestStatus: 0, maxWaitS: 600 });
   ok('a page that never asked for the manifest is a failed relay, not a quiet day', v4.failed && /never/.test(v4.line), v4.line);

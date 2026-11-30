@@ -37,7 +37,7 @@ for (const st of [...pick('migration-020-publish-agent-list.sql', /^create table
   ...pick('migration-018-team-leader-accounts.sql', /^create table if not exists team_leader_cbs/i),
   ...pick('migration-014-agent-list-sync.sql', /^create or replace function norm_cb/i)]) await db.exec(st);
 await db.exec(`revoke execute on function norm_cb(text) from public; grant execute on function norm_cb(text) to service_role;`);
-for (const f of ['migration-071-vt-facts.sql', 'migration-072-vt-roster-read.sql', 'migration-073-vt-schedulers.sql', 'migration-075-vt-upload-revert.sql']) {
+for (const f of ['migration-071-vt-facts.sql', 'migration-072-vt-roster-read.sql', 'migration-073-vt-schedulers.sql', 'migration-075-vt-upload-revert.sql', 'migration-076-vt-revert-delete-guard.sql']) {
   let bad = 0; for (const st of splitSql(SQLF(f))) { try { await db.exec(st); } catch (e) { bad++; ok(false, f + ' statement applies: ' + strip(st).slice(0, 70), e.message); } }
   ok(bad === 0, f + ' applies statement by statement');
 }
@@ -93,6 +93,13 @@ ok(/version_conflict/.test(await call(wrongId, rev - 1, plan.delete, plan.restor
 ok(/revert_not_newest/.test(await call(ids[2], rev, [], []) || ''), 'an upload that is not the newest is refused');
 ok(/revert_set_mismatch/.test(await call(wrongId, rev, plan.delete.slice(1), plan.restore) || ''), 'a case set that leaves a touched case behind is refused');
 ok(/revert_delete_has_history/.test(await call(wrongId, rev, [...plan.delete, '91000006'], []) || ''), 'deleting a case that has another upload\'s history is refused');
+/* review 30 Nov (migration-076): a case an EARLIER upload created and the wrong file only touched must never be deleted,
+   even if it carries no other upload's event — here its history is removed inside a rolled-back transaction */
+{ await db.exec('begin');
+  await db.query('delete from vt_case_events where case_number = 91000006 and upload_id <> $1', [wrongId]);
+  const e2 = await call(wrongId, rev, [...plan.delete, '91000006'], []);
+  await db.exec('rollback');
+  ok(/revert_delete_predates/.test(e2 || ''), 'deleting a case first seen before the wrong file (no other history left) is refused — it predates the upload', e2); }
 eq('…and nothing was written', [(await one('select rev from vt_book_rev')).rev, (await caseRows()).length, (await one(`select state from vt_uploads where id = $1`, [wrongId])).state], [rev, before.cases.length + 2, 'committed']);
 
 head('R3 · applied: the book is exactly as if the wrong file had never been loaded');
