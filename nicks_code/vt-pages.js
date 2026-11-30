@@ -326,6 +326,17 @@ async function ingest(name, buf, hash, expected, found, opts) {
       + (parsed.duplicates.length > 5 ? ', …' : '') + '). One row is one case, so nothing was sent. Fix the sheet and drop it again.');
     var ex = eng.extractDate(name, sastToday(opts.now)), cyc = eng.periods.cycleOf(ex.date), nCases = Object.keys(parsed.cases).length;
     var warnings = ex.assumed ? ['extract date assumed (' + ex.date + '): the file name carries no ddmmyy date'] : [];
+    /* THE VT BI EXPORT IS "BI ACTIVE FITTED" (task C1, 30 Nov 2026: the VAS "BI Active 281126.xlsx" — byte-for-byte the VAS
+       station's file — was dropped on this slot and loaded as Vehicle Tracking behind a fading toast; the owner confirmed the
+       VT export is the BI Active Fitted one). A BI file whose name does not say so is held and the uploader asked; it loads
+       only once they confirm, and the receipt says it was confirmed. Its own acknowledgement (nameAck), so the thin-pull
+       question can still follow. */
+    if (kind === 'vtBiFitted' && !eng.isBiFittedName(name) && !opts.nameAck) {
+      root.__vtQuietRetry = function () { banner(null); return ingest(name, buf, hash, expected, found, Object.assign({}, opts, { nameAck: true })); };
+      return fail('"' + name + '" does not say "Fitted" in its name. The Vehicle Tracking BI file is the BI Active Fitted export; the VAS BI Active export has the same columns and must be loaded in VAS Analytics, not here. Nothing was sent.',
+        '<button type="button" class="btn small" onclick="VTStation.retryQuiet()">Yes, it is the Vehicle Tracking BI Active Fitted export — load it</button>');
+    }
+    if (kind === 'vtBiFitted' && !eng.isBiFittedName(name)) warnings.push('Loaded after the uploader confirmed it is the BI Active Fitted export although its name does not say "Fitted".');
     /* spec 072 U-6: no exemption any more - the Schedulers Data file takes the thin-pull guard like the daily files
        (its case count only grows), with the same genuine-quiet-day acknowledgement button where one applies. */
     {

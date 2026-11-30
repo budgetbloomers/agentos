@@ -2822,7 +2822,7 @@ async function ingestText(name, text, expected, hash){
     const named=VTEngine.isBiFittedName(name), inVtApp=typeof VTApp!=='undefined'&&typeof VTApp.on==='function'&&!!VTApp.on();
     if(expected==='bi'&&named){ toast('"'+name+'" is the Vehicle Tracking file (BI Active Fitted). Load it in Vehicle Tracking → Upload Station. Nothing was loaded into VAS.','err',15000); return 'vt'; }
     vasBi=!(expected==='vtBiFitted'||named||(!expected&&inVtApp));
-    if(!vasBi&&!named) toast('Heads up: "'+name+'" does not say "Fitted" in its name. It is being loaded as the Vehicle Tracking file because of where it was dropped — if it is the VAS BI Active export, load it in VAS Analytics instead.','err',15000);
+    /* a file not named "Fitted" on the VT slot is no longer loaded behind a toast: VTStation.ingest holds it and asks (task C1) */
   }
   if(vtk&&!vasBi){ await VTStation.ingest(name,__vtBuf,hash,expected,vtk,{pulseRoster:S.roster}); return 'vt'; }
   let ingested=[];

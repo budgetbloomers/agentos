@@ -185,6 +185,18 @@ try {
   const cm = W.log.filter((x) => x.p === '/api/vt/upload/commit').pop();
   ok(!!cm && (cm.body.p_warnings || []).some((w) => /confirmed/.test(w)), 'confirmed → committed, and the confirmation rides on the receipt\'s warnings', cm && JSON.stringify(cm.body.p_warnings));
 
+  head('S4c · a BI file not named "Fitted" on the VT slot is asked about, not loaded (task C1)');
+  /* 30 Nov 2026: the VAS "BI Active 281126.xlsx" (byte-for-byte the VAS station's file) was dropped on the VT BI slot and
+     loaded as Vehicle Tracking with only a heads-up toast; the owner confirmed the VT export is "BI Active Fitted". */
+  await dismiss(); resetWorker(); W.log = [];
+  const r4c = await drop('BI Active 101126.xlsx', xlsxBytes(biFile([{ cn: 90000041 }, { cn: 90000042 }])), 'vtBiFitted');
+  ok(/does not say .?Fitted/.test(r4c.banner) && /BI Active Fitted/.test(r4c.banner) && /Yes, it is the Vehicle Tracking BI Active Fitted export/.test(r4c.banner) && calls('/api/vt/upload/begin') === 0,
+    'held with the reason and a confirm button — nothing begun', JSON.stringify({ banner: r4c.banner, toasts: r4c.toasts, last: r4c.last, log: W.log.map((x) => x.p) }).slice(0, 700));
+  await page.evaluate(() => window.VTStation.retryQuiet());
+  await page.waitForFunction(() => (window.__vtReceipts || [])[0] && /Fitted/.test(JSON.stringify(window.__vtReceipts[0])), null, { timeout: 20000 }).catch(() => {});
+  const cmc = W.log.filter((x) => x.p === '/api/vt/upload/commit').pop();
+  ok(!!cmc && (cmc.body.p_warnings || []).some((w) => /confirmed/.test(w) && /Fitted/.test(w)), 'confirmed → committed, and the receipt says the uploader confirmed a file not named Fitted', cmc && JSON.stringify(cmc.body.p_warnings));
+
   head('S5 · thin S&M and the quiet-day tick');
   await dismiss(); resetWorker(); W.log = [];
   await drop('Scheduled & Missed 091126.xlsx', xlsxBytes(smFile(Array.from({ length: 10 }, (_, i) => ({ cn: 90000100 + i })))));

@@ -187,7 +187,7 @@ try {
       await st.reset(); const before = await st.snap(); net.length = 0; await st.drop(files, slot); const r = await st.read();
       head(title);
       ok(r.vt === want.vt, 'the VT intake was called ' + want.vt + ' time(s)', r.vt);
-      ok(net.filter((x) => x === 'POST /api/vt/upload/commit').length === want.vt, want.vt + ' VT commit(s)', vtUp().join(','));
+      { const wc = want.commits != null ? want.commits : want.vt; ok(net.filter((x) => x === 'POST /api/vt/upload/commit').length === wc, wc + ' VT commit(s)', vtUp().join(',')); }
       { const now = await st.snap(); ok(now === before, 'the VAS state is byte-identical', diffPaths(JSON.parse(before), JSON.parse(now), 'S').slice(0, 5).join(' | ')); }
       ok(Object.values(r.spy).every((n) => n === 0), 'save / regFile / archiveUpload / rebuild / largeUpload / kickAgentDigest never ran', JSON.stringify(r.spy));
       ok(vasWrites().length === 0 && !net.includes('GET /api/upload-manifest'), 'no POST to /api/kv, no relay, no Rake', vasWrites().join(','));
@@ -199,12 +199,13 @@ try {
     await vtDrop('B2 · "BI Active Fitted 231126.xlsx" in a bulk drop (no slot, VAS app)', [['BI Active Fitted 231126.xlsx', BI]], null, { vt: 1, noHeadsUp: true });
     await vtDrop('C  · "BI Active Fitted 231126.xlsx" on the VAS BI slot → refused', [['BI Active Fitted 231126.xlsx', BI]], 'bi',
       { vt: 0, toast: /"BI Active Fitted 231126\.xlsx" is the Vehicle Tracking file \(BI Active Fitted\)\. Load it in Vehicle Tracking → Upload Station\. Nothing was loaded into VAS\./ });
-    await vtDrop('D1 · "VT export 231126.xlsx" (no "Fitted") on the VT BI slot → VT, with the heads-up', [['VT export 231126.xlsx', BI]], 'vtBiFitted',
-      { vt: 1, toast: /Heads up: "VT export 231126\.xlsx" does not say "Fitted" in its name\. It is being loaded as the Vehicle Tracking file because of where it was dropped/ });
+    /* task C1 (30 Nov 2026): a file not named Fitted on the VT slot is HELD and asked about — never loaded behind a toast */
+    await vtDrop('D1 · "VT export 231126.xlsx" (no "Fitted") on the VT BI slot → held, asked, nothing sent', [['VT export 231126.xlsx', BI]], 'vtBiFitted',
+      { vt: 1, commits: 0, toast: /"VT export 231126\.xlsx" does not say "Fitted" in its name\. The Vehicle Tracking BI file is the BI Active Fitted export.*Nothing was sent/ });
     await st.page.evaluate(() => { window.VTApp.go(true); });
     ok(await st.page.evaluate(() => window.VTApp.on()), 'inside the Vehicle Tracking app');
     await vtDrop('B3 · "BI Active Fitted 231126.xlsx" with no slot inside the Vehicle Tracking app', [['BI Active Fitted 231126.xlsx', BI]], null, { vt: 1, noHeadsUp: true });
-    await vtDrop('D2 · "BI Active 231126.xlsx" with no slot inside the Vehicle Tracking app → VT, with the heads-up', [['BI Active 231126.xlsx', BI]], null, { vt: 1, toast: /does not say "Fitted"/ });
+    await vtDrop('D2 · "BI Active 231126.xlsx" with no slot inside the Vehicle Tracking app → held, asked, nothing sent', [['BI Active 231126.xlsx', BI]], null, { vt: 1, commits: 0, toast: /does not say "Fitted".*Nothing was sent/ });
     ok(!st.errs.length, 'no page errors', st.errs.join(' ; '));
     await st.page.close();
   }
