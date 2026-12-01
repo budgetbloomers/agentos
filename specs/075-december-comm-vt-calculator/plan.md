@@ -73,6 +73,14 @@ No violations.
 - **D5. R50 per fitment.** `COMM_RULES.perFitment = 50` (read from the workbook). The credited count is the VT book's
   fitted cases whose seller resolves to the VAS agent's CB (research R1); otherwise it is a what-if input.
 
+- **D6. Source workbooks** (T001, 2026-12-01). They are kept in `../reference/docs/`, outside git (raw files never
+  enter the repo), under the names the generator reads. Their sha256 values:
+  - `Matrix Vas Comm Model_December26.xlsx`: `f2244fa17e13b9674d11acc311e7653327a475f2296e32d711378e0c6c90664a`
+  - `Matrix VT Comm Model_December26.xlsx`: `5ba59924e60c2fa410095bbbc31ea2e0eae9bfc5257dfa67b3e85936523ea96e`
+
+  Both are byte-identical to the files Aarav uploaded. A fresh cloud session has no `../reference/`, so copy the two
+  uploads back under these names before running the generator or `verify-comm-model`.
+
 ## Research (resolve before or while doing the matching task)
 
 - **R1.** Does `VTEngine.model` credit a fitted case to a seller who is not on a VT campaign (a VAS agent)? If yes,
