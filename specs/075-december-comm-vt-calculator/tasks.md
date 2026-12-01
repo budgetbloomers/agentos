@@ -142,13 +142,13 @@ view).
 - [x] T020 [US2] Make T019 pass: in `nicks_code/vt-engine.js` `model()` / `digestRow()`, attach `comm` per agent from `VTComm`, and publish `commission.models[cycleKey]` adjustments once at digest level (`digest().commRules`), not per agent.
 - [x] T021 [US2] Write a failing test in `nicks_code/diagnostics/verify-vt-portal.mjs`. The VT portal payload served by `worker/src/vt.mjs` passes `comm` and `commRules` through unchanged (no arithmetic), and a non-VT agent's payload has neither.
 - [x] T022 [US2] Make T021 pass in `worker/src/vt.mjs` (portal route): pass `row.comm` and `digest.commRules` through to the agent payload.
-- [ ] T023 [US2] Write a failing Playwright check in `nicks_code/diagnostics/verify-vt-comm.mjs` (page half, stubbed Worker like `verify-vt-portal`). For a fictional CB9101-style Referral agent:
+- [x] T023 [US2] Write a failing Playwright check in `nicks_code/diagnostics/verify-vt-comm.mjs` (page half, stubbed Worker like `verify-vt-portal`). For a fictional CB9101-style Referral agent:
   - the VT card shows the "Projected commission" block with plan, projected fitments, bracket, "N more fitments to R…", and commission before/after;
   - entering opt-in 90 and referral 30 changes the after-figure to exactly the engine's `adjust`;
   - empty inputs show "not applied yet";
   - a Predictive Month 2 agent sees PRED_M2's bracket and a Scheduling agent sees "Commission plan not loaded yet";
   - no VAS commission card is shown to a VT agent.
-- [ ] T024 [US2] Make T023 pass in `agent/vt-view.js`. Add the commission block to `cardHTML` and the what-if inputs. Call the inlined `VTComm.adjust` (the same source as the engine, inlined by `tools/prepare-site.js`'s generic inliner via `<script src="../nicks_code/vt-engine.js" data-inline>` or the existing VT include). Paint only, and label the block "Projection: what the December workbook would pay on your figures so far".
+- [x] T024 [US2] Make T023 pass in `agent/vt-view.js`. Add the commission block to `cardHTML` and the what-if inputs. Call the inlined `VTComm.adjust` (the same source as the engine, inlined by `tools/prepare-site.js`'s generic inliner via `<script src="../nicks_code/vt-engine.js" data-inline>` or the existing VT include). Paint only, and label the block "Projection: what the December workbook would pay on your figures so far".
 
 **Checkpoint**: US2 shippable. VT agents see their commission; VAS untouched (`verify-vt-vas-golden` green).
 
@@ -172,8 +172,8 @@ view).
 
 ## Phase 6: User Story 4 — team leader sees an agent's VT commission (P3)
 
-- [ ] T028 [US4] Write a failing check in `nicks_code/diagnostics/verify-vt-comm.mjs` (page half): a VT team leader opening one of their agents' VT cards sees the same projected commission (base and after) as that agent's own view, for the same inputs.
-- [ ] T029 [US4] Make T028 pass in `agent/vt-view.js` (the team-leader card path). Reuse the US2 block; no second implementation.
+- [x] T028 [US4] Write a failing check in `nicks_code/diagnostics/verify-vt-comm.mjs` (page half): a VT team leader opening one of their agents' VT cards sees the same projected commission (base and after) as that agent's own view, for the same inputs.
+- [x] T029 [US4] Make T028 pass in `agent/vt-view.js` (the team-leader card path). Reuse the US2 block; no second implementation.
 
 ---
 

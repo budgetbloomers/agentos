@@ -27,6 +27,116 @@ var CM_TABS = [['cm_vt', 'Month to date', 'mtd'], ['cm_vt_weekly', 'Weekly', 'we
 var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 var SUBS = { digital: 'Digital', predictive: 'Predictive', referral: 'Referral', scheduling: 'Scheduling' };
 
+/* VT-COMM-CORE start — byte-identical in agent/vt-view.js (verify-vt-comm fails on drift): the card applies the agent's
+   what-if inputs with THIS code, so the engine's figure and the card's can never be computed two ways. Pure: the model
+   (R.commission.models[cycle]) is passed in; no rule number is written here. */
+var VTCommCore = (function () {
+  var TEN = function (t) {
+    var x = String(t == null ? '' : t).trim().toLowerCase().replace(/\s+/g, ' ');
+    return /^(m|month) ?1$/.test(x) ? 'M1' : /^(m|month) ?2$/.test(x) ? 'M2' : /^exp/.test(x) ? 'EXP' : null;
+  };
+  var TEN_WORDS = { M1: 'Month 1', M2: 'Month 2', EXP: 'Exp' };
+  function channelWords(model, sub) {
+    for (var k in model.plans) if (model.plans[k].channel === sub) return String(model.plans[k].sheet).split('_')[0];
+    return sub ? sub.charAt(0).toUpperCase() + sub.slice(1) : 'your channel';
+  }
+  function planFor(agent, model) {
+    var sub = agent && agent.sub, ten = TEN(agent && agent.tenure);
+    if (!model) return { key: null, reason: 'No commission workbook is loaded for this month' };
+    if ((model.pending || []).indexOf(sub) > -1) return { key: null, pending: sub, reason: 'Commission plan not loaded yet — the ' + channelWords(model, sub) + ' workbook has not been supplied' };
+    var any = false;
+    for (var k in model.plans) if (model.plans[k].channel === sub) { any = true; if (model.plans[k].tenure === ten) return { key: k, plan: model.plans[k] }; }
+    if (!any) return { key: null, reason: 'No commission plan for your channel in this month\'s workbook' };
+    if (!ten) return { key: null, reason: 'Your tenure is not on the Agent List, so your commission plan cannot be chosen — tell your team leader' };
+    return { key: null, reason: 'No commission plan for ' + TEN_WORDS[ten] + ' on ' + channelWords(model, sub) + ' in this month\'s workbook' };
+  }
+  function project(fitted, elapsed, workingDays) {
+    if (typeof fitted !== 'number' || !(elapsed > 0) || !(workingDays > 0)) return null;
+    return fitted / elapsed * workingDays;
+  }
+  function commission(plan, projFit) {
+    if (!plan || typeof projFit !== 'number') return null;
+    var b = plan.brackets, reached = null, next = null;
+    for (var i = 0; i < b.length; i++) { if (projFit >= b[i].fitments) reached = b[i]; else { next = b[i]; break; } }
+    return { comm: reached ? projFit * reached.comm / reached.fitments : 0, bracket: reached, next: next };
+  }
+  function band(list, v) {                                   // ordered bands: lt / lte; beyond the last band = not banded
+    for (var i = 0; i < list.length; i++) { var x = list[i]; if (x.when === 'lt' ? v < x.at : v <= x.at) return x; }
+    return null;
+  }
+  function adjust(plan, base, inputs) {
+    inputs = inputs || {};
+    var a = (plan && plan.adjust) || {}, applied = [], notApplied = [], factor = 1;
+    var num = function (v) { return typeof v === 'number' && isFinite(v) ? v : (typeof v === 'string' && v.trim() !== '' && isFinite(+v) ? +v : null); };
+    if (a.optIn) {
+      var o = num(inputs.optIn), bo = o != null && o >= 0 ? band(a.optIn, o) : null;
+      if (bo) { factor += bo.adj; applied.push({ k: 'optIn', value: o, adj: bo.adj }); } else notApplied.push('optIn');
+    }
+    if (a.referral) {
+      var rf = num(inputs.referral), lim = a.referral[a.referral.length - 1];
+      if (rf == null || rf < 0) notApplied.push('referral');
+      else { var br = band(a.referral, rf); if (br) { factor += br.adj; applied.push({ k: 'referral', value: rf, adj: br.adj }); } else applied.push({ k: 'referral', value: rf, adj: 0, clear: lim.at }); }
+    }
+    if (a.premiumFloor) {
+      var pm = num(inputs.avgPremium);
+      if (pm == null || pm <= 0) notApplied.push('avgPremium');
+      else if (pm < a.premiumFloor.under) { factor += a.premiumFloor.adj; applied.push({ k: 'avgPremium', value: pm, adj: a.premiumFloor.adj }); }
+      else applied.push({ k: 'avgPremium', value: pm, adj: 0, clear: a.premiumFloor.under });
+    }
+    return { total: typeof base === 'number' ? base * factor : null, factor: factor, applied: applied, notApplied: notApplied };
+  }
+  return { planFor: planFor, project: project, commission: commission, adjust: adjust, tenureOf: TEN };
+})();
+/* VT-COMM-CORE end */
+
+/* ---------------------------------------------------------------- the VT commission card (spec 075) ---- */
+/* Paints me.comm (the engine's plan, fitments, projection, bracket, next, commission) and d.vtComm (the month's model).
+   The only arithmetic is the agent's typed what-ifs, through VTCommCore.adjust — the engine's own code above. */
+var COMM_WORDS = { optIn: 'Insurance opt-in', referral: 'Referral rate', avgPremium: 'Average premium' };
+function planWords(plan) { return String(plan && plan.sheet || '').replace(/_/g, ' · '); }
+function pctAdj(a) { var x = Math.abs(a) * 100; return (a < 0 ? '−' : '+') + num(x, x % 1 ? 1 : 0) + '%'; }
+function commHTML(d, me) {
+  var c = me && me.comm; if (!c) return '';
+  var h = '<div class="card vt-comm" data-vt="comm"><h2>Projected commission</h2>';
+  var model = d.vtComm || {}, mon = model.cycle ? monthOf(model.cycle) : '';
+  if (!c.plan) return h + '<p class="why" data-vt="comm-reason">' + esc(c.reason || 'No commission plan for you this month.') + '</p></div>';
+  var plan = model.plans && model.plans[c.plan];
+  if (!plan) return h + '<p class="why">The commission table for your plan has not reached this page yet — your figures are unaffected.</p></div>';
+  var a = plan.adjust || {};
+  h += '<div class="coms-rows">'
+    + '<div><span>Your plan</span><b>' + esc(planWords(plan)) + '</b></div>'
+    + '<div><span>Fitments done so far</span><b class="num">' + n0(c.fitted) + ' in ' + n0(c.elapsed) + ' of your ' + n0(c.workingDays) + ' working days</b></div>'
+    + '<div><span>Projected fitments for the month</span><b class="num">' + num(c.projFit, 1) + '</b></div>'
+    + '<div><span>Bracket reached</span><b>' + (c.bracket ? num(c.bracket.fitments, c.bracket.fitments % 1 ? 1 : 0) + ' fitments (' + num(c.bracket.spd, 2) + ' a day) — ' + rv(c.bracket.comm) : 'Not yet') + '</b></div>'
+    + '<div><span>Commission before adjustments</span><b class="num">' + rv(c.base) + '</b></div>'
+    + '</div>';
+  h += '<p class="why">' + (c.next ? '<b>' + n0(c.next.toGo) + ' more fitment' + (c.next.toGo === 1 ? '' : 's') + '</b> by month end reach the next bracket, which pays ' + rv(c.next.comm) + '.'
+    : 'You are on the top bracket: every further fitment adds at its rate.') + '</p>';
+  var box = function (id, k, unit) { return '<div><span>' + esc(COMM_WORDS[k]) + ' (' + unit + ')</span><b><input id="' + id + '" data-vtcomm="' + k + '" inputmode="decimal" autocomplete="off" style="width:6em;text-align:right" value="' + esc((VT.commIn || {})[k] == null ? '' : VT.commIn[k]) + '"></b></div>'; };
+  h += '<div class="coms-rows">' + (a.optIn ? box('vtOptIn', 'optIn', '%') : '') + (a.referral ? box('vtRef', 'referral', '%') : '') + (a.premiumFloor ? box('vtPrem', 'avgPremium', 'R') : '') + '</div>';
+  h += '<div data-vt="comm-out">' + commOut(plan, c) + '</div>';
+  return h + '<p class="tiny2">A projection: what ' + esc(mon ? mon + '\'s' : 'this month\'s') + ' commission workbook (' + esc(model.source || '') + ') would pay on your figures so far — not a payslip.'
+    + (model.carried ? ' This business month has no workbook yet, so ' + esc(mon) + '\'s is used.' : '') + ' The rate, opt-in and premium figures are typed by you: no file carries them.</p></div>';
+}
+function commOut(plan, c) {
+  var r = VTCommCore.adjust(plan, c.base, VT.commIn || {});
+  var lines = r.applied.map(function (x) { return '<div><span>' + esc(COMM_WORDS[x.k]) + ' ' + (x.k === 'avgPremium' ? rv(x.value) : num(x.value, x.value % 1 ? 1 : 0) + '%') + '</span><b class="num">' + pctAdj(x.adj) + '</b></div>'; })
+    .concat(r.notApplied.map(function (k) { return '<div><span>' + esc(COMM_WORDS[k]) + '</span><b>not applied yet — enter it above</b></div>'; }));
+  return '<div class="coms-rows">' + lines.join('') + '<div><span><b>Projected commission after adjustments</b></span><b class="num">' + rv(r.total) + '</b></div></div>';
+}
+var commWired = false;
+function wireComm() {   // one listener; it reads the CURRENT data each time (VT.agentD per render, VT.detail in the overlay)
+  if (commWired || typeof document === 'undefined') return; commWired = true;
+  document.addEventListener('input', function (e) {
+    var k = e.target && e.target.getAttribute && e.target.getAttribute('data-vtcomm'); if (!k) return;
+    VT.commIn = VT.commIn || {}; VT.commIn[k] = e.target.value;
+    var host = e.target.closest('[data-vt="comm"]'), out = host && host.querySelector('[data-vt="comm-out"]');
+    var d = host && host.closest('.help-box') ? VT.detail : VT.agentD, me = d && d.me;
+    var plan = d && me && me.comm && d.vtComm && d.vtComm.plans && d.vtComm.plans[me.comm.plan];
+    if (out && plan) out.innerHTML = commOut(plan, me.comm);
+  });
+}
+
 /* ---------------------------------------------------------------- formatting only ---- */
 function n0(v) { return num(v, 0); }
 function n2(v) { return num(v, 2); }
@@ -199,7 +309,7 @@ function agentPage() {
   if (d.empty) body = emptyHTML(d);
   else if (VIEW === 'brief') body = notesHTML(d) + '<div class="card"><h2>Your session brief — week by week</h2><p class="why">Sales are counted on the day a case first appears in the uploads; statuses are as at the latest upload.</p>' + weekTable(d, me) + '</div>'
     + '<div class="card"><h2>Day by day</h2>' + dayTable(d, me) + '</div>';
-  else body = notesHTML(d) + cardHTML(d, me, false) + (typeof pgMyHelp === 'function' ? pgMyHelp() : '');
+  else { body = notesHTML(d) + cardHTML(d, me, false) + commHTML(d, me) + (typeof pgMyHelp === 'function' ? pgMyHelp() : ''); VT.agentD = d; wireComm(); }
   shell(esc(greeting()) + ', ' + esc(firstName(d.name || me.name)), sub, back + body, VIEW);
 }
 
@@ -366,7 +476,8 @@ function openAgent(cb) {
     var box = ov.querySelector('.help-box');
     if (!r.ok) { box.insertAdjacentHTML('beforeend', '<p class="why">' + esc((r.json && r.json.error) || 'This card could not be read.') + '</p>'); return; }
     VT.detail = r.json;
-    box.innerHTML = box.firstChild.outerHTML + '<h3>' + esc(r.json.me && r.json.me.name) + ' <span class="sub2">' + esc(r.json.me && r.json.me.code) + ' · ' + esc(subLabel(r.json.me && r.json.me.sub)) + '</span></h3>' + cardHTML(r.json, r.json.me, true);
+    box.innerHTML = box.firstChild.outerHTML + '<h3>' + esc(r.json.me && r.json.me.name) + ' <span class="sub2">' + esc(r.json.me && r.json.me.code) + ' · ' + esc(subLabel(r.json.me && r.json.me.sub)) + '</span></h3>' + cardHTML(r.json, r.json.me, true) + commHTML(r.json, r.json.me);
+    wireComm();
     box.querySelector('#vtOvX').onclick = function () { ov.remove(); };
   });
 }

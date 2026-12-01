@@ -91,6 +91,18 @@ console.log('\nE · a month with no model carries the latest earlier one forward
   ok('cycle-2027-01 (no workbook yet) → December\'s model, carried', !!r && r.cycle === 'cycle-2026-12' && r.carried === true, JSON.stringify(r && { cycle: r.cycle, carried: r.carried })); }
 ok('a month before any model → null (no commission shown, never invented)', C.modelFor('cycle-2026-10') === null);
 
+console.log('\nG · one copy of the maths: the VT-COMM-CORE block is byte-identical in the engine and the card');
+{
+  const fs = await import('node:fs');
+  const grab = (f) => { const t = fs.readFileSync(path.join(REPO, f), 'utf8'), i = t.indexOf('/* VT-COMM-CORE start'), j = t.indexOf('/* VT-COMM-CORE end */');
+    return i > -1 && j > i ? t.slice(i, j) : null; };
+  const eng = grab('nicks_code/vt-engine.js'), view = grab('agent/vt-view.js');
+  ok('nicks_code/vt-engine.js carries the VT-COMM-CORE block', !!eng);
+  ok('agent/vt-view.js carries the VT-COMM-CORE block', !!view);
+  ok('the two blocks are byte-identical — copy the engine\'s block into the card when it changes', !!eng && eng === view);
+  ok('the card computes the what-ifs only through VTCommCore.adjust (no second formula)', /VTCommCore\.adjust\(/.test(fs.readFileSync(path.join(REPO, 'agent/vt-view.js'), 'utf8').replace(view || '', '')));
+}
+
 console.log('\nF · the digest carries each agent\'s commission — the engine decides, the card paints (T019)');
 {
   const FX = await import('./vt-digest-fixture.mjs');

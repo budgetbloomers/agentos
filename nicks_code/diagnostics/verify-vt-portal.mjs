@@ -411,6 +411,36 @@ publish();
   ok(dy === me.days.length, 'My month: one row per day of the business month so far', dy + ' vs ' + me.days.length);
   allErrs.push(...errs); await page.close(); }
 
+head('B1c · the VT commission card (spec 075) — the engine\'s figures, the what-ifs through the shared core');
+{
+  const DEC = ENG.VT_RULES.commission.models['cycle-2026-12'], C = ENG.VTComm;
+  ENG.VT_RULES.commission.models[CYCLE] = DEC; let VC; try { VC = vtDigest(); } finally { delete ENG.VT_RULES.commission.models[CYCLE]; }
+  publish({ live: VC });
+  const me = VC.agents.find((a) => a.code === 'CB9101'), c = me.comm, plan = DEC.plans[c.plan];
+  const nfs = (v, d) => nf(v, d).replace(/\s/g, ' ');   // innerText is read with \s+ → ' ', so the expected figure is too (en-ZA groups with a no-break space)
+  const { page, errs } = await pageAs('vtAgent');
+  const read = () => page.evaluate(() => { const b = document.querySelector('[data-vt="comm"]'); return b ? b.innerText.replace(/\s+/g, ' ') : null; });
+  let t = await read();
+  ok(!!t, 'a VT agent\'s Today page has the commission card', t);
+  ok(!!t && t.includes('Digital · Exp') && t.includes(String(c.fitted)) && t.includes(nfs(c.projFit, 1)), 'it names the plan (Digital · Exp, the sheet\'s channel and tenure), fitments done and projected fitments as the engine published them', t);
+  ok(!!t && t.includes(nfs(c.base, 2)), 'commission before adjustments = the engine\'s (R ' + nfs(c.base, 2) + ')', t);
+  ok(!!t && (c.next ? t.includes(c.next.toGo + ' more fitment') && t.includes(nfs(c.next.comm, 2)) : /top bracket/i.test(t)), 'the next bracket: N more fitments and what it pays', t);
+  ok(!!t && /not applied yet/i.test(t) && /projection/i.test(t), 'empty what-ifs say "not applied yet"; the card is labelled a projection', t);
+  ok(!(await page.evaluate(() => /Projected commission —/.test(document.body.innerText))), 'no VAS commission card on a VT agent\'s page');
+  const fill = (id, v) => page.evaluate(([i, x]) => { const el = document.getElementById(i); if (!el) return false; el.value = x; el.dispatchEvent(new Event('input', { bubbles: true })); return true; }, [id, v]);
+  const typed = (await fill('vtOptIn', '90')) && (await fill('vtRef', '30'));
+  await settle(page); t = await read();
+  const want = C.adjust(plan, c.base, { optIn: 90, referral: 30 });
+  ok(typed && !!t && t.includes(nfs(want.total, 2)) && /opt-in/i.test(t), 'opt-in 90 % and referral 30 % typed → R ' + nfs(want.total, 2) + ' — exactly VTComm.adjust (the shared core), each rule named', t);
+  ok(!(await page.evaluate(() => document.getElementById('vtPrem'))), 'Digital · Exp has no average-premium box (its sheet carries no R189 rule)');
+  allErrs.push(...errs); await page.close();
+  const s = await pageAs('vtSched');
+  const st = await s.page.evaluate(() => { const b = document.querySelector('[data-vt="comm"]'); return b ? b.innerText.replace(/\s+/g, ' ') : ''; });
+  ok(/Commission plan not loaded yet/.test(st) && !/R\s?\d/.test(st), 'a Scheduling agent: "Commission plan not loaded yet", no figure', st);
+  allErrs.push(...s.errs); await s.page.close();
+  publish();
+}
+
 head('B2 · honest states');
 { const { page, errs } = await pageAs('vtSched');
   const t = await txt(page);
@@ -446,6 +476,28 @@ head('B2 · honest states');
   await page.click('[data-vtcycle=""]').catch(() => {}); await settle(page);
   ok(/No December 2026 figures yet/.test(await txt(page)), '…and back');
   allErrs.push(...errs); await page.close(); }
+
+head('B4b · a team leader opening an agent sees the same VT commission (spec 075 US4)');
+{
+  const DEC = ENG.VT_RULES.commission.models['cycle-2026-12'], C = ENG.VTComm;
+  ENG.VT_RULES.commission.models[CYCLE] = DEC; let VC; try { VC = vtDigest(); } finally { delete ENG.VT_RULES.commission.models[CYCLE]; }
+  publish({ live: VC });
+  const nfs = (v, d) => nf(v, d).replace(/\s/g, ' ');
+  const c = VC.agents.find((a) => a.code === 'CB9101').comm, plan = DEC.plans[c.plan];
+  const { page, errs } = await pageAs('tlOne');
+  await page.waitForFunction(() => window.VTView && window.VTView.state().team, null, { timeout: 30000 }).catch(() => {});
+  await page.evaluate(() => { VIEW = 'results'; render(); }); await settle(page);
+  await page.click('button[data-vtcb="CB9101"]'); await settle(page);
+  const read = () => page.evaluate(() => { const b = document.querySelector('#vtOv [data-vt="comm"]'); return b ? b.innerText.replace(/\s+/g, ' ') : null; });
+  let t = await read();
+  ok(!!t && t.includes('Digital · Exp') && t.includes(nfs(c.projFit, 1)) && t.includes(nfs(c.base, 2)) && (!c.next || t.includes(c.next.toGo + ' more fitment')), 'the overlay\'s commission block is the agent\'s own: plan, projection, commission, next bracket', t);
+  const typed = await page.evaluate(() => { const el = document.querySelector('#vtOv #vtOptIn'); if (!el) return false; el.value = '65'; el.dispatchEvent(new Event('input', { bubbles: true })); return true; });
+  await settle(page); t = await read();
+  const want = C.adjust(plan, c.base, { optIn: 65 });
+  ok(typed && !!t && t.includes(nfs(want.total, 2)), 'a what-if typed in the overlay prices on the agent\'s figures through the shared core (opt-in 65 % → R ' + nfs(want.total, 2) + ')', t);
+  allErrs.push(...errs); await page.close();
+  publish();
+}
 
 head('B4 · the VT team leader (Leader One)');
 publish();
