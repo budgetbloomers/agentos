@@ -185,5 +185,117 @@ console.log('\n6 · commNow — the calculator is for the NEW month while the di
   }
 }
 
+/* ------------------------------------------------------------------------------------------------------------------
+ * 7 · VEHICLE TRACKING (Matrix VT Comm Model_December26.xlsx) — the acceptance oracle for the VT calculator.
+ *
+ * The structural difference from VAS: the bracket key is FITMENTS, not an ex-VAT premium. The sheet derives them
+ *   FPD      = SPD × Fitment %      (=A6*$B$3, a live formula)
+ *   Fitments = FPD × DD             (=B6*$B$2, a live formula)
+ * while Comm (column D) is a PASTED VALUE — no formula — so a bracket is read as {fitments, comm} and never
+ * recomputed from the SPD. Both derived columns carry float dust (C6 = 20.999999999999996 for 21 fitments), so
+ * everything is compared at the cent.
+ *
+ * Three modifiers, all worded "based on total comm earnings":
+ *   · Ins Opt in   F7:G10 — identical on all five sheets
+ *   · Referral %   F13:G14 — Referrals_Exp and Digital_Exp ONLY
+ *   · Premium floor D2 (merged D2:D3) — on four sheets; Digital_Exp has NO D2 at all, so Digital has no floor.
+ *     That last one is derived from an OMISSION, which is why it is asserted here rather than assumed.
+ * ---------------------------------------------------------------------------------------------------------------- */
+console.log('\n7 · Vehicle Tracking — the bracket key is FITMENTS, not premium');
+const VT_OF = (name) => /digital/i.test(name) ? 'VT_DIGITAL_EXP' : /referral/i.test(name) ? 'VT_REF_EXP'
+  : /month 1/i.test(name) ? 'VT_PRED_M1' : /month 2/i.test(name) ? 'VT_PRED_M2'
+  : /predictive/i.test(name) ? 'VT_PRED_EXP' : null;
+
+/* this suite's OWN reader, by cell address — it shares no code with tools/gen-comm-model.mjs */
+function readVtHere(file) {
+  const wb = XLSX.readFile(path.join(DOCS, file)), out = {};
+  for (const s of wb.SheetNames) {
+    const plan = VT_OF(s); if (!plan) continue;
+    const ws = wb.Sheets[s], at = (a) => (ws[a] ? ws[a].v : undefined);
+    const band = (r) => (at('F' + r) === undefined ? null : { label: String(at('F' + r)).trim(), adj: at('G' + r) });
+    const rows = [];
+    for (let r = 6; r <= 40; r++) {
+      if (typeof at('A' + r) !== 'number') break;
+      rows.push({ spd: at('A' + r), fitments: cents(at('C' + r)), comm: cents(at('D' + r)) });
+    }
+    out[plan] = {
+      dd: at('B2'), fitRate: at('B3'), rows,
+      floorNote: at('D2') === undefined ? null : String(at('D2')),
+      optIn: [7, 8, 9, 10].map(band),
+      referral: at('F13') === undefined ? null : { title: String(at('F13')).trim(), band: band(14) },
+    };
+  }
+  return out;
+}
+const vt = readVtHere('Matrix VT Comm Model_December26.xlsx');
+const VT_PLANS = ['VT_PRED_M1', 'VT_PRED_M2', 'VT_PRED_EXP', 'VT_REF_EXP', 'VT_DIGITAL_EXP'];
+ok('the VT workbook has its five plans', VT_PLANS.every((p) => vt[p] && vt[p].rows.length), Object.keys(vt).join(', '));
+
+/* the workbook's own figures, row for row — the table a VT bracket set must reproduce to the cent */
+const VT_EXPECT = {
+  VT_PRED_M1: { fitRate: 0.7, rows: [[1.5, 21, 1499.59], [1.75, 24.5, 1750], [2, 28, 2000], [2.25, 31.5, 2811.38],
+    [2.5, 35, 4529.44], [2.75, 38.5, 5497.8], [3, 42, 6372.45], [3.5, 49, 8090.51], [4, 56, 9996]] },
+  VT_PRED_M2: { fitRate: 0.8, rows: [[1.75, 28, 1749.3], [2, 32, 2142], [2.25, 36, 3213], [2.5, 40, 5176.5],
+    [2.75, 44, 6283.2], [3, 48, 7282.8], [3.5, 56, 9246.3], [4, 64, 11424]] },
+  VT_PRED_EXP: { fitRate: 0.8, rows: [[2, 32, 2142], [2.25, 36, 3213], [2.5, 40, 5176.5], [2.75, 44, 6283.2],
+    [3, 48, 7282.8], [3.5, 56, 9246.3], [4, 64, 11424]] },
+  VT_REF_EXP: { fitRate: 0.8, rows: [[2.5, 40, 2126.25], [2.75, 44, 3150], [3, 48, 5024.25], [3.5, 56, 6048],
+    [4, 64, 7497], [4.5, 72, 9324], [5, 80, 12600]] },
+  VT_DIGITAL_EXP: { fitRate: 0.85, rows: [[5, 85, 2500], [6, 102, 4000], [6.5, 110.5, 5500], [7, 119, 6750],
+    [7.5, 127.5, 8000], [8, 136, 9500], [9, 153, 11250]] },
+};
+for (const p of VT_PLANS) {
+  const got = vt[p] || { rows: [] }, want = VT_EXPECT[p];
+  ok(p + ': 20 dialling days and fitment ' + (want.fitRate * 100) + '%', got.dd === 20 && got.fitRate === want.fitRate,
+    'dd ' + got.dd + ', fitment ' + got.fitRate);
+  ok(p + ': ' + want.rows.length + ' rows, every fitment and rand to the cent',
+    got.rows.length === want.rows.length && want.rows.every((w, i) => got.rows[i]
+      && got.rows[i].spd === w[0] && got.rows[i].fitments === w[1] && got.rows[i].comm === w[2]),
+    got.rows.length + ' rows: ' + JSON.stringify(got.rows.slice(0, 2)));
+  /* Fitments really is SPD × fitment% × DD — proven, not assumed, because the calculator keys on fitments */
+  ok(p + ': fitments = SPD × fitment % × DD',
+    got.rows.every((r) => Math.abs(r.fitments - r.spd * got.fitRate * got.dd) < 0.005));
+}
+/* the opt-in table, identical on all five sheets. The sheet writes "< 70%" then "71% - 85%", so 70–71% falls in no
+   band; the calculator resolves it into the +5% band (the penalty applies strictly UNDER 70%, as the VAS/Motor
+   Warranty premium floor is also written "under"). Asserted here so the gap is a recorded reading, not an accident. */
+{
+  const want = [['< 70%', -0.2], ['71% - 85%', 0.05], ['86% - 95%', 0.075], ['96% - 100%', 0.1]];
+  const same = VT_PLANS.filter((p) => JSON.stringify((vt[p] || {}).optIn)
+    === JSON.stringify(want.map(([label, adj]) => ({ label, adj }))));
+  ok('Ins Opt in is the same four bands on all five sheets (−20 % / +5 % / +7.5 % / +10 %)', same.length === 5,
+    'matched: ' + same.join(', ') + ' — got ' + JSON.stringify((vt.VT_PRED_M1 || {}).optIn));
+}
+/* the referral rule is ONE band, on two sheets */
+{
+  const withRef = VT_PLANS.filter((p) => (vt[p] || {}).referral);
+  ok('Referral % is on Referrals_Exp and Digital_Exp only',
+    JSON.stringify(withRef) === JSON.stringify(['VT_REF_EXP', 'VT_DIGITAL_EXP']), withRef.join(', '));
+  ok('…and is a single band: under 25 % → −20 %', withRef.every((p) => vt[p].referral.band
+    && /^<\s*25%$/.test(vt[p].referral.band.label) && vt[p].referral.band.adj === -0.2),
+    JSON.stringify(withRef.map((p) => vt[p].referral.band)));
+}
+/* the premium floor, and the omission that matters */
+{
+  const withFloor = VT_PLANS.filter((p) => (vt[p] || {}).floorNote);
+  ok('the R189 premium floor is written on the four Predictive/Referrals sheets',
+    JSON.stringify(withFloor) === JSON.stringify(['VT_PRED_M1', 'VT_PRED_M2', 'VT_PRED_EXP', 'VT_REF_EXP']), withFloor.join(', '));
+  ok('…as "under R189 → 20 % of total earnings deducted"', withFloor.every((p) =>
+    /under\s*R?189/i.test(vt[p].floorNote) && /20%\s*of\s*total\s*earnings/i.test(vt[p].floorNote)),
+    JSON.stringify((vt.VT_PRED_M1 || {}).floorNote));
+  ok('Digital_Exp has NO premium floor (no D2 on that sheet) — an omission, so it is asserted, never assumed',
+    !(vt.VT_DIGITAL_EXP || {}).floorNote, JSON.stringify((vt.VT_DIGITAL_EXP || {}).floorNote));
+}
+/* Comm is a pasted value, not a formula: a bracket is read, never recomputed. Checked on the raw cells. */
+{
+  const ws = XLSX.readFile(path.join(DOCS, 'Matrix VT Comm Model_December26.xlsx'), { cellFormula: true })
+    .Sheets['Predictive_Month 1'];
+  ok('FPD and Fitments are live formulas (=A6*$B$3, =B6*$B$2)',
+    /A6\*\$B\$3/.test((ws.B6 || {}).f || '') && /B6\*\$B\$2/.test((ws.C6 || {}).f || ''),
+    JSON.stringify([(ws.B6 || {}).f, (ws.C6 || {}).f]));
+  ok('Comm is a PASTED VALUE — so the calculator reads the bracket and never derives it', !(ws.D6 || {}).f,
+    JSON.stringify((ws.D6 || {}).f));
+}
+
 console.log('\n==== ' + pass + ' passed, ' + fail + ' failed ====');
 process.exitCode = fail ? 1 : 0;
