@@ -66,3 +66,11 @@ reports/ops-audit-2026-09-14/pages.json
 reports/ops-audit-2026-09-14/pages-mtd.json
 reports/ops-audit-2026-09-14/shots/
 reports/ops-audit-2026-09-14/shots-mtd/
+
+# graphify knowledge-graph output (rebuild with /graphify)
+graphify-out/
+
+# graphify brain: inline <script> copies of the HTML apps (tools/brain-extract.mjs)
+.brain-src/
+
+.claude/settings.json.graphify-bak

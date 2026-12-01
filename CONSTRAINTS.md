@@ -1,0 +1,75 @@
+# Constraints
+
+Last reviewed: 2026-12-01 by Aarav (set up with `/constraints`; every answer was the recommended default).
+
+This file is the record of the bar. `tools/check.mjs` and the hooks in `.claude/hooks/` mirror it;
+if they drift, this file wins. The business rules themselves stay in CLAUDE.md "Non-negotiables" —
+this file says how a change is CHECKED, not what the numbers mean.
+
+**Read this before writing code. Never weaken it — a threshold, a test, a check, an exception — to
+make a change pass.** Fix the code, or ask a human for a tracked exception.
+
+## The loop (one prompt → harness → memory → self check → loop → improves itself)
+
+| Step | What it is here | Where |
+|------|-----------------|-------|
+| One prompt | The person asks once; the harness carries the rest. | — |
+| Harness | CLAUDE.md (rules) + this file (the bar) + skills + hooks. | `.claude/` |
+| Memory | `brain/` (notes, hot.md, log.md) indexed with the code by graphify. Query the graph before grep or reading big files. | `graphify-out/` (rebuilt), `brain/` (committed) |
+| Self check | `node tools/check.mjs task` at the end of every turn that changed files. Secrets on every edit; dashboard invariants on every dashboard edit. | Stop + PostToolUse hooks |
+| Loop | A block sends the agent back to fix it, at most 3 times in a row, then hands back to the person with the failures listed. | `.claude/hooks/stop-loop.js` |
+| Improves itself | After a clean check the graph is rebuilt and `graphify reflect` turns `brain/graph-memory/` into `brain/LESSONS.md`, which the next session reads at start. Lessons are automatic; **rule changes are only proposed** (a page in `brain/Decisions/`), a human approves them. | `tools/brain-build.mjs` |
+
+## Floor (always enforced, blocks)
+
+Checked by `node tools/floor-guard.mjs` on the diff from the branch point with `main` (added and
+removed lines, untracked files). Exit 0 clean, 1 violation, 2 could not run, and a 2 never counts as clean.
+
+- No new suppression comments: `@ts-ignore`, `eslint-disable`, `nosemgrep`, `gitleaks:allow`, `istanbul ignore`, and the rest
+- No unimplemented stubs: a "not implemented" throw, an empty `catch {}`, a new `TODO` in code
+- No skipped or deleted tests: `.skip`/`.todo` added, a `nicks_code/diagnostics/verify-*.mjs` or `wimpy-service/test/*` deleted, an `ok(`/`check(`/`assert` line removed from a suite that stayed
+- No suite dropped from the verify workflow's run list (`.github/workflows/verify.yml`)
+- No rule book edited without a date: a `specs/*rules*.json` change must add a dated `_changes[]` line (non-negotiables 12 and 16)
+- No secrets in source: gitleaks, values always redacted (`--redact`)
+- Dashboard invariants hold after every dashboard edit (`.claude/hooks/dashboard-guard.js`)
+- This file does not get weakened to make a change pass: a lowered threshold, a removed rule or a new exception row is reported
+
+A new exception (a row below, a `.gitleaksignore` fingerprint, a `.constraintsignore` path) does not loop
+the agent. It goes to a human, because only a human can decide it.
+
+## Enforced with numbers
+
+| Dimension | Rule | Checked by | Runs at | Why this |
+|-----------|------|-----------|---------|----------|
+| Secrets | 0 findings, values redacted | `gitleaks dir <file> --redact` | every edit (one file), every task end (changed files) | External ruleset; a leaked Supabase service key is a POPIA incident, not a bug |
+| Syntax | 0 parse errors in changed `.js/.mjs/.cjs` | `node --check <file>` | task end | The apps run from `file://` with no build step to catch it |
+| Dashboard invariants | 0 broken (composite weights sum to 100, `cfTier`/`acNBA`/`normCB`/`maskName` present, `pen3` ≤ 10) | `.claude/hooks/dashboard-guard.js` | every dashboard edit | CLAUDE.md non-negotiables 1–4, 7, 10 |
+| Floor | 0 violations | `node tools/floor-guard.mjs` | task end | Catches the cheapest routes to green |
+| Related suites | 0 failures in the `verify-*.mjs` suites that name a changed file | `node tools/check.mjs task` | task end, 90 s budget; the rest move to `check:full` | The 179 suites are this project's tests; running only the related ones keeps the loop under 90 s |
+| All workflow suites | 0 failures | `node tools/check.mjs full` | before a deploy (CI is manual-only: Actions billing is blocked) | The `/deploy` gate |
+| Dependencies | nothing at high or critical in `nicks_code/diagnostics` | `npm audit --audit-level=high --package-lock-only` (via `check:full`) | before a deploy | External database. `osv-scanner` is the preferred tool, but `api.osv.dev` is blocked in the cloud sandbox |
+
+related-suites-block-from: 2026-12-15
+
+Until that date a related-suite failure is a warning (W1). From that date it blocks the loop.
+
+Commands: `npm run check:fast` (seconds: floor, secrets, syntax) · `npm run check:task` (≤ 90 s) ·
+`npm run check:full` (minutes) · `npm run check:guard` (floor only, human-readable) · `npm run brain:update`.
+
+## Measured, not yet enforced (ratchets)
+
+| ID | Metric | Today (2026-12-01) | Direction |
+|----|--------|-------|-----------|
+| R1 | `verify-*.mjs` suites on disk | 179 | must not fall |
+| R2 | Suites in the verify workflow run list | 89 | must not fall |
+| R3 | Secret findings in the whole tree, outside the tracked fakes | 0 | must not grow |
+| R4 | Brain graph size (`graphify update .`) | 12,206 nodes / 19,550 edges | orientation only: a sharp drop means files fell out of the index |
+
+## Exceptions
+
+| ID | Rule | Path | Reason | Owner | Expires |
+|----|------|------|--------|-------|---------|
+| E1 | Secrets | `nicks_code/diagnostics/verify-usage-029.mjs:434`, `verify-tick-014.mjs:533` (`.gitleaksignore`) | Test fakes: a literal `tok-SECRET-123` and a hand-made JWT whose payload is only `{"role":"service_role"}`, with no project ref. Fix: build both at runtime like the neighbouring `'sb_secret_' + 'Q7'.repeat(16)` | Aarav | 2027-03-01 |
+| E2 | Dependencies | `nicks_code/diagnostics` → `xlsx` (high, no fix on npm) | Dev-only test harness dependency; SheetJS stopped publishing to npm. Fix: pin the vendor tarball `https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz`. npm-audit-exception: xlsx | Aarav | 2027-03-01 |
+| E3 | Floor patterns | `tools/floor-guard.mjs`, `.claude/skills/` (`.constraintsignore`) | The guard must spell out the patterns it bans; the vendored skills document them | Aarav | 2027-03-01 |
+| W1 | Related suites block | all | Warn-only for two weeks while the suite-to-file matching is trusted (`related-suites-block-from` above) | Aarav | 2026-12-15 |
