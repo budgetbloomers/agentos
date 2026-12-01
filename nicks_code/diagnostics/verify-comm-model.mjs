@@ -297,5 +297,86 @@ for (const p of VT_PLANS) {
     JSON.stringify((ws.D6 || {}).f));
 }
 
+/* ------------------------------------------------------------------------------------------------------------------
+ * 8 · the PUBLISHED VT model must be the workbook — VT_COMM_RULES in nicks_code/vt-engine.js.
+ *
+ * Same contract as COMM_RULES above: the workbook is the record, the code is a copy, and a cent of drift fails here.
+ * It lives in the ENGINE (not agent/vt-view.js) because VT's rule is "the engine decides and every page paints", and
+ * it is its OWN constant beside VT_RULES because a commission model has its own review cycle — exactly as COMM_RULES
+ * sits beside MTD_RULES on the VAS side.
+ * ---------------------------------------------------------------------------------------------------------------- */
+console.log('\n8 · the published VT model (VT_COMM_RULES) is the December workbook');
+{
+  const VTSRC = fs.readFileSync(path.join(ROOT, 'nicks_code', 'vt-engine.js'), 'utf8');
+  const braced = (s, re) => {
+    const m = s.match(re); if (!m) return null;
+    const open = s.indexOf('{', m.index); let d = 0;
+    for (let j = open; j < s.length; j++) { if (s[j] === '{') d++; else if (s[j] === '}') { d--; if (!d) return s.slice(open, j + 1); } }
+    return null;
+  };
+  const src = braced(VTSRC, /\b(?:var|let|const)\s+VT_COMM_RULES\s*=/);
+  // eslint-disable-next-line no-eval
+  const VTC = src ? eval('(' + src + ')') : null;
+  ok('vt-engine.js carries VT_COMM_RULES for December', !!VTC && VTC.version === '2026-12', VTC && VTC.version);
+  if (VTC) {
+    ok('VT_COMM_RULES.dd is the workbook\'s 20 dialling days', VTC.dd === 20, String(VTC.dd));
+    for (const p of VT_PLANS) {
+      const want = vt[p], got = (VTC.brackets || {})[p] || [];
+      ok(p + ': published fitment % = the workbook\'s', (VTC.fitRate || {})[p] === want.fitRate,
+        (VTC.fitRate || {})[p] + ' vs ' + want.fitRate);
+      ok(p + ': published brackets = the workbook, fitment and rand for rand',
+        got.length === want.rows.length && want.rows.every((r, i) => got[i]
+          && cents(got[i].fitments) === r.fitments && cents(got[i].comm) === r.comm),
+        got.length + ' vs ' + want.rows.length + ' rows');
+    }
+    /* the modifiers, and WHICH plans each one touches — the Digital omission is the one that would go unnoticed */
+    ok('opt-in: a penalty strictly under 70 %, then +5 / +7.5 / +10 by upper bound',
+      VTC.optIn && VTC.optIn.penaltyUnder === 0.70 && VTC.optIn.penalty === -0.2
+      && JSON.stringify((VTC.optIn.bands || []).map((b) => [b.upTo, b.adj])) === JSON.stringify([[0.85, 0.05], [0.95, 0.075], [1, 0.1]]),
+      JSON.stringify(VTC.optIn));
+    ok('referral: under 25 % → −20 %, on Referrals and Digital only',
+      VTC.referral && VTC.referral.penaltyUnder === 0.25 && VTC.referral.penalty === -0.2
+      && JSON.stringify(VTC.referral.plans) === JSON.stringify(['VT_REF_EXP', 'VT_DIGITAL_EXP']),
+      JSON.stringify(VTC.referral));
+    ok('premium floor: under R189 → −20 %, and NOT on Digital (the workbook omits it there)',
+      VTC.premiumFloor && VTC.premiumFloor.penaltyUnder === 189 && VTC.premiumFloor.penalty === -0.2
+      && JSON.stringify(VTC.premiumFloor.plans) === JSON.stringify(['VT_PRED_M1', 'VT_PRED_M2', 'VT_PRED_EXP', 'VT_REF_EXP']),
+      JSON.stringify(VTC.premiumFloor));
+    /* the commission model's fitment % is NOT the scoring rule book's fitment budget: the two documents disagree on
+       Referral (0.80 comm vs 0.85 budget) and Predictive M2 (0.80 vs 0.75) and have their own review cycles, like
+       COMM_RULES beside MTD_RULES. Asserted so neither is ever "fixed" to match the other by accident. */
+    ok('the comm fitment % is read from VT_COMM_RULES, never from the scoring budget',
+      VTC.fitRate.VT_REF_EXP === 0.8 && VTC.fitRate.VT_PRED_M2 === 0.8,
+      'referral ' + VTC.fitRate.VT_REF_EXP + ', predictive M2 ' + VTC.fitRate.VT_PRED_M2);
+    /* a plan key per sub-campaign × tenure, and Scheduling deliberately has none (no December workbook) */
+    const planOf = (VTSRC.match(/function vtCommPlan\([\s\S]{0,600}?\n\}/) || [])[0];
+    ok('vt-engine.js carries vtCommPlan(sub, tenure)', !!planOf);
+    if (planOf) {
+      // eslint-disable-next-line no-new-func
+      const f = new Function(planOf + '\nreturn vtCommPlan;')();
+      const cases = [['predictive', 'M1', 'VT_PRED_M1'], ['predictive', 'M2', 'VT_PRED_M2'], ['predictive', 'Exp', 'VT_PRED_EXP'],
+        ['referral', 'M1', 'VT_REF_EXP'], ['referral', 'Exp', 'VT_REF_EXP'], ['digital', 'M2', 'VT_DIGITAL_EXP'],
+        ['scheduling', 'Exp', null], ['', 'Exp', null]];
+      const wrong = cases.filter(([s, t, want]) => f(s, t) !== want).map(([s, t, want]) => s + '/' + t + '→' + f(s, t) + ' want ' + want);
+      ok('…mapping every sub-campaign × tenure, Scheduling to no plan (it has no December workbook)', !wrong.length, wrong.join('; '));
+      ok('…and every plan it can return has brackets published', cases.map(([s, t]) => f(s, t)).filter(Boolean)
+        .every((p) => (VTC.brackets || {})[p] && VTC.brackets[p].length));
+    }
+    /* THE MODEL MUST TRAVEL. Agent Analytics loads agent/vt-view.js and NOT the engine, so a calculator there can
+       only work if the digest carries the model and each agent's plan — and it must do so on an EMPTY cycle too,
+       or the calculator is dead for the first days of every month, which is exactly when an agent opens it. */
+    const VTE = createRequire(import.meta.url)(path.join(ROOT, 'nicks_code', 'vt-engine.js'));
+    const empty = VTE.emptyCyclePayload('2026-12', {});
+    ok('the digest publishes the model (an empty cycle too — the calculator works from day one)',
+      !!empty.comm && empty.comm.version === '2026-12' && !!empty.comm.brackets, JSON.stringify(empty.comm && empty.comm.version));
+    ok('…and it is the SAME object the engine resolves per cycle, never a second copy',
+      empty.comm === VTE.VT_COMM_RULES && VTE.vtCommFor('2026-12') === VTE.VT_COMM_RULES);
+    ok('a cycle with no pinned model falls back to the current one (nothing pinned yet — December is VT comm month 1)',
+      VTE.vtCommFor('2027-06') === VTE.VT_COMM_RULES);
+    ok('vt-engine.js exposes the published model so vt-view.js never needs the engine',
+      VTE.VT_COMM_RULES === VTC || JSON.stringify(VTE.VT_COMM_RULES) === JSON.stringify(VTC));
+  }
+}
+
 console.log('\n==== ' + pass + ' passed, ' + fail + ' failed ====');
 process.exitCode = fail ? 1 : 0;
