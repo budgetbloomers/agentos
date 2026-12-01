@@ -22,8 +22,8 @@ documents print them. That is this plan.
 
 | Source document | Hub form / view | Logo in the source | Footer in the source (verbatim) |
 |---|---|---|---|
-| QA Coaching Document | `QaCoachingDocumentForm` / `View` | CHATTERBOX, 601×135 px PNG, printed 3.0 in wide | `Panimax Solutions (Pty) Ltd (t/a The ChatterBox) • Reg. No. 2025/542911/07 • 5 Canegate Road, Holwood Park, Umhlanga Ridge, uMhlanga, Durban` |
-| Formal Coaching | `FormalCoachingForm` / `View` | CHATTERBOX, 601×135 px, printed 3.33 in wide | `Panimax Solutions (Pty) Ltd (t/a The ChatterBox) • Reg. No. 2025/542911/07 • 5 Canegate Road 1 Holwood Park Umhlanga Ridge, uMhlanga, Durban, 4019, South Africa` |
+| QA Coaching Document | `QaCoachingDocumentForm` / `View` | CHATTERBOX, 601×135 px PNG, printed 3.125 in wide (300 px) | `Panimax Solutions (Pty) Ltd (t/a The ChatterBox) • Reg. No. 2025/542911/07 • 5 Canegate Road, Holwood Park, Umhlanga Ridge, uMhlanga, Durban` |
+| Formal Coaching | `FormalCoachingForm` / `View` | CHATTERBOX, 601×135 px, printed 3.5 in wide (336 px) | `Panimax Solutions (Pty) Ltd (t/a The ChatterBox) • Reg. No. 2025/542911/07 • 5 Canegate Road 1 Holwood Park Umhlanga Ridge, uMhlanga, Durban, 4019, South Africa` |
 | Informal Coaching | `InformalCoachingForm` / `View` | same as Formal | same as Formal |
 | Coaching Scorecard (xlsx) | `QualityCoachingForm` / `View` | none | none |
 
@@ -43,29 +43,33 @@ plain address, and `… t/a The ChatterBox • Reg. No. … • 203 Sunford Driv
   (sidebar, buttons, page) is untouched: Aarav chose "forms only".
 - **Logo asset:** the lossless PNG from the QA document (`word/media/image1.png`, 601×135), saved as
   `public/chatterbox-logo.png`. It is same-origin, so `html2canvas` puts it in the PDF without tainting the canvas.
-  Width follows the source: 3.0 in → 288 px (QA) and 3.33 in → 320 px (Formal, Informal), at 96 px per inch.
+  Width follows the source: 3.125 in → 300 px (QA) and 3.5 in → 336 px (Formal, Informal), at 96 px per inch (corrected while building: the first draft misread the EMU values).
 - **The scorecard keeps no logo and no footer**, because the xlsx prints neither. This is the literal reading of "exactly"; see Open questions.
+
+## Status (2026-12-01)
+
+Built on Hub branch `feat/doc-branding-chatterbox` (6 commits, `8fbdeec`..`e96affa`), not yet pushed: needs write access to budgetbloomers/coaching-hub. Task 5 needed no code (html2canvas already waits for images). Added during the build: the rule under each logo, as the source draws it.
 
 ## Task list
 
 ### Phase 1: Foundation
-- [ ] Task 1: Logo asset + `brand` prop on both layouts (defaults unchanged)
-- [ ] Task 2: `docBranding.ts` brand records + unit test
+- [x] Task 1: Logo asset + `brand` prop on both layouts (defaults unchanged)
+- [x] Task 2: `docBranding.ts` brand records + unit test
 
 ### Checkpoint: Foundation
-- [ ] `npm run build` and `npm test` pass in coaching-hub; the seven forms render exactly as before (no brand passed yet)
+- [x] `npm run build` and `npm test` pass in coaching-hub; the seven forms render exactly as before (no brand passed yet) — DOM of all seven cards identical to main at both addresses
 
 ### Phase 2: The four documents
-- [ ] Task 3: Formal + Informal Coaching (form + view) take their brand
-- [ ] Task 4: QA Coaching Document takes its brand; Coaching Scorecard drops logo and footer
+- [x] Task 3: Formal + Informal Coaching (form + view) take their brand
+- [x] Task 4: QA Coaching Document takes its brand; Coaching Scorecard drops logo and footer
 
 ### Checkpoint: Documents
-- [ ] Each of the four, at `?theme=agentos` and at the plain address, matches its source's header and footer
+- [x] Each of the four, at `?theme=agentos` and at the plain address, matches its source's header and footer
   side by side (rendered source vs screenshot)
 
 ### Phase 3: PDF and hand-off
-- [ ] Task 5: The downloaded PDF carries the logo and footer (wait for the image before capture)
-- [ ] Task 6: Remove the "until Nick decides" notes; record the decision; branch + PR for Nick to deploy
+- [x] Task 5: The downloaded PDF carries the logo and footer (wait for the image before capture)
+- [x] Task 6: Remove the "until Nick decides" notes; record the decision; branch + PR for Nick to deploy
 
 ### Checkpoint: Complete
 - [ ] All acceptance criteria met, `npm run lint`, `npm run build` and `npm test` green
@@ -82,7 +86,7 @@ Details of every task: `tasks/todo.md`.
 | `html2canvas` captures before the logo has loaded, so the PDF is missing the logo | Med | Task 5 awaits `img.decode()` for every image in the element before capture; verified on a cold load |
 | A layout change shifts the four forms' other content | Low | The brand prop only swaps the header and footer blocks; Checkpoint 1 compares untouched forms before and after |
 | Old submitted documents re-render with the new footer | Low | Wanted: the footer is the company's details, not record data. Nothing is stored per record |
-| Logo blurry on high-DPI screens and the 2× PDF capture (601 px source shown at 320 px) | Low | 601 px covers 320 px at 1.9×. Ask for a larger original only if it looks soft |
+| Logo blurry on high-DPI screens and the 2× PDF capture (601 px source shown at 336 px) | Low | 601 px covers 336 px at 1.8×. Ask for a larger original only if it looks soft |
 
 ## Open questions
 

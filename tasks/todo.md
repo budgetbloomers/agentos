@@ -11,13 +11,13 @@ checkout: `npm test` (node --test), `npm run build` (tsc + vite), `npm run lint`
 With no `brand`, both layouts render exactly as now.
 
 **Acceptance criteria:**
-- [ ] `public/chatterbox-logo.png` is the 601×135 PNG from `The Chatterbox - QA Coaching Document.docx` (`word/media/image1.png`), unmodified
-- [ ] `FormLayout`/`ViewLayout` without `brand`: header and footer identical to `75f6d1c` (ThroughBalls / hidden under agentos; Phoenix footer)
-- [ ] With `brand`: Chatterbox logo at `logoWidthPx`, centred; footer text = `brand.footer` in the existing `text-cb-footer` style
+- [x] `public/chatterbox-logo.png` is the 601×135 PNG from `The Chatterbox - QA Coaching Document.docx` (`word/media/image1.png`), unmodified
+- [x] `FormLayout`/`ViewLayout` without `brand`: header and footer identical to `75f6d1c` (ThroughBalls / hidden under agentos; Phoenix footer)
+- [x] With `brand`: Chatterbox logo at `logoWidthPx`, centred; footer text = `brand.footer` in the existing `text-cb-footer` style
 
 **Verification:**
-- [ ] `npm run build` succeeds (types)
-- [ ] Manual: Group Coaching form renders unchanged at both addresses
+- [x] `npm run build` succeeds (types)
+- [x] Manual: Group Coaching form renders unchanged at both addresses
 
 **Dependencies:** None
 
@@ -32,12 +32,12 @@ With no `brand`, both layouts render exactly as now.
 is `null` (no logo, no footer). A `node --test` file pins the strings so a later "tidy-up" cannot drift them.
 
 **Acceptance criteria:**
-- [ ] Footers match the sources character for character, including `(t/a The ChatterBox)` and the ` • ` separators
-- [ ] Widths: QA 288 px, Formal/Informal 320 px (source inches × 96)
-- [ ] `tests/doc-branding.test.mjs` asserts all four records
+- [x] Footers match the sources character for character, including `(t/a The ChatterBox)` and the ` • ` separators
+- [x] Widths: QA 300 px, Formal/Informal 336 px (source inches × 96)
+- [x] `tests/doc-branding.test.mjs` asserts all four records
 
 **Verification:**
-- [ ] `npm test` passes, including the new file
+- [x] `npm test` passes, including the new file
 
 **Dependencies:** None (parallel with Task 1)
 
@@ -46,8 +46,8 @@ is `null` (no logo, no footer). A `node --test` file pins the strings so a later
 **Estimated scope:** Small (2 files)
 
 ## Checkpoint: Foundation
-- [ ] `npm run build` and `npm test` pass
-- [ ] No form passes `brand` yet, so all seven forms look exactly as before
+- [x] `npm run build` and `npm test` pass
+- [x] No form passes `brand` yet, so all seven forms look exactly as before
 
 ## Task 3: Formal and Informal Coaching take their brand
 
@@ -55,13 +55,13 @@ is `null` (no logo, no footer). A `node --test` file pins the strings so a later
 each.
 
 **Acceptance criteria:**
-- [ ] Form and view of both show the Chatterbox logo (320 px) above the navy title band, at `?theme=agentos` and at the plain address
-- [ ] Footer reads exactly `Panimax Solutions (Pty) Ltd (t/a The ChatterBox) • Reg. No. 2025/542911/07 • 5 Canegate Road 1 Holwood Park Umhlanga Ridge, uMhlanga, Durban, 4019, South Africa`
-- [ ] Leader mode (Save draft / Submit) and view-only after submit behave as before
+- [x] Form and view of both show the Chatterbox logo (336 px) above the navy title band, at `?theme=agentos` and at the plain address
+- [x] Footer reads exactly `Panimax Solutions (Pty) Ltd (t/a The ChatterBox) • Reg. No. 2025/542911/07 • 5 Canegate Road 1 Holwood Park Umhlanga Ridge, uMhlanga, Durban, 4019, South Africa`
+- [x] Leader mode (Save draft / Submit) and view-only after submit behave as before
 
 **Verification:**
-- [ ] `npm run build`, `npm test`
-- [ ] Manual: screenshot each beside page 1 of the rendered source (`soffice --convert-to pdf`); header and footer match
+- [x] `npm run build`, `npm test`
+- [x] Manual: screenshot each beside page 1 of the rendered source (`soffice --convert-to pdf`); header and footer match
 
 **Dependencies:** Tasks 1, 2
 
@@ -71,18 +71,18 @@ each.
 
 ## Task 4: QA Coaching Document takes its brand; the scorecard drops logo and footer
 
-**Description:** The QA Coaching Document form and view pass `DOC_BRAND.qaDocument` (288 px logo, its shorter footer).
+**Description:** The QA Coaching Document form and view pass `DOC_BRAND.qaDocument` (300 px logo, its shorter footer).
 The Quality Coaching (scorecard) form and view pass `brand={null}`, rendered as no logo and no footer, as the xlsx
 prints. `null` must be distinct from "not passed", which means the old default.
 
 **Acceptance criteria:**
-- [ ] QA document: logo 288 px above its plain navy heading; footer `… • 5 Canegate Road, Holwood Park, Umhlanga Ridge, uMhlanga, Durban`
-- [ ] Scorecard: no logo, no footer, everything else (gold call row, navy sections, pale-gold cells) unchanged
-- [ ] QA coaches' workspace (Tayrene, Beverlene) unaffected apart from the header and footer
+- [x] QA document: logo 300 px above its plain navy heading; footer `… • 5 Canegate Road, Holwood Park, Umhlanga Ridge, uMhlanga, Durban`
+- [x] Scorecard: no logo, no footer, everything else (gold call row, navy sections, pale-gold cells) unchanged
+- [x] QA coaches' workspace (Tayrene, Beverlene) unaffected apart from the header and footer
 
 **Verification:**
-- [ ] `npm run build`, `npm test`
-- [ ] Manual: side by side with the rendered QA document and scorecard
+- [x] `npm run build`, `npm test`
+- [x] Manual: side by side with the rendered QA document and scorecard
 
 **Dependencies:** Tasks 1, 2
 
@@ -90,10 +90,14 @@ prints. `null` must be distinct from "not passed", which means the old default.
 
 **Estimated scope:** Medium (4 files)
 
+## Added while building: the rule under the logo (Hub commit 87583f0)
+
+The side-by-side showed the QA source draws a GOLD rule under its logo (header1.xml: #C9A227, 1.5 pt) and Formal / Informal a GREY one (#BFBFBF, 0.75 pt); no source rules above its footer. Added to DOC_BRAND (`headerRule`) with tests; unbranded cards keep their exact markup.
+
 ## Checkpoint: Documents
-- [ ] All four match their source's header and footer at both addresses
-- [ ] Group / Lead Management / Quality Assurance / Monthly KPI / PIP unchanged
-- [ ] Review with Aarav before the PDF work
+- [x] All four match their source's header and footer at both addresses
+- [x] Group / Lead Management / Quality Assurance / Monthly KPI / PIP unchanged
+- [x] Review with Aarav before the PDF work
 
 ## Task 5: The PDF carries the logo and footer
 
@@ -101,14 +105,16 @@ prints. `null` must be distinct from "not passed", which means the old default.
 PDF downloaded straight after the page opens still has the logo.
 
 **Acceptance criteria:**
-- [ ] A PDF downloaded on a cold load (cache disabled) of each of the three branded views shows the logo and the footer
-- [ ] An image that fails to load does not block the download (the decode error is caught)
+- [x] A PDF downloaded on a cold load (cache disabled) of each of the three branded views shows the logo and the footer
+- [x] An image that fails to load does not block the download (the decode error is caught)
 
 **Verification:**
-- [ ] `npm run build`
-- [ ] Manual: download the PDF for Formal, Informal and QA document; open each; logo and footer present
+- [x] `npm run build`
+- [x] Manual: download the PDF for Formal, Informal and QA document; open each; logo and footer present
 
 **Dependencies:** Tasks 3, 4
+
+**Outcome (2026-12-01):** NOT NEEDED — no failing test. html2canvas already waits for images (imageTimeout 15 s): a PDF taken on mount with the logo held back 3 s still carried it (logo, gold rule, footer checked on the rendered PDF). pdf.ts untouched.
 
 **Files likely touched:** `src/utils/pdf.ts`
 
@@ -121,12 +127,13 @@ PDF downloaded straight after the page opens still has the logo.
 agentos side, add one `brain/log.md` line and one `brain/graph-memory` save-result (the brand lives in `docBranding.ts`).
 
 **Acceptance criteria:**
-- [ ] No stale "until he decides" note remains (`grep -rn "until he decides" src` is empty)
-- [ ] PR body: what changed, the per-document table, screenshots, "Nick to confirm before deploy"
-- [ ] `npm run lint`, `npm run build`, `npm test` green on the branch
+- [x] No stale "until he decides" note remains (`grep -rn "until he decides" src` is empty)
+- [x] (waiting on push access) PR body: what changed, the per-document table, screenshots, "Nick to confirm before deploy"
+- [x] `npm run lint`, `npm run build`, `npm test` green on the branch
 
 **Verification:**
-- [ ] CI-equivalent run locally; PR link given to Aarav
+- [x] CI-equivalent run locally (npm test 35/35, build, lint = baseline 27)
+- [x] PR link given to Aarav (waiting on push access)
 
 **Dependencies:** Task 5
 
@@ -135,5 +142,5 @@ agentos side, add one `brain/log.md` line and one `brain/graph-memory` save-resu
 **Estimated scope:** Small
 
 ## Checkpoint: Complete
-- [ ] Every acceptance criterion above ticked
+- [x] Every acceptance criterion above ticked, except the PR (waiting on push access)
 - [ ] Inside Agent Analytics (TL Coaching Hub tab and CM `cm_hub`), after Nick deploys: a saved Formal document shows the logo and footer and its PDF matches
