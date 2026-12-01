@@ -30,9 +30,12 @@ const git = (a) => { try { return execFileSync('git', a, { cwd: root, encoding: 
 
 // Fingerprint of the work: the diff against the branch point + untracked files and their sizes.
 const base = ['origin/main', 'main'].map((b) => git(['merge-base', b, 'HEAD']).trim()).find(Boolean) || 'HEAD';
-const untracked = git(['ls-files', '--others', '--exclude-standard']).split('\n').filter(Boolean)
-  .map((f) => { try { const s = fs.statSync(path.join(root, f)); return f + ':' + s.size + ':' + s.mtimeMs; } catch (e) { return f; } });
-const fingerprint = crypto.createHash('sha1').update(git(['diff', base]) + untracked.join('\n')).digest('hex');
+const fingerprintNow = () => {
+  const untracked = git(['ls-files', '--others', '--exclude-standard']).split('\n').filter(Boolean)
+    .map((f) => { try { const s = fs.statSync(path.join(root, f)); return f + ':' + s.size + ':' + s.mtimeMs; } catch (e) { return f; } });
+  return crypto.createHash('sha1').update(git(['diff', base]) + untracked.join('\n')).digest('hex');
+};
+const fingerprint = fingerprintNow();
 if (fingerprint === state.cleanFingerprint) process.exit(0); // nothing new since the last clean check
 
 // ---- SELF CHECK ----
@@ -69,6 +72,11 @@ const notes = [];
 const b = spawnSync(process.execPath, [path.join(root, 'tools', 'brain-build.mjs')], { cwd: root, encoding: 'utf8', timeout: 120000 });
 if (b.status === 2) notes.push('graphify not installed — brain not refreshed (pip install "graphifyy[sql]")');
 else if (b.status !== 0) notes.push('brain rebuild failed — run: npm run brain:update');
+
+// The refresh may rewrite brain/LESSONS.md; that is the harness's own output, not new work, so the
+// clean fingerprint is taken AFTER it — otherwise every refresh would trigger another check.
+state.cleanFingerprint = fingerprintNow();
+save();
 
 const tell = [
   ...v.humans.map((h) => '⚑ needs a human: ' + h.detail),
