@@ -31,6 +31,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..', '..');            // agentos/
@@ -322,6 +323,40 @@ mismatches.length
 /* ══════════════════════════════════════════════════════════════════════════
    B · The link reaches Agent Analytics and nothing else.
    ══════════════════════════════════════════════════════════════════════════ */
+head('A5 · The stand-alone app\'s Vehicle Tracking calculator = the VT rule book and VTComm (spec 075 US3)');
+try {
+  const ENGV = createRequire(import.meta.url)(path.join(ROOT, 'nicks_code', 'vt-engine.js'));
+  const RB = ENGV.VT_RULES.commission.models['cycle-2026-12'];
+  const mJson = (TSX.match(/const VT_MODEL[^=]*=\s*(\{[\s\S]*?\n\});/) || [])[1];
+  if (!mJson) throw new Error('VT_MODEL not found in agent/reference/original-index.tsx');
+  const TM = JSON.parse(mJson);
+  if (TM.source !== RB.source || JSON.stringify(TM.plans) !== JSON.stringify(RB.plans)) throw new Error('the app\'s VT_MODEL differs from the rule book (' + TM.source + ')');
+  ok('VT_MODEL in the app = commission.models[\'cycle-2026-12\'] in the VT rule book (five plans, every bracket and band)');
+  const calc = (TSX.match(/\/\/ VT-CALC start\n([\s\S]*?)\/\/ VT-CALC end/) || [])[1];
+  if (!calc) throw new Error('no // VT-CALC start … end block in the app');
+  /* the block is written so its only TypeScript is parameter / cast annotations of these named shapes; strip them, run it */
+  const js = calc.replace(/:\s*(VtPlan|VtBand\[\]|VtInputs|VtApplied\[\]|string\[\]|number \| null|number|string)(?=\s*[,)=])/g, '').replace(/ as (VtBracket \| null|VtBand \| null)/g, '');
+  // eslint-disable-next-line no-new-func
+  const T = new Function(js + '\nreturn { vtCommission, vtAdjust };')();
+  const C = ENGV.VTComm, bad = [];
+  const ins = [['', '', ''], ['60', '', ''], ['70', '20', '180'], ['85', '30', '200'], ['90', '24.9', '188.99'], ['99', '25', '189'], ['120', '-1', '0'], ['abc', '', 'x']];
+  for (const [k, plan] of Object.entries(RB.plans)) {
+    for (let f = 0; f <= 170; f += 0.5) {
+      const a = T.vtCommission(plan, f), b = C.commission(plan, f);
+      if (Math.abs(a.comm - b.comm) > 1e-9 || JSON.stringify(a.bracket) !== JSON.stringify(b.bracket) || JSON.stringify(a.next) !== JSON.stringify(b.next)) { bad.push(k + ' ' + f + ' fitments'); continue; }
+      for (const [o, r, pr] of ins) {
+        const x = T.vtAdjust(plan, b.comm, { optIn: o, referral: r, avgPremium: pr }), y = C.adjust(plan, b.comm, { optIn: o, referral: r, avgPremium: pr });
+        if (Math.abs((x.total ?? NaN) - (y.total ?? NaN)) > 1e-9 && !(x.total == null && y.total == null) || JSON.stringify(x.applied) !== JSON.stringify(y.applied) || JSON.stringify(x.notApplied) !== JSON.stringify(y.notApplied)) bad.push(k + ' ' + f + ' ' + o + '/' + r + '/' + pr);
+      }
+    }
+  }
+  if (bad.length) throw new Error(bad.length + ' cases differ, e.g. ' + bad.slice(0, 4).join('; '));
+  ok('the app\'s vtCommission / vtAdjust = VTComm on every plan × fitments 0–170 (step 0.5) × 8 input sets (' + (Object.keys(RB.plans).length * 341 * 9) + ' comparisons)');
+  if (!/"PRED_M1"[\s\S]*"PRED_M2"[\s\S]*"PRED_EXP"[\s\S]*"REF_EXP"[\s\S]*"DIG_EXP"/.test((TSX.match(/const TenureType = \[[^\]]*\]/) || [''])[0])) throw new Error('TenureType does not list the five VT plans');
+  if (!/<SelectLabel>Vehicle Tracking<\/SelectLabel>/.test(TSX) || !['PRED_M1', 'PRED_M2', 'PRED_EXP', 'REF_EXP', 'DIG_EXP'].every((k) => TSX.includes('<SelectItem value="' + k + '">'))) throw new Error('the plan picker does not offer the five VT plans');
+  ok('the app\'s plan picker offers the five VT plans under "Vehicle Tracking"');
+} catch (e) { bad('A5 · the app\'s VT calculator', e.message); }
+
 head('B · The agent link is walled off from the rest of the suite');
 
 /* These checks are about what the page DOES, so comments are stripped first —

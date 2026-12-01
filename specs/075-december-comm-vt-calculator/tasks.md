@@ -158,10 +158,10 @@ view).
 
 **Goal**: the comms-calc app offers Referrals · Exp and Digital · Exp with fitments and adjustment inputs, and matches Agent Analytics.
 
-- [ ] T025 [US3] Write a failing test in `nicks_code/diagnostics/verify-agent-analytics.mjs`. For a grid of plan ∈ {PRED_M1, PRED_M2, PRED_EXP, REF_EXP, DIG_EXP} × fitments 0…200 step 1 × optIn {—, 60, 70, 85, 90, 99} × referral {—, 20, 30} × premium {—, 180, 200}:
+- [x] T025 [US3] Write a failing test in `nicks_code/diagnostics/verify-agent-analytics.mjs`. For a grid of plan ∈ {PRED_M1, PRED_M2, PRED_EXP, REF_EXP, DIG_EXP} × fitments 0…200 step 1 × optIn {—, 60, 70, 85, 90, 99} × referral {—, 20, 30} × premium {—, 180, 200}:
   - the VT function in `agent/reference/original-index.tsx` equals `VTComm` to the cent;
   - its bracket table equals the VT rule book.
-- [ ] T026 [US3] Make T025 pass in `agent/reference/original-index.tsx`:
+- [x] T026 [US3] Make T025 pass in `agent/reference/original-index.tsx`:
   - add a "Vehicle Tracking" section in the plan picker (PRED_M1, PRED_M2, PRED_EXP, REF_EXP, DIG_EXP) with VT_BRACKETS pasted from `gen-comm-model --vt`;
   - inputs: completed days, total days, fitments so far, opt-in %, referral %, average premium;
   - the same projection, bracket and adjustment logic as `VTComm`;
