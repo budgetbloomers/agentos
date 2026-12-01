@@ -1497,7 +1497,7 @@ function digest(M, opts) {
     workingDays: M.workingDays, workingDaysElapsed: M.workingDaysElapsed, trackFrom: M.trackFrom, weeks: M.weeks, dates: M.dates, drivers: driversOnce(),
     agents: compact(M.agents.map(digestRow)), notRated: M.notRated, tlAgg: compact(M.tlAgg), subAgg: compact(M.subAgg), leadAgg: compact(M.leadAgg),
     floor: compact(M.floor), budgets: M.budgets, gaps: M.gaps || null, dayCols: DAY_COLS, minima: { cases: R.rating.minCases, trackedDays: R.rating.minTrackedDays, floor: R.rating.floor },
-    comm: vtCommFor(M.period && M.period.key) };
+    vtComm: vtCommFor(M.period && M.period.key) };
 }
 function emptyCyclePayload(cycleKey, opts) {
   var c = cycleByKey(cycleKey), bud = budgetFor(cycleKey);
@@ -1506,7 +1506,7 @@ function emptyCyclePayload(cycleKey, opts) {
     drivers: driversOnce(), agents: [], notRated: [], tlAgg: [], subAgg: {}, leadAgg: {},
     floor: { mtd: null, weeks: [], days: [], hrsAhead: null, unmatched: null }, trackFrom: null, gaps: null, dayCols: DAY_COLS, minima: { cases: R.rating.minCases, trackedDays: R.rating.minTrackedDays, floor: R.rating.floor },
     budgets: bud ? { cycle: bud.cycle, fitment: bud.b.fitment, missed: bud.b.missed, cancelled: bud.b.cancelled, hrsShare: bud.b.hrsShare, spd: bud.b.spd } : null,
-    comm: vtCommFor(cycleKey) };   // the model is published even on an empty cycle: the calculator works from day one
+    vtComm: vtCommFor(cycleKey) };   // the model is published even on an empty cycle: the calculator works from day one
 }
 
 /* ---------------------------------------------------------------- the dashboard (072) ----

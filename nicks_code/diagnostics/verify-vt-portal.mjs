@@ -83,6 +83,10 @@ publish();
 let r = await get(U.vtAgent, '/api/portal/overview');
 ok(r.status === 200 && r.j.scorecard === 'vt' && r.j.me && r.j.me.code === 'CB9101', 'a VT agent (CB on the published VT digest) → scorecard:\'vt\', their own row', r.t.slice(0, 160));
 ok(r.j.me && !r.j.me.checks && !r.j.me.drill && !('comm' in r.j) && !('nba' in r.j) && !('top' in r.j), 'no VAS checks, drill-down, commission, NBA or top performers on a VT answer');
+/* the VT commission model travels under its OWN key (2026-12-01). It is keyed on fitments, where the VAS model `comm`
+   is keyed on premium, so sharing a name would let VAS code read a VT bracket's missing .gwp as undefined. */
+ok(r.j.vtComm && r.j.vtComm.brackets && r.j.me && r.j.me.commPlan && r.j.vtComm.brackets[r.j.me.commPlan],
+  'the VT answer carries its own commission model (vtComm) and the agent\'s plan, never under the VAS key', JSON.stringify([!!r.j.vtComm, r.j.me && r.j.me.commPlan]));
 ok(JSON.stringify(codesIn(r.t)) === '["CB9101","CB9190"]', 'the answer names nobody else (only their own CB and their leader\'s)', JSON.stringify(codesIn(r.t)));
 ok(!r.j.floor && !r.j.tlAgg && !r.j.agents && !/nobody on the list/i.test(r.t), 'no floor, team blocks, other rows or unmatched names');
 ok(r.j.drivers.length === 6 && r.j.dayCols && r.j.minima && Array.isArray(r.j.cycles), 'the dictionary travels: drivers, dayCols, minima, the published months');
@@ -384,7 +388,66 @@ publish();
 
   head('B3 · the VT agent\'s nav and My month');
   const nav = await page.evaluate(() => [...document.querySelectorAll('.nav-item')].map((n) => n.textContent.trim()));
-  ok(nav.some((x) => /Today/.test(x)) && nav.some((x) => /My month/.test(x)) && !nav.some((x) => /Projected Commission|Links|My Progress/.test(x)), 'nav: Today + My month; Projected Commission, Links and My Progress are hidden', nav.join(','));
+  /* Projected Commission was HIDDEN here until 2026-12-01, for the one good reason that VT had no commission model to
+     show. The December workbook gave it one (VT_COMM_RULES, paid on FITMENTS), so the tab is now part of a VT agent's
+     nav. Links and My Progress are still VAS-only and stay hidden. */
+  ok(nav.some((x) => /Today/.test(x)) && nav.some((x) => /My month/.test(x)) && nav.some((x) => /Projected Commission/.test(x))
+    && !nav.some((x) => /Links|My Progress/.test(x)), 'nav: Today + Projected Commission + My month; Links and My Progress are hidden', nav.join(','));
+
+  /* B3b · PROJECTED COMMISSION, in the real browser (2026-12-01). The figures are checked against the published model
+     recomputed here, so a page that paints a number the model did not produce fails. Paid on FITMENTS, which is the
+     one thing an agent must not misread off this screen. */
+  head('B3b · the VT agent\'s Projected Commission');
+  await page.evaluate(() => { const n = [...document.querySelectorAll('.nav-item')].find((x) => /Projected Commission/.test(x.textContent)); if (n) n.click(); });
+  await settle(page);
+  {
+    const calc = await txt(page);
+    const plan = (VT.agents.find((a) => a.code === 'CB9101') || {}).commPlan;
+    const model = VT.vtComm || {};
+    ok(!!plan && !!model.brackets && !!model.brackets[plan], 'the digest carried the model and this agent\'s plan to the page', plan + ' / ' + model.version);
+    ok(/Projected commission/.test(calc), 'the page renders');
+    ok(/paid on FITMENTS, not on premium/.test(calc), 'it says plainly that the sheet pays on fitments, not premium');
+    ok(new RegExp('Model ' + (model.version || '')).test(calc), 'it names the model version it priced from', model.version);
+    /* every bracket on the agent's own sheet is on screen, in fitments */
+    const miss = (model.brackets[plan] || []).filter((b) => !calc.includes(nf(b.fitments, 2)));
+    ok(!miss.length, 'every bracket on the agent\'s sheet is shown, in fitments', miss.map((b) => b.fitments).join(', '));
+    /* the opt-in box starts EMPTY and the modifier reads "not applied" — never a silent −20 % */
+    const box = await page.evaluate(() => { const i = document.querySelector('[data-vtcalc="optIn"]'); return i ? i.value : null; });
+    ok(box === '', 'the opt-in box starts empty — the agent types it, it is in no VT file', JSON.stringify(box));
+    ok(/not applied/.test(calc), 'and an untyped opt-in reads "not applied", never a quiet penalty');
+    /* typing it moves the money, and by the model's own band */
+    const before = await page.evaluate(() => { const b = document.querySelector('.vt-hero .big'); return b ? b.textContent : ''; });
+    await page.evaluate(() => { const i = document.querySelector('[data-vtcalc="optIn"]'); i.value = '100'; i.dispatchEvent(new Event('change', { bubbles: true })); });
+    await settle(page);
+    const after = await page.evaluate(() => { const b = document.querySelector('.vt-hero .big'); return b ? b.textContent : ''; });
+    const top = (model.optIn && model.optIn.bands || []).slice(-1)[0];
+    /* the modifier row moves from "not applied" to the model's top band — true whatever the money is */
+    /* the opt-in row ON ITS OWN: txt() collapses whitespace, so a pattern across the table would find "not applied" on a
+       later row (an unmeasured floor) and blame the opt-in for it */
+    const optRow = await page.evaluate(() => { const r = document.querySelector('.vt-mods tbody tr'); return r ? r.innerText.replace(/\s+/g, ' ') : ''; });
+    ok(!!top && /Ins Opt in/.test(optRow) && optRow.includes('+' + nf(top.adj * 100, 1) + '%') && !/not applied/.test(optRow),
+      'typing a full opt-in applies the model\'s top band on the opt-in row', optRow);
+    /* the money: R-figures carry en-ZA thousands spaces and no cents, so compare the digits */
+    const rands = (s) => parseFloat(String(s).replace(/[^0-9]/g, '')) || 0;
+    const gross = rands(before), net = rands(after);
+    if (gross > 0) {
+      ok(before !== after, 'typing the opt-in share changes the projection', before + ' → ' + after);
+      ok(Math.abs(net - gross * (1 + top.adj)) <= 1, 'a full opt-in adds exactly the model\'s top band, no more',
+        gross + ' × ' + (1 + top.adj) + ' = ' + net);
+    } else {
+      /* below the first bracket the sheet pays nothing whatever the modifiers say, so the R0 is right — but the page
+         must say why and give the way out, never leave a bare nought on screen */
+      const now = await txt(page);
+      ok(/below your first bracket/.test(now) && /more fitments a day/.test(now),
+        'below the first bracket: the page names that bracket and the daily ask — never a bare R0', now.slice(0, 300));
+      ok(net === 0, 'and no modifier can lift a nought (a modifier scales commission, it never creates it)', String(net));
+    }
+    await page.screenshot({ path: path.join(SHOTS, 'vt-agent-calc.png'), fullPage: true });
+    await page.evaluate(() => { const i = document.querySelector('[data-vtcalc="optIn"]'); i.value = ''; i.dispatchEvent(new Event('change', { bubbles: true })); });
+    await settle(page);
+  }
+  await page.evaluate(() => { const n = [...document.querySelectorAll('.nav-item')].find((x) => /Today/.test(x.textContent)); if (n) n.click(); });
+  await settle(page);
   await page.click('[data-vtview="brief"]'); await settle(page);
   const wk1 = await page.evaluate(() => [...document.querySelectorAll('.vt-weeks tbody tr')].map((r) => r.innerText.replace(/\s+/g, ' ')));
   const weeksWant = me.weeks.filter((w) => w.from <= VT.period.asOf);

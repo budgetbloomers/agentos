@@ -368,13 +368,137 @@ console.log('\n8 · the published VT model (VT_COMM_RULES) is the December workb
     const VTE = createRequire(import.meta.url)(path.join(ROOT, 'nicks_code', 'vt-engine.js'));
     const empty = VTE.emptyCyclePayload('2026-12', {});
     ok('the digest publishes the model (an empty cycle too — the calculator works from day one)',
-      !!empty.comm && empty.comm.version === '2026-12' && !!empty.comm.brackets, JSON.stringify(empty.comm && empty.comm.version));
+      !!empty.vtComm && empty.vtComm.version === '2026-12' && !!empty.vtComm.brackets, JSON.stringify(empty.vtComm && empty.vtComm.version));
     ok('…and it is the SAME object the engine resolves per cycle, never a second copy',
-      empty.comm === VTE.VT_COMM_RULES && VTE.vtCommFor('2026-12') === VTE.VT_COMM_RULES);
+      empty.vtComm === VTE.VT_COMM_RULES && VTE.vtCommFor('2026-12') === VTE.VT_COMM_RULES);
     ok('a cycle with no pinned model falls back to the current one (nothing pinned yet — December is VT comm month 1)',
       VTE.vtCommFor('2027-06') === VTE.VT_COMM_RULES);
     ok('vt-engine.js exposes the published model so vt-view.js never needs the engine',
       VTE.VT_COMM_RULES === VTC || JSON.stringify(VTE.VT_COMM_RULES) === JSON.stringify(VTC));
+  }
+}
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * 9 · the VT CALCULATOR pays the workbook's own figure — agent/vt-view.js driven by the REAL commCalc.
+ *
+ * The strongest oracle available: stand an agent exactly on a bracket (the sheet's own fitments over the sheet's own
+ * 20 dialling days, every day worked) and the projection must be that bracket's rand to the cent. Pro-rata inside a
+ * bracket collapses to the bracket amount at its own point, so every row of every plan is checkable, and it runs
+ * through the commission maths agent/index.html actually ships rather than a copy of it.
+ * ---------------------------------------------------------------------------------------------------------------- */
+console.log('\n9 · the VT calculator (agent/vt-view.js) pays the workbook, through the real commCalc');
+{
+  const AGENT = fs.readFileSync(path.join(ROOT, 'agent', 'index.html'), 'utf8');
+  const grab = (name) => (AGENT.match(new RegExp('function ' + name + '\\([^)]*\\)\\{[\\s\\S]*?\\n\\}')) || [])[0];
+  const srcCF = grab('commissionFor'), srcCC = grab('commCalc');
+  ok('agent/index.html still carries commissionFor() and commCalc() for the VT calculator to reuse', !!srcCF && !!srcCC);
+  const vm = await import('node:vm');
+  const escF = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const ctx = { num: (v, dp) => (v == null || isNaN(v) ? '—' : Number(v).toFixed(dp || 0)), R: String, esc: escF, ICON: {},
+    TL_VIEWS: [], LIVE_SAFE_VIEWS: [], CM_VIEWS: [], MONTHS: ['Jan'], console, Math, isNaN, Number, String, JSON };
+  ctx.window = ctx; vm.createContext(ctx);
+  if (srcCF && srcCC) vm.runInContext(srcCF + '\n' + srcCC, ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'agent', 'vt-view.js'), 'utf8'), ctx);
+  const V = ctx.VTView;
+  ok('vt-view.js exposes the calculator for this check', !!V && typeof V._vtComm === 'function' && typeof V._optInAdj === 'function');
+
+  if (V && V._vtComm) {
+    const VTC2 = (() => { const VTE = createRequire(import.meta.url)(path.join(ROOT, 'nicks_code', 'vt-engine.js')); return VTE.VT_COMM_RULES; })();
+    /* nothing measured and nothing typed → no modifier applies, so the projection is the bracket itself */
+    const bare = (plan, fit) => ({ fitments: fit, completedDays: VTC2.dd, totalDays: VTC2.dd, referralPct: null, avgPremium: null });
+    for (const p of VT_PLANS) {
+      const rows = VTC2.brackets[p];
+      const off = rows.map((b, i) => {
+        const r = V._vtComm(p, VTC2, bare(p, b.fitments), 0, null);
+        return r && Math.abs(r.gross - b.comm) < 0.005 && Math.abs(r.projection - b.comm) < 0.005
+          ? null : 'row ' + (i + 1) + ' (' + b.fitments + ' fit) → ' + (r ? cents(r.projection) : 'null') + ' want ' + b.comm;
+      }).filter(Boolean);
+      ok(p + ': standing on each bracket pays that bracket, to the cent (' + rows.length + ' rows)', !off.length, off.slice(0, 3).join('; '));
+    }
+    /* the opt-in bands, including the sliver the sheet leaves between "<" and the first banded range */
+    const band = (v) => V._optInAdj(VTC2.optIn, v);
+    const bandCases = [[null, null], [0, -0.2], [0.5, -0.2], [0.699, -0.2], [0.70, 0.05], [0.71, 0.05], [0.85, 0.05],
+      [0.851, 0.075], [0.95, 0.075], [0.951, 0.1], [1, 0.1], [1.2, 0.1]];
+    const bandOff = bandCases.filter(([v, w]) => band(v) !== w).map(([v, w]) => v + '→' + band(v) + ' want ' + w);
+    ok('opt-in bands: a penalty strictly under the threshold, the sliver above it takes the first positive band, and the top band is open',
+      !bandOff.length, bandOff.join('; '));
+    /* THE MODIFIERS SUM, THEY DO NOT COMPOUND. The workbook words all three "based on total comm earnings", and the
+       worst case is the proof: +10 % − 20 % − 20 % is × 0.70, where compounding would give × 0.704. */
+    {
+      const inp = { fitments: 40, completedDays: VTC2.dd, totalDays: VTC2.dd, referralPct: 0.1, avgPremium: 100 };
+      const r = V._vtComm('VT_REF_EXP', VTC2, inp, 0, 1);
+      ok('Referrals with every modifier against them is × 0.70 — summed, not compounded (× 0.704 would be compounding)',
+        r && Math.abs(r.factor - 0.70) < 1e-9, r && r.factor);
+      ok('…and the paid figure is that factor on the bracket', r && Math.abs(r.projection - r.gross * 0.70) < 0.005);
+    }
+    /* Digital has NO premium floor, so the same bad premium costs it nothing */
+    {
+      const inp = { fitments: 85, completedDays: VTC2.dd, totalDays: VTC2.dd, referralPct: 0.1, avgPremium: 100 };
+      const dig = V._vtComm('VT_DIGITAL_EXP', VTC2, inp, 0, 1);
+      const pre = V._vtComm('VT_PRED_EXP', VTC2, { ...inp, fitments: 32, referralPct: null }, 0, 1);
+      ok('Digital: a premium under the floor costs nothing (its sheet has no floor) — opt-in + referral only, × 0.90',
+        dig && Math.abs(dig.factor - 0.90) < 1e-9, dig && dig.factor);
+      ok('Predictive: the same premium DOES bite — +10 % − 20 % = × 0.90, with no referral rule on that sheet',
+        pre && Math.abs(pre.factor - 0.90) < 1e-9, pre && pre.factor);
+      ok('…and a Predictive sheet is never given a referral modifier',
+        pre && !pre.mods.some((m) => m.k === 'referral'), pre && pre.mods.map((m) => m.k).join(','));
+    }
+    /* AN ABSENCE IS NEVER A NOUGHT: an unmeasured modifier is left out of the sum, not counted as zero or as a penalty */
+    {
+      const r = V._vtComm('VT_PRED_EXP', VTC2, bare('VT_PRED_EXP', 32), 0, null);
+      ok('an untyped opt-in is left OUT of the sum, never treated as 0 % (which would be the −20 % penalty)',
+        r && r.factor === 1 && r.unmeasured >= 1 && r.mods[0].adj === null, r && JSON.stringify([r.factor, r.unmeasured]));
+      const z = V._vtComm('VT_PRED_EXP', VTC2, bare('VT_PRED_EXP', 32), 0, 0);
+      ok('…but a real 0 % opt-in IS the penalty — a nought typed is an outcome, not an absence',
+        z && Math.abs(z.factor - 0.8) < 1e-9, z && z.factor);
+    }
+    /* the guards that keep the page alive: no sheet, no model, no worked day */
+    ok('no plan → null, never a throw and never a zero', V._vtComm(null, VTC2, bare('x', 1), 0, null) === null);
+    ok('no model published → null', V._vtComm('VT_PRED_EXP', null, bare('x', 1), 0, null) === null);
+    ok('no worked day → null (nothing to project from, so nothing is claimed)',
+      V._vtComm('VT_PRED_EXP', VTC2, { fitments: 0, completedDays: 0, totalDays: VTC2.dd, referralPct: null, avgPremium: null }, 0, null) === null);
+    /* one extra sale a day adds exactly the sheet's fitment % of a fitment a day — the workbook's own FPD identity */
+    {
+      const inp = bare('VT_PRED_M1', 21);
+      const a = V._vtComm('VT_PRED_M1', VTC2, { ...inp, completedDays: 10 }, 0, null);
+      const b = V._vtComm('VT_PRED_M1', VTC2, { ...inp, completedDays: 10 }, 1, null);
+      const want = VTC2.fitRate.VT_PRED_M1 * (VTC2.dd - 10);
+      ok('the what-if adds SPD × fitment % × remaining days of fitments, not sales',
+        a && b && Math.abs((b.whatIf.newPremium - a.metrics.premiumProjected) - want) < 1e-9,
+        b && (b.whatIf.newPremium - a.metrics.premiumProjected) + ' want ' + want);
+    }
+    /* the page renders for a VT agent on every sheet, and says so plainly when there is nothing to price */
+    if (V._calcHTML) {
+      const me = { code: 'CB1', name: 'A', mtd: { fitDone: 40, workingDays: 10, sales: 50, value: 12000 }, leads: { referral: { sales: 30 } }, commPlan: 'VT_REF_EXP' };
+      const d = { vtComm: VTC2, workingDays: VTC2.dd, period: { key: '2026-12', from: '2026-11-26', to: '2026-12-25' } };
+      V._setCalc(null, 0);
+      const h = V._calcHTML(d, me);
+      ok('the calculator renders for a VT agent and names the sheet it pays on', /Projected commission/.test(h) && /Referrals/.test(h), h.slice(0, 120));
+      ok('…shows the brackets in fitments and the modifier table', /Fitments/.test(h) && /Modifier/.test(h));
+      ok('…and tells an untyped agent to type the opt-in rather than quietly penalising them', /not applied/.test(h));
+      const noPlan = V._calcHTML(d, { ...me, commPlan: null });
+      ok('an agent on a sub-campaign with no sheet is told so, not shown someone else\'s brackets',
+        /no commission sheet/.test(noPlan) && !/Fitments<\/th>/.test(noPlan), noPlan.slice(0, 160));
+      const noModel = V._calcHTML({ ...d, vtComm: null }, me);
+      ok('no published model → words, never a blank or a zero', /has not been published/.test(noModel));
+      /* the measured inputs really are read off the published row */
+      const inp = V._commInputs(d, me);
+      /* REFERRAL % IS NOT MEASURED. The workbook never says what it is a share OF, and the obvious measure (sales on
+         referral leads) would read ~0 % for every Digital agent and ~100 % for every Referrals agent — fixed on both
+         sheets the rule sits on. So it is typed, and an untyped value stays out of the sum. */
+      ok('referral % is NOT measured — the workbook does not define it, so it is typed and left out until it is',
+        inp.referralPct === null, String(inp.referralPct));
+      const dg = V._vtComm('VT_DIGITAL_EXP', VTC2, { fitments: 85, completedDays: VTC2.dd, totalDays: VTC2.dd, referralPct: null, avgPremium: 100 }, 0, null);
+      ok('a Digital agent with no referral typed is NOT docked 20 % — a guessed measure must never become a silent cut',
+        dg && dg.factor === 1, dg && dg.factor);
+      /* the referral box is offered only where the rule exists */
+      V._setCalc(null, 0, null);
+      const refPage = V._calcHTML(d, me), predPage = V._calcHTML(d, { ...me, commPlan: 'VT_PRED_EXP' });
+      ok('the Referrals page offers a Referral % box', /data-vtcalc="referral"/.test(refPage));
+      ok('a Predictive page does not — it cannot change what that agent is paid', !/data-vtcalc="referral"/.test(predPage));
+      ok('average premium is the fitted value over the units fitted, VAT included as the floor is written',
+        Math.abs(inp.avgPremium - 300) < 1e-9, String(inp.avgPremium));
+    }
   }
 }
 
