@@ -161,6 +161,26 @@ console.log('\n== 3b. derived cancellation (2026-11-23): rule book ⇔ SQL check
   ok('the BI contract columns are optional (a file without them deactivates nothing)', JSON.stringify(E.VT_RULES.columns.biOptional) === JSON.stringify(['contractStatus', 'deactivateOn']));
 }
 
+console.log('\n== 2c. commission (spec 075): the December VT workbook, all five sheets, by business month ==');
+{ const C = E.VT_RULES.commission, M = C && C.models && C.models['cycle-2026-12'];
+  ok('commission.models[\'cycle-2026-12\'] exists (December business month, 26 Nov → 25 Dec)', !!M);
+  if (M) {
+    ok('five plans: PRED_M1, PRED_M2, PRED_EXP, REF_EXP, DIG_EXP (the three hidden Predictive sheets in force, Aarav 2026-12-01)',
+      JSON.stringify(Object.keys(M.plans).sort()) === JSON.stringify(['DIG_EXP', 'PRED_EXP', 'PRED_M1', 'PRED_M2', 'REF_EXP']), Object.keys(M.plans).join(','));
+    ok('every plan names its channel and tenure exactly as its sheet name does', Object.values(M.plans).every(p => p.sheet && p.channel && p.tenure
+      && new RegExp('^' + ({ predictive: 'Predictive', referral: 'Referrals', digital: 'Digital' })[p.channel] + '_' + ({ M1: 'Month 1', M2: 'Month 2', EXP: 'Exp' })[p.tenure] + '$').test(p.sheet)));
+    ok('Scheduling is pending its own workbook (spec 075 US5), never priced on another channel', JSON.stringify(M.pending) === JSON.stringify(['scheduling']), JSON.stringify(M.pending));
+    const DOC = path.join(REPO, '..', 'reference', 'docs', 'Matrix VT Comm Model_December26.xlsx');
+    if (fs.existsSync(DOC)) {
+      const gen = await import(path.join(REPO, 'tools', 'gen-comm-model.mjs')), g = gen.readVt(DOC);
+      const strip = (o) => JSON.parse(JSON.stringify(o));
+      ok('commission.models[\'cycle-2026-12\'].plans = gen-comm-model --vt on the workbook, cell for cell', JSON.stringify(strip(M.plans)) === JSON.stringify(strip(g.plans)) && M.dd === g.dd && M.source === g.source);
+    } else console.log('  note the December VT workbook is not in ../reference/docs here — its cell-for-cell check runs where it is (verify-comm-model holds the generator to the workbook)');
+  }
+  const c = SPEC._changes.find(x => x.date === '2026-12-01' && /commission/.test(x.key));
+  ok('a dated _changes[] entry (2026-12-01) adds the commission model and names its workbook and the hidden-sheet decision', !!c && /Matrix VT Comm Model_December26/.test(c.why) && /hidden/i.test(c.why) && /Aarav/.test(c.by), c && c.key);
+}
+
 console.log('\n== 4. no rule literal outside VT_RULES ==');
 function stripBlocks(src) {
   return src
@@ -178,6 +198,12 @@ ok('vt-engine.js delimits VT_RULES with @vt-rules markers', /\/\* @vt-rules star
 { const hits = literalHits(ENGINE); ok('vt-engine.js has no rule literal outside VT_RULES', hits.length === 0, hits.join(', ')); }
 const VIEW = path.join(REPO, 'agent', 'vt-view.js');
 if (fs.existsSync(VIEW)) { const hits = literalHits(VIEW); ok('agent/vt-view.js has no rule literal', hits.length === 0, hits.join(', ')); }
+/* spec 075: the commission numbers (bands, the R189 floor, deductions) live in the rule book only — the card paints the
+   engine's figures and never carries its own copy */
+const COMM_LITERALS = ['189', '0.075', '85', '95'];   // distinctive to the commission rules (0.2 / 0.1 / 25 already mean other things in the card)
+if (fs.existsSync(VIEW)) { const code = fs.readFileSync(VIEW, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
+  const hits = COMM_LITERALS.filter(l => new RegExp('(^|[^\\w.])' + l.replace('.', '\\.') + '(?![\\w.])').test(code));
+  ok('agent/vt-view.js has no commission literal (spec 075)', hits.length === 0, hits.join(', ')); }
 else console.log('  note agent/vt-view.js not built yet (Phase E) — its literal check runs once it exists');
 
 finish();

@@ -481,6 +481,447 @@ var VT_RULES = {
       "hrsShare": {"h24":0.8,"h48":0.1,"h72":0.05,"h72p":0.05},
       "avgGwpShownNotScored": {"digital":166,"referral":199,"predictive":169}
     }
+  },
+  "commission": {
+    "models": {
+      "cycle-2026-12": {
+        "source": "Matrix VT Comm Model_December26.xlsx",
+        "dd": 20,
+        "plans": {
+          "PRED_M1": {
+            "channel": "predictive",
+            "tenure": "M1",
+            "sheet": "Predictive_Month 1",
+            "hiddenInWorkbook": true,
+            "dd": 20,
+            "fitPct": 0.7,
+            "brackets": [
+              {
+                "spd": 1.5,
+                "fpd": 1.05,
+                "fitments": 21,
+                "comm": 1499.59
+              },
+              {
+                "spd": 1.75,
+                "fpd": 1.225,
+                "fitments": 24.5,
+                "comm": 1750
+              },
+              {
+                "spd": 2,
+                "fpd": 1.4,
+                "fitments": 28,
+                "comm": 2000
+              },
+              {
+                "spd": 2.25,
+                "fpd": 1.575,
+                "fitments": 31.5,
+                "comm": 2811.38
+              },
+              {
+                "spd": 2.5,
+                "fpd": 1.75,
+                "fitments": 35,
+                "comm": 4529.44
+              },
+              {
+                "spd": 2.75,
+                "fpd": 1.925,
+                "fitments": 38.5,
+                "comm": 5497.8
+              },
+              {
+                "spd": 3,
+                "fpd": 2.1,
+                "fitments": 42,
+                "comm": 6372.45
+              },
+              {
+                "spd": 3.5,
+                "fpd": 2.45,
+                "fitments": 49,
+                "comm": 8090.51
+              },
+              {
+                "spd": 4,
+                "fpd": 2.8,
+                "fitments": 56,
+                "comm": 9996
+              }
+            ],
+            "adjust": {
+              "optIn": [
+                {
+                  "when": "lt",
+                  "at": 70,
+                  "adj": -0.2
+                },
+                {
+                  "when": "lte",
+                  "at": 85,
+                  "adj": 0.05
+                },
+                {
+                  "when": "lte",
+                  "at": 95,
+                  "adj": 0.075
+                },
+                {
+                  "when": "lte",
+                  "at": 100,
+                  "adj": 0.1
+                }
+              ],
+              "premiumFloor": {
+                "under": 189,
+                "adj": -0.2
+              }
+            }
+          },
+          "PRED_M2": {
+            "channel": "predictive",
+            "tenure": "M2",
+            "sheet": "Predictive_Month 2",
+            "hiddenInWorkbook": true,
+            "dd": 20,
+            "fitPct": 0.8,
+            "brackets": [
+              {
+                "spd": 1.75,
+                "fpd": 1.4,
+                "fitments": 28,
+                "comm": 1749.3
+              },
+              {
+                "spd": 2,
+                "fpd": 1.6,
+                "fitments": 32,
+                "comm": 2142
+              },
+              {
+                "spd": 2.25,
+                "fpd": 1.8,
+                "fitments": 36,
+                "comm": 3213
+              },
+              {
+                "spd": 2.5,
+                "fpd": 2,
+                "fitments": 40,
+                "comm": 5176.5
+              },
+              {
+                "spd": 2.75,
+                "fpd": 2.2,
+                "fitments": 44,
+                "comm": 6283.2
+              },
+              {
+                "spd": 3,
+                "fpd": 2.4,
+                "fitments": 48,
+                "comm": 7282.8
+              },
+              {
+                "spd": 3.5,
+                "fpd": 2.8,
+                "fitments": 56,
+                "comm": 9246.3
+              },
+              {
+                "spd": 4,
+                "fpd": 3.2,
+                "fitments": 64,
+                "comm": 11424
+              }
+            ],
+            "adjust": {
+              "optIn": [
+                {
+                  "when": "lt",
+                  "at": 70,
+                  "adj": -0.2
+                },
+                {
+                  "when": "lte",
+                  "at": 85,
+                  "adj": 0.05
+                },
+                {
+                  "when": "lte",
+                  "at": 95,
+                  "adj": 0.075
+                },
+                {
+                  "when": "lte",
+                  "at": 100,
+                  "adj": 0.1
+                }
+              ],
+              "premiumFloor": {
+                "under": 189,
+                "adj": -0.2
+              }
+            }
+          },
+          "PRED_EXP": {
+            "channel": "predictive",
+            "tenure": "EXP",
+            "sheet": "Predictive_Exp",
+            "hiddenInWorkbook": true,
+            "dd": 20,
+            "fitPct": 0.8,
+            "brackets": [
+              {
+                "spd": 2,
+                "fpd": 1.6,
+                "fitments": 32,
+                "comm": 2142
+              },
+              {
+                "spd": 2.25,
+                "fpd": 1.8,
+                "fitments": 36,
+                "comm": 3213
+              },
+              {
+                "spd": 2.5,
+                "fpd": 2,
+                "fitments": 40,
+                "comm": 5176.5
+              },
+              {
+                "spd": 2.75,
+                "fpd": 2.2,
+                "fitments": 44,
+                "comm": 6283.2
+              },
+              {
+                "spd": 3,
+                "fpd": 2.4,
+                "fitments": 48,
+                "comm": 7282.8
+              },
+              {
+                "spd": 3.5,
+                "fpd": 2.8,
+                "fitments": 56,
+                "comm": 9246.3
+              },
+              {
+                "spd": 4,
+                "fpd": 3.2,
+                "fitments": 64,
+                "comm": 11424
+              }
+            ],
+            "adjust": {
+              "optIn": [
+                {
+                  "when": "lt",
+                  "at": 70,
+                  "adj": -0.2
+                },
+                {
+                  "when": "lte",
+                  "at": 85,
+                  "adj": 0.05
+                },
+                {
+                  "when": "lte",
+                  "at": 95,
+                  "adj": 0.075
+                },
+                {
+                  "when": "lte",
+                  "at": 100,
+                  "adj": 0.1
+                }
+              ],
+              "premiumFloor": {
+                "under": 189,
+                "adj": -0.2
+              }
+            }
+          },
+          "REF_EXP": {
+            "channel": "referral",
+            "tenure": "EXP",
+            "sheet": "Referrals_Exp",
+            "hiddenInWorkbook": false,
+            "dd": 20,
+            "fitPct": 0.8,
+            "brackets": [
+              {
+                "spd": 2.5,
+                "fpd": 2,
+                "fitments": 40,
+                "comm": 2126.25
+              },
+              {
+                "spd": 2.75,
+                "fpd": 2.2,
+                "fitments": 44,
+                "comm": 3150
+              },
+              {
+                "spd": 3,
+                "fpd": 2.4,
+                "fitments": 48,
+                "comm": 5024.25
+              },
+              {
+                "spd": 3.5,
+                "fpd": 2.8,
+                "fitments": 56,
+                "comm": 6048
+              },
+              {
+                "spd": 4,
+                "fpd": 3.2,
+                "fitments": 64,
+                "comm": 7497
+              },
+              {
+                "spd": 4.5,
+                "fpd": 3.6,
+                "fitments": 72,
+                "comm": 9324
+              },
+              {
+                "spd": 5,
+                "fpd": 4,
+                "fitments": 80,
+                "comm": 12600
+              }
+            ],
+            "adjust": {
+              "optIn": [
+                {
+                  "when": "lt",
+                  "at": 70,
+                  "adj": -0.2
+                },
+                {
+                  "when": "lte",
+                  "at": 85,
+                  "adj": 0.05
+                },
+                {
+                  "when": "lte",
+                  "at": 95,
+                  "adj": 0.075
+                },
+                {
+                  "when": "lte",
+                  "at": 100,
+                  "adj": 0.1
+                }
+              ],
+              "referral": [
+                {
+                  "when": "lt",
+                  "at": 25,
+                  "adj": -0.2
+                }
+              ],
+              "premiumFloor": {
+                "under": 189,
+                "adj": -0.2
+              }
+            }
+          },
+          "DIG_EXP": {
+            "channel": "digital",
+            "tenure": "EXP",
+            "sheet": "Digital_Exp",
+            "hiddenInWorkbook": false,
+            "dd": 20,
+            "fitPct": 0.85,
+            "brackets": [
+              {
+                "spd": 5,
+                "fpd": 4.25,
+                "fitments": 85,
+                "comm": 2500
+              },
+              {
+                "spd": 6,
+                "fpd": 5.1,
+                "fitments": 102,
+                "comm": 4000
+              },
+              {
+                "spd": 6.5,
+                "fpd": 5.525,
+                "fitments": 110.5,
+                "comm": 5500
+              },
+              {
+                "spd": 7,
+                "fpd": 5.95,
+                "fitments": 119,
+                "comm": 6750
+              },
+              {
+                "spd": 7.5,
+                "fpd": 6.375,
+                "fitments": 127.5,
+                "comm": 8000
+              },
+              {
+                "spd": 8,
+                "fpd": 6.8,
+                "fitments": 136,
+                "comm": 9500
+              },
+              {
+                "spd": 9,
+                "fpd": 7.65,
+                "fitments": 153,
+                "comm": 11250
+              }
+            ],
+            "adjust": {
+              "optIn": [
+                {
+                  "when": "lt",
+                  "at": 70,
+                  "adj": -0.2
+                },
+                {
+                  "when": "lte",
+                  "at": 85,
+                  "adj": 0.05
+                },
+                {
+                  "when": "lte",
+                  "at": 95,
+                  "adj": 0.075
+                },
+                {
+                  "when": "lte",
+                  "at": 100,
+                  "adj": 0.1
+                }
+              ],
+              "referral": [
+                {
+                  "when": "lt",
+                  "at": 25,
+                  "adj": -0.2
+                }
+              ]
+            }
+          }
+        },
+        "pending": [
+          "scheduling"
+        ]
+      }
+    }
   }
 };
 /* @vt-rules end */
@@ -1857,6 +2298,77 @@ function dashboard(book, roster, opts) {
   return model;
 }
 
+/* ===== VT COMMISSION (spec 075, 2026-12-01) — the ONLY commission maths for Vehicle Tracking; the card paints it =====
+   The model is R.commission.models[cycle-YYYY-MM] (generated from the workbook, never retyped). A cycle with no model
+   carries the latest earlier one forward and says so; before any model there is none (no figure, never invented).
+   A plan is the sheet whose channel AND tenure equal the agent's — the sheet names are the only source of tenure. The
+   maths is the VAS calculator's on fitments: projected = done ÷ elapsed × working days; commission = projected × the
+   reached bracket's comm ÷ its fitments (R0 below the first, the top rate above the top). Adjustments are shares of
+   total comm earnings and ADD; a missing input applies nothing and is listed, never read as 0. Shown, never scored. */
+var VTComm = (function () {
+  var TEN = function (t) {
+    var x = String(t == null ? '' : t).trim().toLowerCase().replace(/\s+/g, ' ');
+    return /^(m|month) ?1$/.test(x) ? 'M1' : /^(m|month) ?2$/.test(x) ? 'M2' : /^exp/.test(x) ? 'EXP' : null;
+  };
+  var TEN_WORDS = { M1: 'Month 1', M2: 'Month 2', EXP: 'Exp' };
+  function modelFor(cycleKey) {
+    var all = (R.commission && R.commission.models) || {}, keys = sortedKeys(all).filter(function (k) { return k <= cycleKey; });
+    if (!keys.length) return null;
+    var k = keys[keys.length - 1];
+    return { cycle: k, carried: k !== cycleKey, model: all[k] };
+  }
+  function channelWords(model, sub) {
+    for (var k in model.plans) if (model.plans[k].channel === sub) return String(model.plans[k].sheet).split('_')[0];
+    return sub ? sub.charAt(0).toUpperCase() + sub.slice(1) : 'your channel';
+  }
+  function planFor(agent, model) {
+    var sub = agent && agent.sub, ten = TEN(agent && agent.tenure);
+    if (!model) return { key: null, reason: 'No commission workbook is loaded for this month' };
+    if ((model.pending || []).indexOf(sub) > -1) return { key: null, pending: sub, reason: 'Commission plan not loaded yet — the ' + channelWords(model, sub) + ' workbook has not been supplied' };
+    var any = false;
+    for (var k in model.plans) if (model.plans[k].channel === sub) { any = true; if (model.plans[k].tenure === ten) return { key: k, plan: model.plans[k] }; }
+    if (!any) return { key: null, reason: 'No commission plan for your channel in this month\'s workbook' };
+    if (!ten) return { key: null, reason: 'Your tenure is not on the Agent List, so your commission plan cannot be chosen — tell your team leader' };
+    return { key: null, reason: 'No commission plan for ' + TEN_WORDS[ten] + ' on ' + channelWords(model, sub) + ' in this month\'s workbook' };
+  }
+  function project(fitted, elapsed, workingDays) {
+    if (typeof fitted !== 'number' || !(elapsed > 0) || !(workingDays > 0)) return null;
+    return fitted / elapsed * workingDays;
+  }
+  function commission(plan, projFit) {
+    if (!plan || typeof projFit !== 'number') return null;
+    var b = plan.brackets, reached = null, next = null;
+    for (var i = 0; i < b.length; i++) { if (projFit >= b[i].fitments) reached = b[i]; else { next = b[i]; break; } }
+    return { comm: reached ? projFit * reached.comm / reached.fitments : 0, bracket: reached, next: next };
+  }
+  function band(list, v) {                                   // ordered bands: lt / lte; beyond the last band = not banded
+    for (var i = 0; i < list.length; i++) { var x = list[i]; if (x.when === 'lt' ? v < x.at : v <= x.at) return x; }
+    return null;
+  }
+  function adjust(plan, base, inputs) {
+    inputs = inputs || {};
+    var a = (plan && plan.adjust) || {}, applied = [], notApplied = [], factor = 1;
+    var num = function (v) { return typeof v === 'number' && isFinite(v) ? v : (typeof v === 'string' && v.trim() !== '' && isFinite(+v) ? +v : null); };
+    if (a.optIn) {
+      var o = num(inputs.optIn), bo = o != null && o >= 0 ? band(a.optIn, o) : null;
+      if (bo) { factor += bo.adj; applied.push({ k: 'optIn', value: o, adj: bo.adj }); } else notApplied.push('optIn');
+    }
+    if (a.referral) {
+      var rf = num(inputs.referral), lim = a.referral[a.referral.length - 1];
+      if (rf == null || rf < 0) notApplied.push('referral');
+      else { var br = band(a.referral, rf); if (br) { factor += br.adj; applied.push({ k: 'referral', value: rf, adj: br.adj }); } else applied.push({ k: 'referral', value: rf, adj: 0, clear: lim.at }); }
+    }
+    if (a.premiumFloor) {
+      var pm = num(inputs.avgPremium);
+      if (pm == null || pm <= 0) notApplied.push('avgPremium');
+      else if (pm < a.premiumFloor.under) { factor += a.premiumFloor.adj; applied.push({ k: 'avgPremium', value: pm, adj: a.premiumFloor.adj }); }
+      else applied.push({ k: 'avgPremium', value: pm, adj: 0, clear: a.premiumFloor.under });
+    }
+    return { total: typeof base === 'number' ? base * factor : null, factor: factor, applied: applied, notApplied: notApplied };
+  }
+  return { modelFor: modelFor, planFor: planFor, project: project, commission: commission, adjust: adjust, tenureOf: TEN };
+})();
+
 return {
   VT_RULES: VT_RULES, version: R.version, saHolidaysFor: saHolidaysFor, periods: periods, serialToISO: serialToISO, normCB: normCB,
   detect: detect, isBiFittedName: isBiFittedName, extractDate: extractDate, parseBi: parseBi, parseSm: parseSm, parseSchedulers: parseSchedulers, parseRoster: parseRoster,
@@ -1864,6 +2376,7 @@ return {
   emptyBook: emptyBook, merge: merge, bookFromRpc: bookFromRpc, BOOK_COLS: BOOK_COLS, guardUpload: guardUpload,
   cyclesInBook: cyclesInBook, prevCycleFor: prevCycleFor,
   rates: rates, model: model, dashboard: dashboard, cycleBudgetFor: cycleBudgetFor, channelOf: channelOf, rating: rating, bandOf: bandOf, digest: digest, emptyCyclePayload: emptyCyclePayload, uploadGaps: uploadGaps,
-  budgetFor: budgetFor, spdBudget: spdBudget, setCycleTargets: setCycleTargets, cycleTargets: cycleTargets, convTargetFor: convTargetFor, vasOf: vasOf
+  budgetFor: budgetFor, spdBudget: spdBudget, setCycleTargets: setCycleTargets, cycleTargets: cycleTargets, convTargetFor: convTargetFor, vasOf: vasOf,
+  VTComm: VTComm
 };
 });

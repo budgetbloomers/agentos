@@ -37,7 +37,8 @@
 
     { "date": "2026-11-25", "by": "Spec Kit 072 Phase B builder (owner decision D1, completing the migration Phase A left additive)", "key": "detection.vtOpeningBook", "from": "the 071 opening-book detection (sheetName Schedulers Data, five headers, takeOnly case number + date, optional)", "to": null, "why": "RETIRED. One sheet, one slot, one detection rule: detect() now answers vtSchedulers for it, parseOpeningBook is gone and 'Opening book (once)' has been removed from the Upload Station. The OLD NAME still answers wherever something already uses it: vt_uploads.kind 'opening_book' stays legal in the database (migration-073 ADDS 'schedulers_data' and never edits the applied 071 CHECK), sold_basis 'opening_book' stays legal and still outranks first_seen, the receipt reads 'Opening book (retired)', and tools/vt-validate.mjs names the slot as retired. detection.vtSchedulers.requireHeaders are the retired key's own five headers, so Ops' VT_SIGNATURES copy is byte-identical and nothing that was refused before stops being refused." },
     { "date": "2026-11-25", "by": "Spec Kit 072 Phase B builder", "key": "columns.opening / detection.vtSchedulers.readColumns", "from": "columns.opening (caseNumber F, saleDate B)", "to": "readColumns: the ten positions parseSchedulers reads, each checked by name", "why": "columns.opening described a parser that no longer exists; columns.schedulers (072 A2) supersedes it and carries the same two positions. readColumns is what the parser requires BY NAME at its position, which is where a changed sheet layout is caught (the parseBi pattern) - detection stays the five headers that identify the sheet." },
-    {"date": "2026-11-26", "by": "owner (\"remove gwp for the score and replace it with fitment\"); built under Spec Kit 074", "key": "rating.drivers / version", "from": "vt-1.4: Target Achievement 50 + Fitment Rate 50, month to date, scored inside vt-engine.js", "to": "vt-2.0: the VAS composite's drivers with both GWP KPIs replaced by ONE Fitment Rate 40 - Fitment Rate 40, Target Achievement 20, QA 20, Conversion 10, Talk Time 5, Attendance 5; the VAS windows; scored by CompositeCore.score", "why": "The owner asked that a VT agent's score use the same KPIs as a VAS agent's, with GWP removed and replaced by fitment. Fitment takes the 40 the two GWP KPIs carried (Avg GWP per Sale 25 + Total GWP 15) as ONE driver, because Fitment Rate plus a Total Fitments driver would count one outcome twice (the rule set on 24 Nov, vt-1.2). QA, Talk Time and Attendance read the same PULSE stores the VAS card does (VT agents are on the HR register, QA evaluations and ViciDial), Conversion divides by unique leads dialled (migration-074), and the arithmetic is the VAS card's own function, so the two scores can never drift."}
+    {"date": "2026-11-26", "by": "owner (\"remove gwp for the score and replace it with fitment\"); built under Spec Kit 074", "key": "rating.drivers / version", "from": "vt-1.4: Target Achievement 50 + Fitment Rate 50, month to date, scored inside vt-engine.js", "to": "vt-2.0: the VAS composite's drivers with both GWP KPIs replaced by ONE Fitment Rate 40 - Fitment Rate 40, Target Achievement 20, QA 20, Conversion 10, Talk Time 5, Attendance 5; the VAS windows; scored by CompositeCore.score", "why": "The owner asked that a VT agent's score use the same KPIs as a VAS agent's, with GWP removed and replaced by fitment. Fitment takes the 40 the two GWP KPIs carried (Avg GWP per Sale 25 + Total GWP 15) as ONE driver, because Fitment Rate plus a Total Fitments driver would count one outcome twice (the rule set on 24 Nov, vt-1.2). QA, Talk Time and Attendance read the same PULSE stores the VAS card does (VT agents are on the HR register, QA evaluations and ViciDial), Conversion divides by unique leads dialled (migration-074), and the arithmetic is the VAS card's own function, so the two scores can never drift."},
+    {"date": "2026-12-01", "by": "Aarav (spec 075: \"build out their calculator just like how vas is but with the vt comm structure\"; \"use them\" for the hidden Predictive sheets; Scheduling to follow)", "key": "commission.models.cycle-2026-12", "from": null, "to": "five plans PRED_M1 / PRED_M2 / PRED_EXP / REF_EXP / DIG_EXP; Scheduling pending", "why": "The VT commission calculator, from Matrix VT Comm Model_December26.xlsx (sha256 5ba59924…). All five sheets are in force: the three Predictive sheets are hidden in the workbook and Aarav decided they are used. A plan is the sheet's channel + tenure; Referrals and Digital are Exp-only. Commission is pro-rata on fitments at the reached bracket's rate, like VAS. Opt-in, referral and the R189 premium rule ('…will be deducted') adjust total comm earnings and add; the 86–95 % opt-in band is +7.5 % (cell 0.075). Shown, never scored."}
   ],
 
   "detection": {
@@ -487,6 +488,449 @@
         "cancelled": "SR 'VT Digital'!N55, 'VT Referrals'!N19, 'VT Predictive'!N80",
         "hrsShare": "SR 'VT Scheduling'!A41, A46, A51, A56 labels",
         "avgGwp": "SR 'VT Digital'!N35, 'VT Referrals'!N15, 'VT Predictive'!N60"
+      }
+    }
+  },
+  "commission": {
+    "_source": "spec 075 (2026-12-01). Generated by `node tools/gen-comm-model.mjs <Mon>26 --vt` from 'Matrix VT Comm Model_<Mon>26.xlsx', never retyped. Keyed by business month (26th → 25th, the VT digest's month); a cycle with no model carries the latest earlier one forward, named. Plan = channel + tenure exactly as the sheet names it; every sheet in force, hidden or not (Aarav 2026-12-01). VTComm in nicks_code/vt-engine.js is the only maths.",
+    "models": {
+      "cycle-2026-12": {
+        "_sha256": "5ba59924e60c2fa410095bbbc31ea2e0eae9bfc5257dfa67b3e85936523ea96e",
+        "source": "Matrix VT Comm Model_December26.xlsx",
+        "dd": 20,
+        "plans": {
+          "PRED_M1": {
+            "channel": "predictive",
+            "tenure": "M1",
+            "sheet": "Predictive_Month 1",
+            "hiddenInWorkbook": true,
+            "dd": 20,
+            "fitPct": 0.7,
+            "brackets": [
+              {
+                "spd": 1.5,
+                "fpd": 1.05,
+                "fitments": 21,
+                "comm": 1499.59
+              },
+              {
+                "spd": 1.75,
+                "fpd": 1.225,
+                "fitments": 24.5,
+                "comm": 1750
+              },
+              {
+                "spd": 2,
+                "fpd": 1.4,
+                "fitments": 28,
+                "comm": 2000
+              },
+              {
+                "spd": 2.25,
+                "fpd": 1.575,
+                "fitments": 31.5,
+                "comm": 2811.38
+              },
+              {
+                "spd": 2.5,
+                "fpd": 1.75,
+                "fitments": 35,
+                "comm": 4529.44
+              },
+              {
+                "spd": 2.75,
+                "fpd": 1.925,
+                "fitments": 38.5,
+                "comm": 5497.8
+              },
+              {
+                "spd": 3,
+                "fpd": 2.1,
+                "fitments": 42,
+                "comm": 6372.45
+              },
+              {
+                "spd": 3.5,
+                "fpd": 2.45,
+                "fitments": 49,
+                "comm": 8090.51
+              },
+              {
+                "spd": 4,
+                "fpd": 2.8,
+                "fitments": 56,
+                "comm": 9996
+              }
+            ],
+            "adjust": {
+              "optIn": [
+                {
+                  "when": "lt",
+                  "at": 70,
+                  "adj": -0.2
+                },
+                {
+                  "when": "lte",
+                  "at": 85,
+                  "adj": 0.05
+                },
+                {
+                  "when": "lte",
+                  "at": 95,
+                  "adj": 0.075
+                },
+                {
+                  "when": "lte",
+                  "at": 100,
+                  "adj": 0.1
+                }
+              ],
+              "premiumFloor": {
+                "under": 189,
+                "adj": -0.2
+              }
+            }
+          },
+          "PRED_M2": {
+            "channel": "predictive",
+            "tenure": "M2",
+            "sheet": "Predictive_Month 2",
+            "hiddenInWorkbook": true,
+            "dd": 20,
+            "fitPct": 0.8,
+            "brackets": [
+              {
+                "spd": 1.75,
+                "fpd": 1.4,
+                "fitments": 28,
+                "comm": 1749.3
+              },
+              {
+                "spd": 2,
+                "fpd": 1.6,
+                "fitments": 32,
+                "comm": 2142
+              },
+              {
+                "spd": 2.25,
+                "fpd": 1.8,
+                "fitments": 36,
+                "comm": 3213
+              },
+              {
+                "spd": 2.5,
+                "fpd": 2,
+                "fitments": 40,
+                "comm": 5176.5
+              },
+              {
+                "spd": 2.75,
+                "fpd": 2.2,
+                "fitments": 44,
+                "comm": 6283.2
+              },
+              {
+                "spd": 3,
+                "fpd": 2.4,
+                "fitments": 48,
+                "comm": 7282.8
+              },
+              {
+                "spd": 3.5,
+                "fpd": 2.8,
+                "fitments": 56,
+                "comm": 9246.3
+              },
+              {
+                "spd": 4,
+                "fpd": 3.2,
+                "fitments": 64,
+                "comm": 11424
+              }
+            ],
+            "adjust": {
+              "optIn": [
+                {
+                  "when": "lt",
+                  "at": 70,
+                  "adj": -0.2
+                },
+                {
+                  "when": "lte",
+                  "at": 85,
+                  "adj": 0.05
+                },
+                {
+                  "when": "lte",
+                  "at": 95,
+                  "adj": 0.075
+                },
+                {
+                  "when": "lte",
+                  "at": 100,
+                  "adj": 0.1
+                }
+              ],
+              "premiumFloor": {
+                "under": 189,
+                "adj": -0.2
+              }
+            }
+          },
+          "PRED_EXP": {
+            "channel": "predictive",
+            "tenure": "EXP",
+            "sheet": "Predictive_Exp",
+            "hiddenInWorkbook": true,
+            "dd": 20,
+            "fitPct": 0.8,
+            "brackets": [
+              {
+                "spd": 2,
+                "fpd": 1.6,
+                "fitments": 32,
+                "comm": 2142
+              },
+              {
+                "spd": 2.25,
+                "fpd": 1.8,
+                "fitments": 36,
+                "comm": 3213
+              },
+              {
+                "spd": 2.5,
+                "fpd": 2,
+                "fitments": 40,
+                "comm": 5176.5
+              },
+              {
+                "spd": 2.75,
+                "fpd": 2.2,
+                "fitments": 44,
+                "comm": 6283.2
+              },
+              {
+                "spd": 3,
+                "fpd": 2.4,
+                "fitments": 48,
+                "comm": 7282.8
+              },
+              {
+                "spd": 3.5,
+                "fpd": 2.8,
+                "fitments": 56,
+                "comm": 9246.3
+              },
+              {
+                "spd": 4,
+                "fpd": 3.2,
+                "fitments": 64,
+                "comm": 11424
+              }
+            ],
+            "adjust": {
+              "optIn": [
+                {
+                  "when": "lt",
+                  "at": 70,
+                  "adj": -0.2
+                },
+                {
+                  "when": "lte",
+                  "at": 85,
+                  "adj": 0.05
+                },
+                {
+                  "when": "lte",
+                  "at": 95,
+                  "adj": 0.075
+                },
+                {
+                  "when": "lte",
+                  "at": 100,
+                  "adj": 0.1
+                }
+              ],
+              "premiumFloor": {
+                "under": 189,
+                "adj": -0.2
+              }
+            }
+          },
+          "REF_EXP": {
+            "channel": "referral",
+            "tenure": "EXP",
+            "sheet": "Referrals_Exp",
+            "hiddenInWorkbook": false,
+            "dd": 20,
+            "fitPct": 0.8,
+            "brackets": [
+              {
+                "spd": 2.5,
+                "fpd": 2,
+                "fitments": 40,
+                "comm": 2126.25
+              },
+              {
+                "spd": 2.75,
+                "fpd": 2.2,
+                "fitments": 44,
+                "comm": 3150
+              },
+              {
+                "spd": 3,
+                "fpd": 2.4,
+                "fitments": 48,
+                "comm": 5024.25
+              },
+              {
+                "spd": 3.5,
+                "fpd": 2.8,
+                "fitments": 56,
+                "comm": 6048
+              },
+              {
+                "spd": 4,
+                "fpd": 3.2,
+                "fitments": 64,
+                "comm": 7497
+              },
+              {
+                "spd": 4.5,
+                "fpd": 3.6,
+                "fitments": 72,
+                "comm": 9324
+              },
+              {
+                "spd": 5,
+                "fpd": 4,
+                "fitments": 80,
+                "comm": 12600
+              }
+            ],
+            "adjust": {
+              "optIn": [
+                {
+                  "when": "lt",
+                  "at": 70,
+                  "adj": -0.2
+                },
+                {
+                  "when": "lte",
+                  "at": 85,
+                  "adj": 0.05
+                },
+                {
+                  "when": "lte",
+                  "at": 95,
+                  "adj": 0.075
+                },
+                {
+                  "when": "lte",
+                  "at": 100,
+                  "adj": 0.1
+                }
+              ],
+              "referral": [
+                {
+                  "when": "lt",
+                  "at": 25,
+                  "adj": -0.2
+                }
+              ],
+              "premiumFloor": {
+                "under": 189,
+                "adj": -0.2
+              }
+            }
+          },
+          "DIG_EXP": {
+            "channel": "digital",
+            "tenure": "EXP",
+            "sheet": "Digital_Exp",
+            "hiddenInWorkbook": false,
+            "dd": 20,
+            "fitPct": 0.85,
+            "brackets": [
+              {
+                "spd": 5,
+                "fpd": 4.25,
+                "fitments": 85,
+                "comm": 2500
+              },
+              {
+                "spd": 6,
+                "fpd": 5.1,
+                "fitments": 102,
+                "comm": 4000
+              },
+              {
+                "spd": 6.5,
+                "fpd": 5.525,
+                "fitments": 110.5,
+                "comm": 5500
+              },
+              {
+                "spd": 7,
+                "fpd": 5.95,
+                "fitments": 119,
+                "comm": 6750
+              },
+              {
+                "spd": 7.5,
+                "fpd": 6.375,
+                "fitments": 127.5,
+                "comm": 8000
+              },
+              {
+                "spd": 8,
+                "fpd": 6.8,
+                "fitments": 136,
+                "comm": 9500
+              },
+              {
+                "spd": 9,
+                "fpd": 7.65,
+                "fitments": 153,
+                "comm": 11250
+              }
+            ],
+            "adjust": {
+              "optIn": [
+                {
+                  "when": "lt",
+                  "at": 70,
+                  "adj": -0.2
+                },
+                {
+                  "when": "lte",
+                  "at": 85,
+                  "adj": 0.05
+                },
+                {
+                  "when": "lte",
+                  "at": 95,
+                  "adj": 0.075
+                },
+                {
+                  "when": "lte",
+                  "at": 100,
+                  "adj": 0.1
+                }
+              ],
+              "referral": [
+                {
+                  "when": "lt",
+                  "at": 25,
+                  "adj": -0.2
+                }
+              ]
+            }
+          }
+        },
+        "pending": [
+          "scheduling"
+        ]
       }
     }
   }

@@ -107,15 +107,15 @@ view).
 
 **Independent test**: `verify-vt-comm` (maths grid, adjustments, matching, missing inputs) and `verify-vt-portal` (the card renders the engine's numbers).
 
-- [ ] T015 [US2] Write failing tests in `nicks_code/diagnostics/verify-vt-rules.mjs`:
+- [x] T015 [US2] Write failing tests in `nicks_code/diagnostics/verify-vt-rules.mjs`:
   - `specs/vt_engine_rules.json` has `commission.models['2026-12']` equal to `node tools/gen-comm-model.mjs December26 --vt`;
   - the `_changes[]` entry is dated 2026-12-01;
   - `VT_RULES.commission` in `nicks_code/vt-engine.js` is identical to it (drift);
   - `agent/vt-view.js` holds no commission literal (189, 0.2, 0.05, 0.075, 0.1, 50, 70, 85, 95, 25).
-- [ ] T016 [US2] Make T015 pass:
+- [x] T016 [US2] Make T015 pass:
   - paste the generator's block into `specs/vt_engine_rules.json` under `commission.models` keyed `'2026-12'` (business month), with a dated `_changes[]` entry citing spec 075 and the source workbook;
   - copy the same block into `VT_RULES.commission` in `nicks_code/vt-engine.js`.
-- [ ] T017 [US2] Write a new failing suite, `nicks_code/diagnostics/verify-vt-comm.mjs`, for a pure `VTComm` in `nicks_code/vt-engine.js`:
+- [x] T017 [US2] Write a new failing suite, `nicks_code/diagnostics/verify-vt-comm.mjs`, for a pure `VTComm` in `nicks_code/vt-engine.js`:
   - (a) `planFor(agent)`:
     - predictive + M1/M2/EXP → PRED_M1/PRED_M2/PRED_EXP;
     - predictive with no known tenure → `{plan:null, reason:'tenure unknown'}`;
@@ -134,7 +134,7 @@ view).
     - each MISSING input applies nothing and is listed in `notApplied`;
     - band edges 69.9 / 70 / 85 / 85.1 / 95 / 95.1.
   - (e) an `applied[]` list naming each adjustment.
-- [ ] T018 [US2] Make T017 pass: implement `VTComm` (planFor / project / commission / adjust) in `nicks_code/vt-engine.js`. It reads only `VT_RULES.commission.models[cycleKey]`; the business month comes from the one cycle definition. Export it on the engine object for the page and the suite.
+- [x] T018 [US2] Make T017 pass: implement `VTComm` (planFor / project / commission / adjust) in `nicks_code/vt-engine.js`. It reads only `VT_RULES.commission.models[cycleKey]`; the business month comes from the one cycle definition. Export it on the engine object for the page and the suite.
 - [ ] T019 [US2] Write a failing test in `nicks_code/diagnostics/verify-vt-digest.mjs`. For the fixture in `nicks_code/diagnostics/vt-digest-fixture.mjs`, each agent row in `digest()` carries `comm:{plan, reason?, fitted, projFit, bracket, next, base}`:
   - the values equal `VTComm` on that agent's MTD fitted and the model's working days;
   - a Predictive Month 1 agent carries PRED_M1 and a Scheduling agent carries `{plan:null, pending:'scheduling'}`;
