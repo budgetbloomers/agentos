@@ -27,17 +27,27 @@ try { payload = JSON.parse(fs.readFileSync(0, 'utf8')); } catch (e) { /* run any
 let state = {};
 try { state = JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch (e) { /* first run */ }
 const save = () => { try { fs.writeFileSync(STATE, JSON.stringify(state, null, 1)); } catch (e) { /* best effort */ } };
-const git = (a) => { try { return execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 }); } catch (e) { return ''; } };
+// null on any failure (incl. a diff past maxBuffer): an unknown tree is never mistaken for a known one.
+const git = (a) => { try { return execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 }); } catch (e) { return null; } };
 
 // Fingerprint of the work: the diff against the branch point + untracked files and their sizes.
-const base = ['origin/main', 'main'].map((b) => git(['merge-base', b, 'HEAD']).trim()).find(Boolean) || 'HEAD';
+const base = ['origin/main', 'main'].map((b) => (git(['merge-base', b, 'HEAD']) || '').trim()).find(Boolean) || 'HEAD';
+// brain/LESSONS.md is the harness's own generated output, not work: it never counts as a change.
+const GENERATED = 'brain/LESSONS.md';
 const fingerprintNow = () => {
-  const untracked = git(['ls-files', '--others', '--exclude-standard']).split('\n').filter(Boolean)
+  const diff = git(['diff', base, '--', '.', ':(exclude)' + GENERATED]);
+  const list = git(['ls-files', '--others', '--exclude-standard']);
+  if (diff === null || list === null) return null; // cannot tell: check every time
+  const untracked = list.split('\n').filter((f) => f && f !== GENERATED)
     .map((f) => { try { const s = fs.statSync(path.join(root, f)); return f + ':' + s.size + ':' + s.mtimeMs; } catch (e) { return f; } });
-  return crypto.createHash('sha1').update(git(['diff', base]) + untracked.join('\n')).digest('hex');
+  return crypto.createHash('sha1').update(diff + untracked.join('\n')).digest('hex');
 };
 const fingerprint = fingerprintNow();
-if (fingerprint === state.cleanFingerprint) process.exit(0); // nothing new since the last clean check
+if (fingerprint && fingerprint === state.cleanFingerprint) process.exit(0); // nothing new since the last clean check
+// A partial pass (a check could not run, or gitleaks is missing) is remembered WITH the tool situation it ran
+// under: the same tree on the same machine is not re-checked every turn, and installing gitleaks re-checks it.
+const toolsKey = 'gitleaks:' + !spawnSync('gitleaks', ['version'], { timeout: 8000 }).error + ':base:' + (base !== 'HEAD');
+if (fingerprint && fingerprint + '|' + toolsKey === state.partialKey) process.exit(0);
 
 // ---- SELF CHECK ----
 const r = spawnSync(process.execPath, [path.join(root, 'tools', 'check.mjs'), 'task', '--json'], { cwd: root, encoding: 'utf8', timeout: 150000 });
@@ -49,6 +59,7 @@ if (!v) {
 }
 
 // ---- LOOP ----
+v.errors = v.errors || [];
 if (v.blocks.length) {
   // Every blocked stop counts, changed or not — an agent that cannot fix it must not spin forever.
   state.loops = (state.loops || 0) + 1;
@@ -65,28 +76,27 @@ if (v.blocks.length) {
   process.exit(0);
 }
 state.loops = 0;
-// A pass with the secret scan skipped (gitleaks missing) is not clean: do not remember it, so the tree is
-// checked again once gitleaks is installed.
-const secretsSkipped = v.warns.some((w) => w.check === 'secrets');
-if (!secretsSkipped) state.cleanFingerprint = fingerprint;
+// Clean = every required check ran and passed. A check that could not run (v.errors) or a skipped secret scan
+// is a PARTIAL pass: shown to the person, never looped on, never remembered as clean.
+const partial = v.errors.length > 0 || v.warns.some((w) => w.check === 'secrets');
+if (partial) { state.partialKey = fingerprint ? fingerprint + '|' + toolsKey : null; delete state.cleanFingerprint; }
+else { state.cleanFingerprint = fingerprint; delete state.partialKey; }
 save();
 
-// ---- IMPROVES ITSELF: refresh the brain (graph + lessons) ----
+// ---- IMPROVES ITSELF: refresh the brain (graph + lessons) in the background, so the turn ends now ----
 const notes = [];
-const b = spawnSync(process.execPath, [path.join(root, 'tools', 'brain-build.mjs')], { cwd: root, encoding: 'utf8', timeout: 60000 }); // 150 s check + 60 s brain < the hook's 240 s
-if (b.status === 2) notes.push('graphify not installed — brain not refreshed (pip install "graphifyy[sql]")');
-else if (b.status !== 0) notes.push('brain rebuild failed — run: npm run brain:update');
-
-// The refresh may rewrite brain/LESSONS.md; that is the harness's own output, not new work, so the
-// clean fingerprint is taken AFTER it — otherwise every refresh would trigger another check.
-if (!secretsSkipped) state.cleanFingerprint = fingerprintNow();
-save();
+try {
+  const child = require('child_process').spawn(process.execPath, [path.join(root, 'tools', 'brain-build.mjs')],
+    { cwd: root, detached: true, stdio: 'ignore', windowsHide: true });
+  child.unref();
+} catch (e) { notes.push('brain refresh could not start — run: npm run brain:update'); }
 
 const tell = [
+  ...v.errors.map((e) => '✖ could not run: ' + e.check + ': ' + e.detail),
   ...v.humans.map((h) => '⚑ needs a human: ' + h.detail),
   ...v.warns.map((w) => '⚠ ' + w.check + ': ' + w.detail),
   ...notes,
 ];
-const summary = `self-check passed (${v.ran.length} checks, ${v.secs}s)` + (tell.length ? '\n' + tell.join('\n') : '');
+const summary = `self-check ${partial ? 'PARTIAL — not every check could run' : 'passed'} (${v.ran.length} checks, ${v.secs}s)` + (tell.length ? '\n' + tell.join('\n') : '');
 console.log(JSON.stringify({ systemMessage: summary }));
 process.exit(0);

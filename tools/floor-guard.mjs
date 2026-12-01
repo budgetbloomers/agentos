@@ -90,7 +90,8 @@ const SUPPRESSIONS = /@ts-ignore|@ts-nocheck|eslint-disable|biome-ignore|# *noqa
 // 4. Unfinished work.
 const STUBS = /throw new (Error|NotImplemented).*[Nn]ot implemented|catch\s*\(\w*\)\s*\{\s*\}|catch\s*\{\s*\}|\bTODO\b|\bpass\s*# *stub/;
 // 2. A test made easier (added skips).
-const SKIPS = /\.(skip|todo)\b|\bxit\(|\bxdescribe\(|@pytest\.mark\.skip|t\.Skip\(/;
+// Call forms only: this repo's suites read `x.skip` as data (verify-composite-score, verify-all-tabs …).
+const SKIPS = /\b(it|test|describe|suite|context)\.(skip|todo|only)\s*\(|\bx(it|describe)\(|@pytest\.mark\.skip|t\.Skip\(/;
 
 // PROJECT: the three patterns are code patterns. Markdown that DESCRIBES them (skills, specs) is
 // not code; .constraintsignore (path prefixes, one per line, # comments) exempts files that must

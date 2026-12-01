@@ -8,7 +8,8 @@
 //
 // Exit: 0 clean · 1 something blocks · 2 a required check could not run (never reads as clean).
 // Verdicts per finding: block (the agent must fix it), human (only a person can decide: a new
-// exception), warn (reported, does not block yet — see "Related suites" in CONSTRAINTS.md).
+// exception), error (a required check could not run — the agent cannot fix that, so it never loops on
+// it, and it never counts as clean), warn (reported, does not block yet — see "Related suites" in CONSTRAINTS.md).
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync, existsSync, readdirSync, statSync, mkdtempSync, mkdirSync, copyFileSync, rmSync } from 'node:fs';
 import { join, basename, dirname } from 'node:path';
@@ -39,10 +40,10 @@ const changed = [...new Set([
 {
   const r = spawnSync(process.execPath, ['tools/floor-guard.mjs', '--json'], { encoding: 'utf8' });
   ran.push('floor-guard');
-  if (r.status === 2 || r.status === null) add('floor-guard', 'block', 'could not run: ' + (r.stderr || '').trim());
+  if (r.status === 2 || r.status === null) add('floor-guard', 'error', 'could not run: ' + (r.stderr || '').trim());
   else {
     let out = { findings: [] };
-    try { out = JSON.parse(r.stdout); } catch { add('floor-guard', 'block', 'unreadable output'); }
+    try { out = JSON.parse(r.stdout); } catch { add('floor-guard', 'error', 'unreadable output'); }
     for (const f of out.findings) add('floor-guard', f.rule === 'new-exception' ? 'human' : 'block', `[${f.rule}] ${f.where}`);
   }
 }
@@ -51,7 +52,7 @@ const changed = [...new Set([
 {
   const gl = spawnSync('gitleaks', ['version'], { encoding: 'utf8' });
   if (gl.error) {
-    add('secrets', stage === 'full' ? 'block' : 'warn', 'gitleaks not installed — secrets NOT checked. Install: https://github.com/gitleaks/gitleaks/releases (single binary)');
+    add('secrets', stage === 'full' ? 'error' : 'warn', 'gitleaks not installed — secrets NOT checked. Install: https://github.com/gitleaks/gitleaks/releases (single binary)');
   } else {
     ran.push('gitleaks');
     // One gitleaks run over a scratch copy of just the changed files (one process per file
@@ -68,7 +69,7 @@ const changed = [...new Set([
         try { hits = JSON.parse(r.stdout); } catch { /* generic line below */ }
         if (hits.length) for (const h of hits) add('secrets', 'block', `${h.RuleID} at ${h.File}:${h.StartLine} (value redacted)`);
         else add('secrets', 'block', 'gitleaks reported a finding (value redacted)');
-      } else if (r.status !== 0) add('secrets', 'block', 'gitleaks could not scan the changed files');
+      } else if (r.status !== 0) add('secrets', 'error', 'gitleaks could not scan the changed files');
     } finally { rmSync(tmp, { recursive: true, force: true }); }
   }
 }
@@ -108,7 +109,7 @@ if (stage === 'task' || stage === 'full') {
   // A suite is related when it IS a changed file, or names a changed file by its repo path
   // (or by basename, for basenames distinctive enough not to be "index.html").
   for (const s of suites) {
-    if (src.includes(join(DIAG, s))) { related.add(s); continue; }
+    if (src.includes(`${DIAG}/${s}`)) { related.add(s); continue; } // git paths use '/', on Windows too
     let text = '';
     try { text = readFileSync(join(DIAG, s), 'utf8'); } catch { continue; }
     if (src.some((f) => !COMMON.test(basename(f)) && (text.includes(f) || text.includes(basename(f))))) related.add(s);
@@ -141,23 +142,24 @@ if (stage === 'full') {
       add('deps', excepted.has(pkg) ? 'warn' : 'block', `${pkg} (${v.severity})${excepted.has(pkg) ? ' — tracked exception in CONSTRAINTS.md' : ''}`);
     }
     ran.push('npm audit');
-  } catch { add('deps', 'block', 'npm audit could not run (registry unreachable?)'); }
+  } catch { add('deps', 'error', 'npm audit could not run (registry unreachable?)'); }
 }
 
 // ---------- verdict ----------
 const blocks = findings.filter((f) => f.verdict === 'block');
 const humans = findings.filter((f) => f.verdict === 'human');
 const warns = findings.filter((f) => f.verdict === 'warn');
+const errors = findings.filter((f) => f.verdict === 'error');
 const secs = ((Date.now() - t0) / 1000).toFixed(1);
 if (asJson) {
-  console.log(JSON.stringify({ stage, secs: Number(secs), changed: changed.length, ran, blocks, humans, warns }));
+  console.log(JSON.stringify({ stage, secs: Number(secs), changed: changed.length, ran, blocks, humans, errors, warns }));
 } else {
   console.log(`check:${stage} — ${changed.length} changed file(s), ${ran.length} check(s), ${secs}s`);
-  for (const [label, list] of [['BLOCK', blocks], ['NEEDS A HUMAN', humans], ['WARN', warns]]) {
+  for (const [label, list] of [['BLOCK', blocks], ['COULD NOT RUN', errors], ['NEEDS A HUMAN', humans], ['WARN', warns]]) {
     if (!list.length) continue;
     console.log(`\n${label} (${list.length})`);
     for (const f of list) console.log(`  ${f.check}: ${f.detail}`);
   }
   if (!findings.length) console.log('clean');
 }
-process.exit(blocks.length ? 1 : 0);
+process.exit(blocks.length ? 1 : errors.length ? 2 : 0);

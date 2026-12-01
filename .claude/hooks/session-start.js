@@ -59,7 +59,7 @@ try {
   if (!hasGraphify) {
     console.log('\n[brain] graphify is not installed — graph-first lookups unavailable. Install: pip install "graphifyy[sql]" then npm run brain:update');
   } else if (!hasGraph) {
-    const child = spawn(process.execPath, [path.join(root, 'tools', 'brain-build.mjs')], { cwd: root, detached: true, stdio: 'ignore' });
+    const child = spawn(process.execPath, [path.join(root, 'tools', 'brain-build.mjs')], { cwd: root, detached: true, stdio: 'ignore', windowsHide: true });
     child.unref();
     console.log('\n[brain] graph missing — building it in the background (npm run brain:update). Query it with `graphify query "<question>"` once graphify-out/graph.json exists.');
   } else {

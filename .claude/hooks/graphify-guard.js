@@ -22,4 +22,4 @@ const r = spawnSync('graphify', ['hook-guard', mode], {
 if (r.error || r.status === null) process.exit(0); // not installed / timed out: fail open
 if (r.stdout) process.stdout.write(r.stdout);
 if (r.stderr) process.stderr.write(r.stderr);
-process.exit(r.status === 2 ? 2 : 0);
+process.exit(0); // soft mode: a nudge, never a block (graphify's own exit status is not passed on)
