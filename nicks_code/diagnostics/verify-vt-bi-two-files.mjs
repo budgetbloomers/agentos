@@ -171,6 +171,13 @@ try {
     if (a.S.ui && 'vasTab' in a.S.ui && !(b.S.ui && 'vasTab' in b.S.ui)) { delete a.S.ui.vasTab; ignored.add('S.ui.vasTab (vt-app view state, absent on the pre-071 page)'); }
     const extra = Object.keys(a.S).filter((k) => !(k in b.S)); extra.forEach((k) => { ignored.add('S.' + k + ' (absent on the pre-071 page)'); delete a.S[k]; });
     const A = scrub(a), B = scrub(b);
+    /* the month's COMMISSION MODEL rides in the digest (comm / commNow) and is not ingestion: the frozen pre-071 page carries
+       the model of its day (November), this page the current one (December since spec 075) — named, not compared. Every VAS
+       figure, the state, the composite and the rest of the digest are still compared. */
+    for (const k of ['comm', 'commNow']) if (A.digest && B.digest && (k in A.digest || k in B.digest)) {
+      if (JSON.stringify(A.digest[k]) !== JSON.stringify(B.digest[k])) ignored.add('digest.' + k + ' (the month\'s commission model: ' + ((B.digest[k] || {}).version || '—') + ' on ' + PRE071 + ', ' + ((A.digest[k] || {}).version || '—') + ' now — spec 075; not ingestion)');
+      delete A.digest[k]; delete B.digest[k];
+    }
     for (const part of ['S', 'M', 'comp', 'digest']) {
       const d = diffPaths(A[part], B[part], part);
       ok(d.length === 0, mode + ': ' + (part === 'S' ? 'the whole VAS state (S.files, S.sales and every store)' : part === 'M' ? 'the model M (every VAS figure on the pages)' : part === 'comp' ? 'the composite rating of both agents' : 'the Agent Analytics digest') + ' equals the pre-071 page', d.slice(0, 6).join(' | '));

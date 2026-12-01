@@ -336,7 +336,6 @@ try {
   if (!calc) throw new Error('no // VT-CALC start … end block in the app');
   /* the block is written so its only TypeScript is parameter / cast annotations of these named shapes; strip them, run it */
   const js = calc.replace(/:\s*(VtPlan|VtBand\[\]|VtInputs|VtApplied\[\]|string\[\]|number \| null|number|string)(?=\s*[,)=])/g, '').replace(/ as (VtBracket \| null|VtBand \| null)/g, '');
-  // eslint-disable-next-line no-new-func
   const T = new Function(js + '\nreturn { vtCommission, vtAdjust };')();
   const C = ENGV.VTComm, bad = [];
   const ins = [['', '', ''], ['60', '', ''], ['70', '20', '180'], ['85', '30', '200'], ['90', '24.9', '188.99'], ['99', '25', '189'], ['120', '-1', '0'], ['abc', '', 'x']];
@@ -1455,7 +1454,6 @@ try {
   const flat = (h) => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
   const fpSrc = (PAGE.match(/function fitmentPay\([^)]*\)\{[\s\S]*?\n\}/) || [])[0];
   if (!fpSrc) throw new Error('fitmentPay(rules,count) not found in agent/index.html');
-  // eslint-disable-next-line no-new-func
   const fitmentPay = new Function(fpSrc + '\nreturn fitmentPay;')();
   const R50 = { perFitment: 50, perFitmentPlans: ['M1', 'M2', 'EXP_COURTESY', 'EXP_CUDDLE'] };
   const cases = [
@@ -1478,7 +1476,6 @@ try {
   const tsxRate = (TSX.match(/const PER_FITMENT\s*=\s*([\d.]+)/) || [])[1];
   if (tsxRate == null || +tsxRate !== pulseComm.perFitment) throw new Error('the app source PER_FITMENT (' + tsxRate + ') is not COMM_RULES.perFitment (' + pulseComm.perFitment + ')');
   const tsxPlans = (TSX.match(/const PER_FITMENT_PLANS[^=]*=\s*(\[[^\]]*\])/) || [])[1];
-  // eslint-disable-next-line no-eval
   if (!tsxPlans || JSON.stringify(eval(tsxPlans).slice().sort()) !== JSON.stringify((pulseComm.perFitmentPlans || []).slice().sort())) throw new Error('the app source PER_FITMENT_PLANS ' + tsxPlans + ' is not COMM_RULES.perFitmentPlans');
   ok('the stand-alone app pays the same R' + tsxRate + ' per fitment, on the same plans, as the model');
 
