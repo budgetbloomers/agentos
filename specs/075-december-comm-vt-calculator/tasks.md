@@ -49,7 +49,7 @@ view).
   - adjustments are parsed from columns F/G: opt-in `<70% −0.2, 71–85% +0.05, 86–95% +0.08, 96–100% +0.10` on all five plans; referral `<25% −0.2` on REF_EXP and DIG_EXP only; the premium floor `{under:189, deduct:0.2}` (D2 text "…will be deducted") on PRED_M1/M2/EXP and REF_EXP, and NOT on DIG_EXP;
   - PRED_M1 first row is 1.5/1.05/21/1499.59 and PRED_EXP last row is 4/3.2/64/11424.
 - [ ] T007 Make T006 pass: add `readVt(file)` to `tools/gen-comm-model.mjs`.
-  - Plan key: `Referrals_*` → `REF_<TENURE>`, `Digital_*` → `DIG_<TENURE>`, `Predictive_*` → `PRED_<TENURE>`, where TENURE is `M1`/`M2`/`EXP` from the sheet name.
+  - Plan key: `Referrals_*` → `REF_<TENURE>`, `Digital_*` → `DIG_<TENURE>`, `Predictive_*` → `PRED_<TENURE>`, where TENURE is `M1`/`M2`/`EXP` from the sheet name ("Month 1" → M1, "Month 2" → M2, "Exp" → EXP). Record `{channel, tenure}` on each plan: the sheet name is the only source of a plan's tenure.
   - Read EVERY sheet, hidden or not (spec FR-007; VAS keeps skipping hidden ones).
   - Parse adjustments from the F/G block: the band text becomes `{min,max}` with gaps closed upward (spec Assumptions: <70 → [0,70); 71–85 → [70,85]; 86–95 → (85,95]; 96–100 → (95,100]), and the premium-floor sentence becomes `{under, deduct}`.
   - Add a `--vt` output that prints the VT rule-book JSON block.
@@ -117,7 +117,8 @@ view).
   - (a) `planFor(agent)`:
     - predictive + M1/M2/EXP → PRED_M1/PRED_M2/PRED_EXP;
     - predictive with no known tenure → `{plan:null, reason:'tenure unknown'}`;
-    - referral → REF_EXP and digital → DIG_EXP at every tenure;
+    - referral + EXP → REF_EXP and digital + EXP → DIG_EXP;
+    - referral or digital + M1/M2 → `{plan:null, reason:'No commission plan for Month 1 on Referrals in the December workbook'}` (no fallback to the Exp sheet: the match is channel + tenure = sheet name, Aarav 2026-12-01);
     - scheduling → `{plan:null, pending:'scheduling', reason:'Commission plan not loaded yet'}`;
     - unknown → `{plan:null, reason}`.
   - (b) `project(fitted, elapsed, workingDays)` = fitted ÷ elapsed × workingDays; elapsed 0 → null, never 0.
