@@ -16,23 +16,23 @@ premium and DD 20 are identical to November's, to the cent. The fifth sheet, "Ma
 (Download/Upsell), is **hidden** and still named November, so it is not part of December. **The one new item is a
 line on every sheet: "Paid Per Fitment — 50".** No Motor Warranty workbook came with December.
 
-**Vehicle Tracking — new to the calculators.** Five sheets. The three **Predictive** sheets are **hidden**; the
-visible sheets, **Referrals · Exp** and **Digital · Exp**, are the December model. The hidden ones are listed below
-for reference only. Every bracket reads SPD → FPD (SPD × fitment %) → Fitments (FPD × DD 20) → Comm.
+**Vehicle Tracking — new to the calculators.** Five sheets, and **all five are December's VT model**. The three
+Predictive sheets are hidden in the file, but Aarav decided on 2026-12-01 to use them, so every Predictive agent is
+covered. Every bracket reads SPD → FPD (SPD × fitment %) → Fitments (FPD × DD 20) → Comm.
 
 | Plan | Fitment % | Brackets (SPD → Comm) |
 |---|---|---|
 | **Referrals · Exp** (visible) | 80 % | 2.5 → 40 fitments → R2,126.25 … 5 → 80 → R12,600 (7 rows) |
 | **Digital · Exp** (visible) | 85 % | 5 → 85 fitments → R2,500 … 9 → 153 → R11,250 (7 rows) |
-| Predictive · Month 1 (hidden) | 70 % | 1.5 → R1,499.59 … 4 → R9,996 (9 rows) |
-| Predictive · Month 2 (hidden) | 80 % | 1.75 → R1,749.30 … 4 → R11,424 (8 rows) |
-| Predictive · Exp (hidden) | 80 % | 2 → R2,142 … 4 → R11,424 (7 rows) |
+| Predictive · Month 1 (hidden in file, in force) | 70 % | 1.5 → R1,499.59 … 4 → R9,996 (9 rows) |
+| Predictive · Month 2 (hidden in file, in force) | 80 % | 1.75 → R1,749.30 … 4 → R11,424 (8 rows) |
+| Predictive · Exp (hidden in file, in force) | 80 % | 2 → R2,142 … 4 → R11,424 (7 rows) |
 
 Each sheet also adjusts **total comm earnings**:
 
 - **Insurance opt-in %** (all five plans): below 70 % → −20 %; 71–85 % → +5 %; 86–95 % → +8 %; 96–100 % → +10 %.
-- **Referral %** (Referrals · Exp and Digital · Exp only): below 25 % → −20 %.
-- **Average premium** (Referrals · Exp and the hidden Predictive sheets; not Digital): "If Average Premium is under
+- **Referral %** (Referrals · Exp and Digital · Exp only; the Predictive sheets do not carry it): below 25 % → −20 %.
+- **Average premium** (the three Predictive sheets and Referrals · Exp; not Digital): "If Average Premium is under
   R189 then 20% of total earnings will be deducted", so the total is paid at 80 %.
 
 ## Clarifications
@@ -42,9 +42,16 @@ Each sheet also adjusts **total comm earnings**:
 The user: "All the answers are in the comms structure." Every answer below is read from the two workbooks: which
 sheets are visible, and the full text of every cell.
 
-- Q: Which plans make up December's model? → A: The workbook's visible sheets. VAS has Month 1, Month 2 and Exp
-  Courtesy, and Exp Cuddle. The hidden "Nov26 Exp DownUp" sheet is November's and stays in November's model. VT has
-  Referrals · Exp and Digital · Exp. The three Predictive sheets are hidden, so they are not in December's model.
+- Q: Which plans make up December's model? → A: For VAS, the visible sheets: Month 1, Month 2 and Exp Courtesy, and
+  Exp Cuddle. The hidden "Nov26 Exp DownUp" sheet is November's and stays in November's model. For VT, all five
+  sheets.
+- Q: The three Predictive sheets are hidden. Should Predictive agents be paid on them? → A: Yes (Aarav, 2026-12-01:
+  "use them"). Predictive Month 1, Month 2 and Exp are December plans, matched by tenure, so every Predictive agent
+  sees a figure.
+- Q: How are Scheduling agents (incl. the Senior Scheduler) handled? → A: They get their own calculator, built from
+  the VT Scheduling workbook Aarav will send (it is not in this workbook; November's came separately). Until it
+  arrives, a Scheduling agent's card says "Commission plan not loaded yet". It never shows another channel's figure.
+  User Story 5.
 - Q: What does the average-premium line do? → A: The full cell reads "If Average Premium is under R189 then 20% of
   total earnings will be deducted". It is a 20 % deduction from total commission, on every sheet that carries it.
   Digital · Exp does not carry it.
@@ -87,7 +94,7 @@ to the cent. A November agent-month shows exactly the commission it showed befor
 ### User Story 2 - A Vehicle Tracking agent sees their projected commission (Priority: P1)
 
 A VT agent opens Agent Analytics. Today Projected Commission is hidden for them ("VT has its own comm workbooks,
-not built"). December's model covers Referral and Digital agents. After this change they see a VT commission card:
+not built"). December's model covers Predictive (by tenure), Referral and Digital agents. Scheduling follows in User Story 5. After this change they see a VT commission card:
 - their plan (channel and tenure);
 - their fitments this month, from the VT data they are already scored on;
 - the bracket they are in and the next one;
@@ -117,13 +124,13 @@ bracket and commission the workbook gives for those fitments, to the cent.
 ### User Story 3 - Anyone can try the VT plans in the stand-alone calculator (Priority: P2)
 
 A VT agent, team leader or manager opens the stand-alone commission calculator and finds the VT plans (Referrals ·
-Exp, Digital · Exp) next to the VAS ones. They enter SPD or fitments, opt-in %, referral % and average premium, and see the commission the
+Exp, Digital · Exp, and Predictive Month 1 / Month 2 / Exp) next to the VAS ones. They enter SPD or fitments, opt-in %, referral % and average premium, and see the commission the
 workbook gives.
 
 **Why this priority**: The stand-alone calculator is how the floor checks "what if". Leaving VT out of it while
 adding it to Agent Analytics would give the two calculators different answers.
 
-**Independent Test**: For both VT plans and each bracket, enter the bracket's fitments with no adjustments. The
+**Independent Test**: For every VT plan and each bracket, enter the bracket's fitments with no adjustments. The
 calculator shows that bracket's commission to the cent. With adjustments, the total moves by exactly the sheet's
 percentage.
 
@@ -154,6 +161,26 @@ view.
 
 ---
 
+### User Story 5 - Scheduling agents see their commission (Priority: P3, waits on a workbook)
+
+A Scheduling agent or Senior Scheduler opens Agent Analytics and sees a commission card built from the VT Scheduling
+workbook, the same way the selling channels do.
+
+**Why this priority**: Scheduling has its own workbook, which has not been supplied yet. Until it arrives the card
+says so.
+
+**Independent Test**: Before the workbook, every Scheduling agent's card reads "Commission plan not loaded yet".
+After it is built, each Scheduling bracket equals the workbook to the cent.
+
+**Acceptance Scenarios**:
+
+1. **Given** no Scheduling workbook, **When** a Scheduling agent opens the card, **Then** it says "Commission plan
+   not loaded yet" and shows no figure.
+2. **Given** the Scheduling workbook is supplied, **When** the model is generated, **Then** its brackets equal the
+   workbook's to the cent and the agent sees their projection.
+
+---
+
 ### Edge Cases
 
 - **Opt-in % on a band boundary.** The sheet lists "< 70 %", "71 % – 85 %", "86 % – 95 %" and "96 % – 100 %",
@@ -163,11 +190,12 @@ view.
   never read as 0 % and never triggers the −20 %. The card shows the commission before that adjustment and says it
   is not yet applied.
 - **Adjustments together.** For example, opt-in +8 % and premium −20 %. See Assumptions for how they combine.
-- **No December plan for the channel.** December's workbook hides the Predictive sheets. A Predictive,
-  Scheduling or unknown-channel agent sees "No December commission plan for your channel in the workbook", never
-  another channel's figure.
-- **Tenure.** Referrals and Digital each have one sheet, labelled Exp. Every agent on that channel uses it,
-  whatever their tenure. See Assumptions.
+- **Scheduling before its workbook arrives**, or an unknown channel. The agent sees "Commission plan not loaded
+  yet" (Scheduling) or "No commission plan for your channel" (unknown), never another channel's figure.
+- **Tenure.** Predictive is matched by tenure (Month 1 / Month 2 / Exp). Referrals and Digital each have one sheet,
+  labelled Exp, and every agent on those channels uses it, whatever their tenure. See Assumptions.
+- **An agent whose tenure is not on the roster**, on Predictive. Their card says the tenure is unknown and shows no
+  figure, because guessing a tenure would guess the bracket ladder.
 - **Download/Upsell agents in December.** Their sheet is hidden and still November's. A December agent on that plan
   sees "No December plan in the workbook", while November keeps paying them on November's sheet.
 - **Month boundary.** The VT month is the business month (26th → 25th, spec 071); the VAS month is the calendar
@@ -200,16 +228,16 @@ view.
 
 **Vehicle Tracking — new calculator**
 
-- **FR-007**: The VT plans MUST be generated from the VT workbook's VISIBLE sheets (December: Referrals · Exp,
-  Digital · Exp), with every bracket's SPD, FPD, fitments and commission equal to the workbook to the cent, and
-  fitment % and DD taken from the sheet. Hidden sheets (December: the three Predictive) are not in the month's model.
+- **FR-007**: The VT plans MUST be generated from ALL the VT workbook's sheets (December: Predictive Month 1 /
+  Month 2 / Exp, Referrals · Exp, Digital · Exp; hidden or not, Aarav 2026-12-01), with every bracket's SPD, FPD,
+  fitments and commission equal to the workbook to the cent, and fitment % and DD taken from the sheet.
 - **FR-008**: Commission MUST be computed the VAS way (see Clarifications), with fitments in place of premium: find the highest bracket whose fitments the agent's projected fitments reach, and pay
   projected fitments × that bracket's commission ÷ its fitments. Below the first bracket it pays R0. Above the top
   bracket it continues at the top bracket's rate. Like VAS, the projection is the month-to-date figure per worked
   day × the plan's dialling days.
 - **FR-009**: The calculator MUST apply each sheet's own adjustments to total comm earnings, as that sheet lists
-  them: insurance opt-in % and referral % on both December plans, and "under R189 … 20% … deducted" on Referrals ·
-  Exp only. It MUST name each adjustment it applied.
+  them: insurance opt-in % on all five December plans; referral % on Referrals · Exp and Digital · Exp; and "under
+  R189 … 20% … deducted" on the three Predictive plans and Referrals · Exp (not Digital · Exp). It MUST name each adjustment it applied.
 - **FR-010**: Agent Analytics MUST show a VT agent their own VT projected commission:
   - plan, fitments month to date, the bracket reached and the next bracket;
   - commission before and after adjustments.
@@ -223,9 +251,12 @@ view.
   for SPD or fitments, opt-in %, referral % and average premium, and MUST give the same figure as Agent Analytics
   for the same inputs.
 - **FR-013**: A VT team leader viewing one of their agents MUST see the same VT projected commission as the agent.
-- **FR-014**: Each VT plan MUST be matched from the agent's VT sub-campaign (Referral → Referrals · Exp, Digital →
-  Digital · Exp in December). An agent whose channel has no plan in the month's visible sheets (December:
-  Predictive, Scheduling) MUST see why, not a figure.
+- **FR-014**: Each VT agent MUST be matched to a plan from their roster sub-campaign and tenure: Predictive → Month
+  1 / Month 2 / Exp by tenure; Referral → Referrals · Exp; Digital → Digital · Exp. A Scheduling agent waits for the
+  Scheduling model (FR-018). An agent with no plan MUST see why, not a figure.
+- **FR-018**: Scheduling agents (incl. Senior Scheduler) MUST get a commission calculator built from the VT
+  Scheduling workbook when Aarav supplies it, under the same rules (generated, never retyped; a month prices on its
+  own model). Until then their card says "Commission plan not loaded yet".
 - **FR-015**: VT commission MUST NOT change any VAS figure, any VT score, or the VAS commission of a non-VT agent.
   Commission is shown, never scored.
 - **FR-016**: Every commission figure on every surface MUST be labelled a projection: what the workbook would pay
@@ -242,8 +273,8 @@ view.
 - **Commission model (per month)**: version (YYYY-MM), dialling days, source workbook, plans. A month always prices
   on its own model.
 - **VAS plan**: name, average premium, brackets (premium ex VAT → commission).
-- **VT plan**: channel (Referral, Digital; Predictive when a month's workbook shows it), tenure label from the
-  sheet, fitment %, DD, brackets
+- **VT plan**: channel (Predictive, Referral, Digital; Scheduling when its workbook arrives), tenure (Month 1,
+  Month 2, Exp), fitment %, DD, brackets
   (SPD → FPD → fitments → commission), and the adjustments that apply to it.
 - **Adjustment**: input (opt-in %, referral %, average premium), its bands, and each band's effect on total comm
   earnings (−20 %, +5 %, +8 %, +10 %).
@@ -255,7 +286,9 @@ view.
 ### Measurable Outcomes
 
 - **SC-001**: Every VAS and VT bracket in every calculator equals its workbook row to the cent (0 differences across
-  December's 4 VAS and 2 VT plans), and no hidden sheet appears in any calculator's December model.
+  December's 4 VAS and 5 VT plans). The hidden VAS Download/Upsell sheet is not in December's VAS model.
+- **SC-004b**: Every VT agent on Predictive, Referral or Digital with a known tenure sees a projected commission
+  figure. Every Scheduling agent sees "Commission plan not loaded yet" until the Scheduling workbook is built.
 - **SC-002**: For every month before December, every agent's projected commission is identical before and after the
   change (0 changed figures).
 - **SC-003**: For a grid covering every plan, every bracket and fitments or premium between brackets, Agent
@@ -274,8 +307,9 @@ view.
   +10 %. The sheet's printed gaps (70–71, 85–86, 95–96) are closed upward in favour of the agent.
 - **Referral %** is the agent's referral rate, as the referral team already reports it. Below 25 % → −20 %;
   otherwise no change.
-- **Tenure.** Referrals and Digital each have one sheet, headed Exp, so every agent on that channel uses it. This is
-  labelled on the card. If a later workbook adds a Month 1 or Month 2 sheet, the matching picks it up by tenure.
+- **Tenure.** Predictive is matched by the roster tenure (Month 1 / Month 2 / Exp, the same groups as VAS).
+  Referrals and Digital each have one sheet, headed Exp, so every agent on those channels uses it. This is labelled
+  on the card. If a later workbook adds a Month 1 or Month 2 sheet for them, the matching picks it up by tenure.
 - **R50 per fitment source.** The VT book records the seller of each fitted case. A VAS agent named as a seller is
   credited with that fitment, through the same CB-number join every other source uses (non-negotiable 7). Nothing
   is credited by name guessing.

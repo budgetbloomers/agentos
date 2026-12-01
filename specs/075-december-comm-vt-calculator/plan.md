@@ -13,7 +13,7 @@ There are three changes, and each follows spec 040's rule: brackets are **genera
    `VTEngine` attaches each agent's plan, projected fitments and commission, and the agent's VT card paints them.
    The page computes nothing (constitution I).
 3. **The stand-alone calculator.** `agent/reference/original-index.tsx`, the source shared with the Vercel
-   comms-calc app, gets December plus the two VT plans. The same maths runs on both surfaces, and a guard proves
+   comms-calc app, gets December plus the five VT plans. The same maths runs on both surfaces, and a guard proves
    they agree.
 
 ## Technical Context
@@ -51,16 +51,20 @@ No violations.
 
 ## Key decisions
 
-- **D1. Visible sheets only.** The generator reads `workbook.xml` sheet `state` and skips `hidden` sheets.
-  - December VAS: M1, M2, EXP_COURTESY, EXP_CUDDLE.
-  - December VT: REF_EXP, DIG_EXP.
-  - `EXP_DOWNUP` stays in November's pinned model only.
+- **D1. Sheets in the model.**
+  - **VAS: visible sheets only.** The generator reads each sheet's `state` and skips `hidden` ones. December is M1,
+    M2, EXP_COURTESY and EXP_CUDDLE; `EXP_DOWNUP` (hidden, still named Nov26) stays in November's pinned model only.
+  - **VT: every sheet, hidden or not** (Aarav, 2026-12-01). December is PRED_M1, PRED_M2, PRED_EXP, REF_EXP and
+    DIG_EXP.
+  - **Scheduling:** a separate workbook (User Story 5), generated the same way when supplied.
 - **D2. VT model location.** `specs/vt_engine_rules.json` gets `commission.models['2026-12']` with a dated
   `_changes[]` entry, and `VT_RULES` in `nicks_code/vt-engine.js` gets the same block (drift-checked by
   `verify-vt-rules`).
   - Each model holds:
     - `dd`;
-    - plans `{REF_EXP:{channel:'referral', fitPct:0.8, brackets:[{spd,fpd,fitments,comm}…]}, DIG_EXP:{…}}`;
+    - plans `{PRED_M1:{channel:'predictive', tenure:'M1', fitPct:0.7, brackets:[{spd,fpd,fitments,comm}…]}, …,
+      REF_EXP:{channel:'referral', tenure:'EXP', fitPct:0.8, …}, DIG_EXP:{…}}`;
+    - `planMatch` (predictive → by tenure, referral / digital → their EXP plan, scheduling → `pending`);
     - `adjust` (opt-in bands, referral band, premium floor), each listing the plans it applies to.
   - The model is keyed by **business month**, the VT digest's own month.
 - **D3. VT maths** = `commissionFor` with fitments in place of premium:

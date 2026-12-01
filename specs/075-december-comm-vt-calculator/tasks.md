@@ -43,13 +43,14 @@ view).
   - read the "Paid Per Fitment" row (label column A, value column C) into `out.perFitment`, refusing a value that differs between sheets;
   - `node tools/gen-comm-model.mjs December26` prints the PULSE and TSX shapes.
 - [ ] T006 Write a failing test in `nicks_code/diagnostics/verify-comm-model.mjs` for a new `readVt()`. For the December VT workbook it asserts:
-  - visible plans are exactly `REF_EXP` (fitPct 0.8) and `DIG_EXP` (fitPct 0.85), with `dd 20`;
+  - plans are exactly `PRED_M1` (fitPct 0.7), `PRED_M2` (0.8), `PRED_EXP` (0.8), `REF_EXP` (0.8) and `DIG_EXP` (0.85),
+    all five INCLUDING the three hidden Predictive sheets (Aarav 2026-12-01), with `dd 20`;
   - every bracket's `{spd, fpd, fitments, comm}` equals the sheet's A/B/C/D cells, `fpd = spd × fitPct` and `fitments = fpd × dd` to the cent (REF_EXP first row 2.5/2/40/2126.25; DIG_EXP first row 5/4.25/85/2500);
-  - adjustments are parsed from columns F/G: opt-in `<70% −0.2, 71–85% +0.05, 86–95% +0.08, 96–100% +0.10` on both plans; referral `<25% −0.2` on both; the premium floor `{under:189, deduct:0.2}` only on REF_EXP (D2 text "…will be deducted"), and NOT on DIG_EXP;
-  - the three Predictive sheets (hidden) are absent.
+  - adjustments are parsed from columns F/G: opt-in `<70% −0.2, 71–85% +0.05, 86–95% +0.08, 96–100% +0.10` on all five plans; referral `<25% −0.2` on REF_EXP and DIG_EXP only; the premium floor `{under:189, deduct:0.2}` (D2 text "…will be deducted") on PRED_M1/M2/EXP and REF_EXP, and NOT on DIG_EXP;
+  - PRED_M1 first row is 1.5/1.05/21/1499.59 and PRED_EXP last row is 4/3.2/64/11424.
 - [ ] T007 Make T006 pass: add `readVt(file)` to `tools/gen-comm-model.mjs`.
   - Plan key: `Referrals_*` → `REF_<TENURE>`, `Digital_*` → `DIG_<TENURE>`, `Predictive_*` → `PRED_<TENURE>`, where TENURE is `M1`/`M2`/`EXP` from the sheet name.
-  - Skip hidden sheets.
+  - Read EVERY sheet, hidden or not (spec FR-007; VAS keeps skipping hidden ones).
   - Parse adjustments from the F/G block: the band text becomes `{min,max}` with gaps closed upward (spec Assumptions: <70 → [0,70); 71–85 → [70,85]; 86–95 → (85,95]; 96–100 → (95,100]), and the premium-floor sentence becomes `{under, deduct}`.
   - Add a `--vt` output that prints the VT rule-book JSON block.
 
@@ -113,13 +114,19 @@ view).
   - paste the generator's block into `specs/vt_engine_rules.json` under `commission.models` keyed `'2026-12'` (business month), with a dated `_changes[]` entry citing spec 075 and the source workbook;
   - copy the same block into `VT_RULES.commission` in `nicks_code/vt-engine.js`.
 - [ ] T017 [US2] Write a new failing suite, `nicks_code/diagnostics/verify-vt-comm.mjs`, for a pure `VTComm` in `nicks_code/vt-engine.js`:
-  - (a) `planFor(agent)`: referral → REF_EXP and digital → DIG_EXP at every tenure; predictive / scheduling / unknown → `{plan:null, reason}`.
+  - (a) `planFor(agent)`:
+    - predictive + M1/M2/EXP → PRED_M1/PRED_M2/PRED_EXP;
+    - predictive with no known tenure → `{plan:null, reason:'tenure unknown'}`;
+    - referral → REF_EXP and digital → DIG_EXP at every tenure;
+    - scheduling → `{plan:null, pending:'scheduling', reason:'Commission plan not loaded yet'}`;
+    - unknown → `{plan:null, reason}`.
   - (b) `project(fitted, elapsed, workingDays)` = fitted ÷ elapsed × workingDays; elapsed 0 → null, never 0.
   - (c) `commission(plan, projFit)` = projFit × bracket.comm ÷ bracket.fitments for the highest bracket reached, 0 below the first, top-bracket rate above the top. Every bracket's exact fitments returns its comm to the cent (REF_EXP 40 → 2126.25; DIG_EXP 85 → 2500).
   - (d) `adjust(plan, base, {optIn, referral, avgPremium})`:
     - additive factors;
     - REF_EXP 48 fitments, opt-in 90, referral 30 → 5024.25 × 1.08;
     - DIG_EXP 85, opt-in 65 → 2500 × 0.8, with no premium rule;
+    - PRED_M1 28 fitments, opt-in 75, premium 180 → 2000 × (1 + 0.05 − 0.2), with no referral rule on Predictive;
     - REF_EXP premium 180 → −0.2;
     - each MISSING input applies nothing and is listed in `notApplied`;
     - band edges 69.9 / 70 / 85 / 85.1 / 95 / 95.1.
@@ -127,7 +134,7 @@ view).
 - [ ] T018 [US2] Make T017 pass: implement `VTComm` (planFor / project / commission / adjust) in `nicks_code/vt-engine.js`. It reads only `VT_RULES.commission.models[cycleKey]`; the business month comes from the one cycle definition. Export it on the engine object for the page and the suite.
 - [ ] T019 [US2] Write a failing test in `nicks_code/diagnostics/verify-vt-digest.mjs`. For the fixture in `nicks_code/diagnostics/vt-digest-fixture.mjs`, each agent row in `digest()` carries `comm:{plan, reason?, fitted, projFit, bracket, next, base}`:
   - the values equal `VTComm` on that agent's MTD fitted and the model's working days;
-  - a Predictive agent carries `{plan:null, reason}`;
+  - a Predictive Month 1 agent carries PRED_M1 and a Scheduling agent carries `{plan:null, pending:'scheduling'}`;
   - adding `comm` leaves every score byte-identical (rating untouched).
 - [ ] T020 [US2] Make T019 pass: in `nicks_code/vt-engine.js` `model()` / `digestRow()`, attach `comm` per agent from `VTComm`, and publish `commission.models[cycleKey]` adjustments once at digest level (`digest().commRules`), not per agent.
 - [ ] T021 [US2] Write a failing test in `nicks_code/diagnostics/verify-vt-portal.mjs`. The VT portal payload served by `worker/src/vt.mjs` passes `comm` and `commRules` through unchanged (no arithmetic), and a non-VT agent's payload has neither.
@@ -136,7 +143,7 @@ view).
   - the VT card shows the "Projected commission" block with plan, projected fitments, bracket, "N more fitments to R…", and commission before/after;
   - entering opt-in 90 and referral 30 changes the after-figure to exactly the engine's `adjust`;
   - empty inputs show "not applied yet";
-  - a Predictive agent sees the "No December commission plan for your channel" sentence;
+  - a Predictive Month 2 agent sees PRED_M2's bracket and a Scheduling agent sees "Commission plan not loaded yet";
   - no VAS commission card is shown to a VT agent.
 - [ ] T024 [US2] Make T023 pass in `agent/vt-view.js`. Add the commission block to `cardHTML` and the what-if inputs. Call the inlined `VTComm.adjust` (the same source as the engine, inlined by `tools/prepare-site.js`'s generic inliner via `<script src="../nicks_code/vt-engine.js" data-inline>` or the existing VT include). Paint only, and label the block "Projection: what the December workbook would pay on your figures so far".
 
@@ -148,15 +155,15 @@ view).
 
 **Goal**: the comms-calc app offers Referrals · Exp and Digital · Exp with fitments and adjustment inputs, and matches Agent Analytics.
 
-- [ ] T025 [US3] Write a failing test in `nicks_code/diagnostics/verify-agent-analytics.mjs`. For a grid of plan ∈ {REF_EXP, DIG_EXP} × fitments 0…200 step 1 × optIn {—, 60, 70, 85, 90, 99} × referral {—, 20, 30} × premium {—, 180, 200}:
+- [ ] T025 [US3] Write a failing test in `nicks_code/diagnostics/verify-agent-analytics.mjs`. For a grid of plan ∈ {PRED_M1, PRED_M2, PRED_EXP, REF_EXP, DIG_EXP} × fitments 0…200 step 1 × optIn {—, 60, 70, 85, 90, 99} × referral {—, 20, 30} × premium {—, 180, 200}:
   - the VT function in `agent/reference/original-index.tsx` equals `VTComm` to the cent;
   - its bracket table equals the VT rule book.
 - [ ] T026 [US3] Make T025 pass in `agent/reference/original-index.tsx`:
-  - add a "Vehicle Tracking" section in the plan picker (REF_EXP, DIG_EXP) with VT_BRACKETS pasted from `gen-comm-model --vt`;
+  - add a "Vehicle Tracking" section in the plan picker (PRED_M1, PRED_M2, PRED_EXP, REF_EXP, DIG_EXP) with VT_BRACKETS pasted from `gen-comm-model --vt`;
   - inputs: completed days, total days, fitments so far, opt-in %, referral %, average premium;
   - the same projection, bracket and adjustment logic as `VTComm`;
   - each adjustment shown on its own line.
-- [ ] T027 [US3] Deploy the stand-alone app by the steps recorded in `quickstart.md` (T003). Check the deployed page reads "December 2026" and offers the two VT plans.
+- [ ] T027 [US3] Deploy the stand-alone app by the steps recorded in `quickstart.md` (T003). Check the deployed page reads "December 2026" and offers the five VT plans.
 
 ---
 
@@ -167,7 +174,14 @@ view).
 
 ---
 
-## Phase 7: Polish & cross-cutting
+## Phase 7: User Story 5 — Scheduling agents (P3, BLOCKED on the VT Scheduling workbook from Aarav)
+
+- [ ] T033 [US5] When Aarav supplies the VT Scheduling workbook: copy it to `../reference/docs/` and record its sha256 in `plan.md` D6. Read every sheet (incl. Senior Scheduler), and add the shapes it uses to `readVt()` in `tools/gen-comm-model.mjs`, with failing tests first in `nicks_code/diagnostics/verify-comm-model.mjs`.
+- [ ] T034 [US5] Add the Scheduling plans to `commission.models['2026-12']` in `specs/vt_engine_rules.json` and `VT_RULES` (dated `_changes[]`). Change `planFor` scheduling from `pending` to the plan by role/tenure, with tests in `nicks_code/diagnostics/verify-vt-comm.mjs` (Scheduling agent sees a figure; the "not loaded yet" state stays covered for a month with no Scheduling model).
+
+---
+
+## Phase 8: Polish & cross-cutting
 
 - [ ] T030 [P] Add `verify-vt-comm` to the credential-free suite list in `.github/workflows/verify.yml`, and to `specs/071-vehicle-tracking-analytics/deploy-checklist.md`'s VT guards list.
 - [ ] T031 [P] Update CLAUDE.md non-negotiable 16 (one sentence: VT commission model in the VT rule book, business-month keyed, `VTComm` the only maths, visible sheets only) and the comms-calculator note in spec 040's successor, through a `brain/Decisions/` page for a human to approve (the agent does not edit CLAUDE.md on its own initiative, per CONSTRAINTS.md).
@@ -184,6 +198,7 @@ view).
 - **US2 (T015–T024)**: needs Phase 2. Independent of US1 except that both touch `verify-agent-analytics.mjs`; they edit different sections.
 - **US3 (T025–T027)**: needs T016 (VT rule book) and T018 (`VTComm`).
 - **US4 (T028–T029)**: needs US2.
+- **US5 (T033–T034)**: needs US2, and is blocked until the VT Scheduling workbook arrives. Its "not loaded yet" state already ships with US2 (T017/T023).
 - **Polish**: last.
 
 ### Parallel opportunities
