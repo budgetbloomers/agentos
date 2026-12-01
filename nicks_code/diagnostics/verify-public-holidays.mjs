@@ -38,7 +38,11 @@ console.log('\nA · THE CALENDAR IS COMPUTED, CORRECT AND MIRRORED');
 const pb = block(PULSE), ab = block(AGENT);
 ok('PULSE carries the marked calendar block', !!pb);
 ok('Agent Analytics carries the marked calendar block', !!ab);
-ok('the two blocks are byte-identical (no second copy to drift)', pb && pb === ab);
+/* compared with line endings normalised (2026-12-01): nicks_code/index.html is CRLF in git and agent/index.html is LF,
+   so a raw comparison failed on every run while the two calendars were identical — the same fix the composite-core,
+   vt-periods and vt-health mirror guards needed. Any real difference in the CODE still fails here. */
+const eol = (s) => s && s.replace(/\r\n/g, '\n');
+ok('the two blocks are identical, line endings aside (no second copy to drift)', !!pb && eol(pb) === eol(ab));
 ok('neither page carries the old hand-typed SA_HOLIDAYS table any more', !/SA_HOLIDAYS\s*=\s*(new Set|\{)/.test(PULSE) && !/SA_HOLIDAYS\s*=\s*(new Set|\{)/.test(AGENT));
 const saHolidaysFor = pb ? new Function(pb + ';return saHolidaysFor;')() : () => [];
 /* the tables the function replaced — observed dates, as they stood in both pages on 2026-09-25 */
