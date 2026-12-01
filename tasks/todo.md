@@ -128,12 +128,12 @@ agentos side, add one `brain/log.md` line and one `brain/graph-memory` save-resu
 
 **Acceptance criteria:**
 - [x] No stale "until he decides" note remains (`grep -rn "until he decides" src` is empty)
-- [ ] (waiting on push access) PR body: what changed, the per-document table, screenshots, "Nick to confirm before deploy"
+- [x] PR body (budgetbloomers/coaching-hub#2, merged a7eb942 on 2026-12-01): what changed, the per-document table, screenshots, "Nick to confirm before deploy"
 - [x] `npm run lint`, `npm run build`, `npm test` green on the branch
 
 **Verification:**
 - [x] CI-equivalent run locally (npm test 35/35, build, lint = baseline 27)
-- [ ] PR link given to Aarav (waiting on push access)
+- [x] PR link given to Aarav: budgetbloomers/coaching-hub#2
 
 **Dependencies:** Task 5
 

@@ -48,7 +48,7 @@ plain address, and `… t/a The ChatterBox • Reg. No. … • 203 Sunford Driv
 
 ## Status (2026-12-01)
 
-Built on Hub branch `feat/doc-branding-chatterbox` (6 commits, `8fbdeec`..`e96affa`), not yet pushed: needs write access to budgetbloomers/coaching-hub. Task 5 needed no code (html2canvas already waits for images). Added during the build: the rule under each logo, as the source draws it.
+Shipped 2026-12-01: budgetbloomers/coaching-hub#2 merged to main as `a7eb942` after the /ship review (code review APPROVE, security clean, +3 tests → 38). Production deploy is Vercel project aaravs-projects/coaching-hub — confirm it on the live Hub. Task 5 needed no code (html2canvas already waits for images). Added during the build: the rule under each logo, as the source draws it.
 
 ## Task list
 
