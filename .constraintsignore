@@ -1,0 +1,3 @@
+# Paths the floor guard's pattern checks skip (prefixes). Each entry is a reviewed decision.
+tools/floor-guard.mjs   # defines the suppression/stub/skip patterns, so it must spell them out
+.claude/skills/         # vendored third-party skills (addyosmani/agent-skills, graphify)

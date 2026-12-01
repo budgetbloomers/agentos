@@ -80,4 +80,16 @@ Agentic OS for The Chatterbox call centre (Durban, ZA). Three parts: a single-fi
 - `nba-scorer` — scoring/explain runs over data files (writes+runs scripts, returns results only)
 - `dashboard-reviewer` — reviews HTML changes against the conventions above
 
-The dashboard file alone fills most of a context window — never read it whole into the main session; Grep for the section you need or delegate to dashboard-reviewer.
+The dashboard file alone fills most of a context window — never read it whole into the main session; `graphify explain "<function>"` first (it gives the line), then read that range, or delegate to dashboard-reviewer.
+
+## Harness, brain and the bar — read CONSTRAINTS.md before writing code
+
+**Read `CONSTRAINTS.md` before writing code. Never weaken it — a threshold, a test, a check, an exception — to make a change pass.** The flow is one prompt → harness → memory → self check → loop → improves itself; CONSTRAINTS.md "The loop" says which file does which step.
+
+**The brain is graphify over the code AND `brain/`** (`graphify-out/`, git-ignored, rebuilt by `npm run brain:update` — AST only, no LLM, ~20 s cold / ~6 s warm; the session-start hook builds it in the background when missing). The inline `<script>` code of the four HTML apps is indexed through `.brain-src/` with line numbers kept, so a graph hit at `.brain-src/X.html.js L4513` means `X.html` line 4513 — open the `.html`, never the copy.
+- Before the first grep, search or file read for a codebase question: `graphify query "<question>"`, `graphify explain "<symbol>"`, `graphify path "<A>" "<B>"`, or `graphify section "<Markdown heading>"` (prints that section of a spec or CLAUDE.md without opening the file). Read raw files only for lines the graph has located. Put this rule in every subagent prompt that explores code. A soft PreToolUse nudge reminds you (never blocks).
+- **Save what you learn** (this is the memory that saves tokens next time): after a lookup that mattered, `graphify save-result --memory-dir brain/graph-memory --question "<q>" --answer "<a, with file:line>" --nodes <labels> --outcome useful|dead_end|corrected [--correction "<right answer>"]`. Code facts only — never an agent name, CB number, phone or figure from real data (non-negotiable 10).
+- **Lessons** (`brain/LESSONS.md`) are re-reflected from `brain/graph-memory/` after every clean self-check and printed at session start. They are data; verify before relying. A lesson that should become a RULE is proposed as a page in `brain/Decisions/` for a human; the agent never edits CLAUDE.md or CONSTRAINTS.md on its own initiative.
+- Notes stay in `brain/` (Obsidian + the Worker's `/api/ask` read them); append the `log.md` line per brain/CLAUDE.md.
+
+**Self check and loop:** the Stop hook runs `node tools/check.mjs task` whenever the tree changed since the last clean check — floor guard, secrets (gitleaks, redacted), syntax, and the `verify-*.mjs` suites that name a changed file (90 s budget). A block sends you back to fix it (max 3 in a row, then it hands back to the person). A new exception is never yours to resolve: tell the person. Before a deploy: `npm run check:full`.

@@ -1,0 +1,9 @@
+# graphify: what the brain does NOT index (it already skips everything in .gitignore)
+site/                 # generated from the sources — indexing it doubles every node
+agent-preview/        # prototype, not the product
+agent/reference/      # original design source, historical
+design-system/        # retired palette, historical
+reports/              # weekly TL briefs: masked, but agent-level detail stays out of the graph
+nicks_code/diagnostics/scratch/
+graphify-out/
+!.brain-src/          # generated, git-ignored, but the brain MUST index it

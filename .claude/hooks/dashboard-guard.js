@@ -35,7 +35,12 @@ else {
 
 // 2. Graduated R2A engine must remain present with the -10 cap
 if (!/function\s+cfTier\s*\(/.test(html)) problems.push('cfTier() missing — the graduated critical-fail tier engine (R2A-1/-2/-3, higher of count/rate band) must not be removed.');
-if (!/pen3',\s*10\)|pen3",\s*10\)/.test(html)) problems.push('R2A-3 penalty cap of 10 not found — the composite penalty must stay capped at −10 (never per-fail multipliers).');
+// The cap is the pen3 rule value (CLAUDE.md non-negotiable 3): a tier value, never per-fail, at most
+// 10 — and 0 in both engines since 2026-09-11 ("nba priority rules must not affect the agent scores").
+// The old check looked for the literal 10 and so blocked every dashboard edit after that change.
+const pen3 = html.match(/['"]pen3:(\d+(?:\.\d+)?)['"]/);
+if (!pen3) problems.push('pen3 rule not found in nbaThresholds — the R2A-3 penalty must stay a live-editable tier value.');
+else if (parseFloat(pen3[1]) > 10) problems.push('R2A-3 penalty pen3 is ' + pen3[1] + ' — the composite penalty is capped at 10 (and 0 since 2026-09-11).');
 
 // 3. Decision ladder must remain a single-primary-NBA function
 if (!/function\s+acNBA\s*\(/.test(html)) problems.push('acNBA() missing — the fixed-order decision ladder must stay in code.');

@@ -2,5 +2,12 @@
   "name": "chatterbox-agentos",
   "version": "1.0.0",
   "private": true,
-  "description": "Chatterbox AgentOS — analytics suite (Cloudflare Pages + Worker + Supabase). No npm deps; this file only marks the package root for tooling."
+  "description": "Chatterbox AgentOS — analytics suite (Cloudflare Pages + Worker + Supabase). No npm deps; scripts below are the harness (CONSTRAINTS.md).",
+  "scripts": {
+    "check:fast": "node tools/check.mjs fast",
+    "check:task": "node tools/check.mjs task",
+    "check:full": "node tools/check.mjs full",
+    "check:guard": "node tools/floor-guard.mjs",
+    "brain:update": "node tools/brain-build.mjs"
+  }
 }

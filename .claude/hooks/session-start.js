@@ -35,3 +35,34 @@ try {
     console.log('\n## KB state overlay has recorded entries — check chatterbox-kb/context/kb-state.md before quoting pack facts.');
   }
 } catch (e) { /* overlay optional */ }
+
+// ---- Harness: the bar and the brain (CONSTRAINTS.md; graphify over brain/ + code) ----
+try {
+  fs.accessSync(path.join(root, 'CONSTRAINTS.md'));
+  console.log('\n## Harness: read CONSTRAINTS.md before writing code; never weaken it to make a change pass. The Stop hook runs `node tools/check.mjs task` and sends you back on a block.');
+} catch (e) { console.log('\n[session-start] CONSTRAINTS.md missing — the quality bar has no record.'); }
+
+// Lessons the agent taught itself (graphify reflect over brain/graph-memory/), shortest form.
+try {
+  const lessons = fs.readFileSync(path.join(root, 'brain', 'LESSONS.md'), 'utf8')
+    .split('\n').filter((l) => /^- /.test(l)).slice(0, 12);
+  if (lessons.length) console.log('\n## Brain lessons (brain/LESSONS.md — verify before relying)\n' + lessons.join('\n'));
+} catch (e) { /* no lessons yet */ }
+
+// The graph is git-ignored (rebuildable in ~20 s, AST only, no LLM). Build it in the background
+// when missing so a fresh container gets a brain without delaying the session.
+try {
+  const { spawnSync, spawn } = require('child_process');
+  const win = process.platform === 'win32';
+  const hasGraphify = !spawnSync('graphify', ['--help'], { shell: win, timeout: 8000 }).error;
+  const hasGraph = fs.existsSync(path.join(root, 'graphify-out', 'graph.json'));
+  if (!hasGraphify) {
+    console.log('\n[brain] graphify is not installed — graph-first lookups unavailable. Install: pip install "graphifyy[sql]" then npm run brain:update');
+  } else if (!hasGraph) {
+    const child = spawn(process.execPath, [path.join(root, 'tools', 'brain-build.mjs')], { cwd: root, detached: true, stdio: 'ignore' });
+    child.unref();
+    console.log('\n[brain] graph missing — building it in the background (npm run brain:update). Query it with `graphify query "<question>"` once graphify-out/graph.json exists.');
+  } else {
+    console.log('\n[brain] graph ready: `graphify query|explain|path|section` before grep or reading big files (CLAUDE.md "Brain").');
+  }
+} catch (e) { /* never break session start */ }
