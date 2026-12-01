@@ -98,6 +98,24 @@ ok(r.status === 200 && !r.j.scorecard && r.j.notReported && r.j.notReported.why 
 r = await get(userRow({ username: 'cb9203', role: 'agent', cb: 'CB9203' }), '/api/portal/overview');
 ok(r.j.notReported === null, 'a VAS agent with no data (why:\'nodata\') is unchanged: notReported stays null', JSON.stringify(r.j.notReported));
 
+head('S1b · the VT commission (spec 075) rides through untouched — the Worker computes nothing');
+{
+  /* lend December's model to the fixture's cycle for this check only, as verify-vt-comm does */
+  const DEC = ENG.VT_RULES.commission.models['cycle-2026-12'];
+  ENG.VT_RULES.commission.models[CYCLE] = DEC; let VC; try { VC = vtDigest(); } finally { delete ENG.VT_RULES.commission.models[CYCLE]; }
+  publish({ live: VC });
+  const a = await get(U.vtAgent, '/api/portal/overview');
+  const want = VC.agents.find((x) => x.code === 'CB9101').comm;
+  ok(a.status === 200 && a.j.me && !!want && JSON.stringify(a.j.me.comm) === JSON.stringify(want), 'a VT agent\'s own row carries their commission exactly as the engine published it', JSON.stringify(a.j.me && a.j.me.comm));
+  ok(!!a.j.vtComm && JSON.stringify(a.j.vtComm) === JSON.stringify(VC.vtComm) && !!a.j.vtComm.plans.DIG_EXP, 'the payload frame carries the month\'s VT commission model (vtComm) unchanged — the card needs its bands for the what-ifs', JSON.stringify(a.j.vtComm && { cycle: a.j.vtComm.cycle }));
+  ok(!('comm' in a.j), 'still no top-level comm on a VT answer (that key is the VAS commission model)');
+  const v = await get(U.vasAgent, '/api/portal/overview');
+  ok(v.status === 200 && !('vtComm' in v.j), 'a VAS agent\'s answer carries no VT commission');
+  const t = await get(U.tlTwoByName, '/api/portal/vt/agent?cb=CB9102');
+  ok(t.status === 200 && JSON.stringify(t.j.me.comm) === JSON.stringify(VC.agents.find((x) => x.code === 'CB9102').comm) && !!t.j.vtComm, 'a team leader opening their agent sees the same commission the agent sees', t.t.slice(0, 160));
+  publish();
+}
+
 head('S2 · scopes come from the session');
 publish({ assign: ASSIGN_VT });
 r = await get(U.vtAgent, '/api/portal/vt/overview?cb=CB9102');

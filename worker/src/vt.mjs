@@ -327,7 +327,9 @@ export function vtScope(user, d, cmCtx) {
 const frame = (d) => ({ scorecard: 'vt', period: d.period, updatedAt: d.updatedAt || null, empty: d.empty === true || undefined,
   version: d.version, workingDays: d.workingDays, workingDaysElapsed: d.workingDaysElapsed, trackFrom: d.trackFrom || null,
   weeks: d.weeks || [], dates: d.dates || [], dayCols: d.dayCols || null, drivers: d.drivers || [], minima: d.minima || null,
-  gaps: d.gaps || null, budgets: d.budgets ? { cycle: d.budgets.cycle, fitment: d.budgets.fitment, missed: d.budgets.missed, hrsShare: d.budgets.hrsShare } : null });
+  gaps: d.gaps || null, budgets: d.budgets ? { cycle: d.budgets.cycle, fitment: d.budgets.fitment, missed: d.budgets.missed, hrsShare: d.budgets.hrsShare } : null,
+  /* spec 075: the month's VT commission model as the engine published it (plans, bands) — passed through, never computed here */
+  vtComm: d.vtComm || null });
 const portalFloor = (fl, staff) => {
   if (!fl) return null;
   if (staff || !fl.unmatched) return fl;

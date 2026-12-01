@@ -1874,7 +1874,7 @@ function digest(M, opts) {
   var cm = VTComm.modelFor(M.cycle || (M.period && M.period.key) || ''), commBlock = cm
     ? { cycle: cm.cycle, carried: cm.carried, source: cm.model.source, dd: cm.model.dd, plans: cm.model.plans, pending: cm.model.pending || [] }
     : { model: null };
-  return { scorecard: 'vt', version: R.version, rulesVersion: R.version, period: M.period, empty: empty, updatedAt: opts.updatedAt || null, comm: commBlock,
+  return { scorecard: 'vt', version: R.version, rulesVersion: R.version, period: M.period, empty: empty, updatedAt: opts.updatedAt || null, vtComm: commBlock,
     workingDays: M.workingDays, workingDaysElapsed: M.workingDaysElapsed, trackFrom: M.trackFrom, weeks: M.weeks, dates: M.dates, drivers: driversOnce(),
     agents: compact(M.agents.map(digestRow)), notRated: M.notRated, tlAgg: compact(M.tlAgg), subAgg: compact(M.subAgg), leadAgg: compact(M.leadAgg),
     floor: compact(M.floor), budgets: M.budgets, gaps: M.gaps || null, dayCols: DAY_COLS, minima: { cases: R.rating.minCases, trackedDays: R.rating.minTrackedDays, floor: R.rating.floor } };

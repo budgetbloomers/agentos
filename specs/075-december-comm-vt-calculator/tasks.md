@@ -140,8 +140,8 @@ view).
   - a Predictive Month 1 agent carries PRED_M1 and a Scheduling agent carries `{plan:null, pending:'scheduling'}`;
   - adding `comm` leaves every score byte-identical (rating untouched).
 - [x] T020 [US2] Make T019 pass: in `nicks_code/vt-engine.js` `model()` / `digestRow()`, attach `comm` per agent from `VTComm`, and publish `commission.models[cycleKey]` adjustments once at digest level (`digest().commRules`), not per agent.
-- [ ] T021 [US2] Write a failing test in `nicks_code/diagnostics/verify-vt-portal.mjs`. The VT portal payload served by `worker/src/vt.mjs` passes `comm` and `commRules` through unchanged (no arithmetic), and a non-VT agent's payload has neither.
-- [ ] T022 [US2] Make T021 pass in `worker/src/vt.mjs` (portal route): pass `row.comm` and `digest.commRules` through to the agent payload.
+- [x] T021 [US2] Write a failing test in `nicks_code/diagnostics/verify-vt-portal.mjs`. The VT portal payload served by `worker/src/vt.mjs` passes `comm` and `commRules` through unchanged (no arithmetic), and a non-VT agent's payload has neither.
+- [x] T022 [US2] Make T021 pass in `worker/src/vt.mjs` (portal route): pass `row.comm` and `digest.commRules` through to the agent payload.
 - [ ] T023 [US2] Write a failing Playwright check in `nicks_code/diagnostics/verify-vt-comm.mjs` (page half, stubbed Worker like `verify-vt-portal`). For a fictional CB9101-style Referral agent:
   - the VT card shows the "Projected commission" block with plan, projected fitments, bracket, "N more fitments to R…", and commission before/after;
   - entering opt-in 90 and referral 30 changes the after-figure to exactly the engine's `adjust`;

@@ -96,13 +96,13 @@ console.log('\nF · the digest carries each agent\'s commission — the engine d
   const FX = await import('./vt-digest-fixture.mjs');
   const strip = (d) => JSON.stringify(d.agents.map((x) => ({ code: x.code, rating: x.rating })));
   const D0 = FX.vtDigest();                                     // November business month: no commission model yet
-  ok('no model for the cycle → the digest says so (comm.model null), and no agent row carries a figure', !!D0.comm && D0.comm.model === null
-    && D0.agents.every((x) => x.comm && x.comm.base === undefined && /no commission workbook/i.test(x.comm.reason || '')), JSON.stringify(D0.comm));
+  ok('no model for the cycle → the digest says so (comm.model null), and no agent row carries a figure', !!D0.vtComm && D0.vtComm.model === null
+    && D0.agents.every((x) => x.comm && x.comm.base === undefined && /no commission workbook/i.test(x.comm.reason || '')), JSON.stringify(D0.vtComm));
   const DEC = E.VT_RULES.commission.models['cycle-2026-12'];
   E.VT_RULES.commission.models[FX.CYCLE] = DEC;               // lend December's model to the fixture's cycle (this process only)
   let D1; try { D1 = FX.vtDigest(); } finally { delete E.VT_RULES.commission.models[FX.CYCLE]; }
-  ok('the digest names the model once (cycle, carried, source, the plans the card needs)', !!D1.comm && D1.comm.cycle === FX.CYCLE && D1.comm.carried === false
-    && D1.comm.source === DEC.source && JSON.stringify(Object.keys(D1.comm.plans || {}).sort()) === JSON.stringify(Object.keys(DEC.plans).sort()), JSON.stringify(D1.comm && { cycle: D1.comm.cycle, carried: D1.comm.carried }));
+  ok('the digest names the model once (cycle, carried, source, the plans the card needs)', !!D1.vtComm && D1.vtComm.cycle === FX.CYCLE && D1.vtComm.carried === false
+    && D1.vtComm.source === DEC.source && JSON.stringify(Object.keys(D1.vtComm.plans || {}).sort()) === JSON.stringify(Object.keys(DEC.plans).sort()), JSON.stringify(D1.vtComm && { cycle: D1.vtComm.cycle, carried: D1.vtComm.carried }));
   ok('adding commission moves no rating, driver or score (byte-identical)', strip(D0) === strip(D1));
   const by = Object.fromEntries(D1.agents.map((x) => [x.code, x]));
   const want = { CB9101: 'DIG_EXP', CB9105: 'DIG_EXP', CB9102: 'REF_EXP', CB9103: 'PRED_M1' };
