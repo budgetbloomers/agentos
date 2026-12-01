@@ -35,7 +35,7 @@ Stages, in order. Each stage says how to undo it:
    verify-tab-guard verify-server-grants verify-agent-analytics verify-saturday-rule verify-rule-constants verify-save-acks
    verify-wimpy-removal verify-wimpy-service-drift`, plus `CBX_EMPTY_FIXTURE=1 node …/verify-agent-card.mjs`.
 3. Every VT suite must be green. These are the "Vehicle Tracking suites" step of `.github/workflows/verify.yml`:
-   `verify-tracker-removed verify-grant-tabs-071 verify-audit-permissions-071 verify-vt-rules verify-vt-periods
+   `verify-tracker-removed verify-grant-tabs-071 verify-audit-permissions-071 verify-vt-rules verify-vt-comm verify-vt-periods
    verify-vt-rating verify-vt-engine verify-vt-oracle verify-vt-db verify-vt-worker verify-vt-station verify-vt-isolation
    verify-vt-build verify-vt-pages verify-vt-digest verify-vt-portal verify-vt-vas-golden verify-vt-station-fixes
    verify-vt-health verify-vt-validate verify-vt-tabs verify-vt-bi-two-files`, plus `CBX_VT_FIXTURE=1 node …/verify-agent-card.mjs`.

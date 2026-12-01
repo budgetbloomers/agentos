@@ -186,9 +186,9 @@ view).
 
 ## Phase 8: Polish & cross-cutting
 
-- [ ] T030 [P] Add `verify-vt-comm` to the credential-free suite list in `.github/workflows/verify.yml`, and to `specs/071-vehicle-tracking-analytics/deploy-checklist.md`'s VT guards list.
-- [ ] T031 [P] Update CLAUDE.md non-negotiable 16 (one sentence: VT commission model in the VT rule book, business-month keyed, `VTComm` the only maths, visible sheets only) and the comms-calculator note in spec 040's successor, through a `brain/Decisions/` page for a human to approve (the agent does not edit CLAUDE.md on its own initiative, per CONSTRAINTS.md).
-- [ ] T031b [P] Save the lookups that mattered: `graphify save-result --memory-dir brain/graph-memory …` (generator, `COMM_RULES` location, `VTComm`), plus one `brain/log.md` line.
+- [x] T030 [P] Add `verify-vt-comm` to the credential-free suite list in `.github/workflows/verify.yml`, and to `specs/071-vehicle-tracking-analytics/deploy-checklist.md`'s VT guards list.
+- [x] T031 [P] Update CLAUDE.md non-negotiable 16 (one sentence: VT commission model in the VT rule book, business-month keyed, `VTComm` the only maths, visible sheets only) and the comms-calculator note in spec 040's successor, through a `brain/Decisions/` page for a human to approve (the agent does not edit CLAUDE.md on its own initiative, per CONSTRAINTS.md).
+- [x] T031b [P] Save the lookups that mattered: `graphify save-result --memory-dir brain/graph-memory …` (generator, `COMM_RULES` location, `VTComm`), plus one `brain/log.md` line.
 - [ ] T032 Run `npm run check:full` (CONSTRAINTS.md) and the /deploy skill's checks. Then `node tools/prepare-site.js` and confirm `site/` builds with the VT card inlined. Deploy (Pages + digest republish) per the /deploy skill.
 
 ---

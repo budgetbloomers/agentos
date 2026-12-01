@@ -83,7 +83,7 @@ jobs:
         run: |
           set -e
           for t in verify-tracker-removed verify-grant-tabs-071 verify-audit-permissions-071 \
-                   verify-vt-rules verify-vt-periods verify-vt-rating verify-vt-engine verify-vt-oracle \
+                   verify-vt-rules verify-vt-comm verify-vt-periods verify-vt-rating verify-vt-engine verify-vt-oracle \
                    verify-vt-views verify-vt-report-oracle verify-vt-export \
                    verify-vt-db verify-vt-worker verify-vt-station verify-vt-isolation verify-vt-build verify-vt-pages \
                    verify-vt-digest verify-vt-portal verify-vt-vas-golden verify-vt-station-fixes \
