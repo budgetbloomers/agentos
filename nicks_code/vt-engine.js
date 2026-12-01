@@ -1613,6 +1613,17 @@ function rosterFor(roster, key) {
 /* model(book, roster | rosterByCycle, {asOf, cycleKey, isDataOnlyDay, aliases}) → the VT model of one
    business month: every spec §5 column at agent / team leader / sub-campaign / lead source / floor
    for MTD, each week and each day, plus each agent's rating. */
+function commRow(row, totalDays, cycleKey) {
+  var m = VTComm.modelFor(cycleKey);
+  if (!m) return { plan: null, reason: 'No commission workbook is loaded for this month' };
+  var pf = VTComm.planFor({ sub: row.sub, tenure: row.tenure }, m.model);
+  if (!pf.key) { var o = { plan: null, reason: pf.reason }; if (pf.pending) o.pending = pf.pending; return o; }
+  var fitted = row.mtd ? row.mtd.fitDone : null, proj = VTComm.project(fitted, row.workingDays, totalDays), c = VTComm.commission(pf.plan, proj);
+  var brief = function (b) { return b ? { spd: b.spd, fitments: b.fitments, comm: b.comm } : null; };
+  return { plan: pf.key, fitted: fitted, elapsed: row.workingDays, workingDays: totalDays, projFit: proj,
+    base: c ? c.comm : null, bracket: c ? brief(c.bracket) : null,
+    next: c && c.next ? { spd: c.next.spd, fitments: c.next.fitments, comm: c.next.comm, toGo: Math.max(0, Math.ceil(c.next.fitments - (fitted || 0))) } : null };
+}
 function model(book, roster, opts) {
   opts = opts || {};
   var latest = null; for (var cn0 in book.cases) latest = maxD(latest, book.cases[cn0].lastSeen);
@@ -1669,6 +1680,9 @@ function model(book, roster, opts) {
       workingDays: wdays, trackedDays: wdays, mtd: W.mtd, weeks: W.weeks, days: W.days, leads: leads, leadWeeks: leadWeeks, leadDays: leadDays };
     row.rating = rating(row, { cycleKey: cyc.key, asOf: asOf, vas: opts.vas || null, vasRow: vasOf(a.code, opts.vas, cyc.from, asOf, W.days),
       conv: convFor, dataDays: wd(cyc.from, asOf) });
+    /* COMMISSION (spec 075): fitments DONE this business month (the workbook's "Fitments"), projected over the agent's own
+       working days (start → cycle end), priced by VTComm. Shown, never scored — rating above is untouched. */
+    row.comm = commRow(row, wd(start, cyc.to), cyc.key);
     row.rated = row.rating.rated;
     return row;
   });
@@ -1857,7 +1871,10 @@ function digestRow(a) {
 function digest(M, opts) {
   opts = opts || {};
   var fl = M.floor && M.floor.mtd, empty = !(fl && fl.sales > 0) && !M.agents.some(function (a) { return a.mtd && a.mtd.sales > 0; });
-  return { scorecard: 'vt', version: R.version, rulesVersion: R.version, period: M.period, empty: empty, updatedAt: opts.updatedAt || null,
+  var cm = VTComm.modelFor(M.cycle || (M.period && M.period.key) || ''), commBlock = cm
+    ? { cycle: cm.cycle, carried: cm.carried, source: cm.model.source, dd: cm.model.dd, plans: cm.model.plans, pending: cm.model.pending || [] }
+    : { model: null };
+  return { scorecard: 'vt', version: R.version, rulesVersion: R.version, period: M.period, empty: empty, updatedAt: opts.updatedAt || null, comm: commBlock,
     workingDays: M.workingDays, workingDaysElapsed: M.workingDaysElapsed, trackFrom: M.trackFrom, weeks: M.weeks, dates: M.dates, drivers: driversOnce(),
     agents: compact(M.agents.map(digestRow)), notRated: M.notRated, tlAgg: compact(M.tlAgg), subAgg: compact(M.subAgg), leadAgg: compact(M.leadAgg),
     floor: compact(M.floor), budgets: M.budgets, gaps: M.gaps || null, dayCols: DAY_COLS, minima: { cases: R.rating.minCases, trackedDays: R.rating.minTrackedDays, floor: R.rating.floor } };
@@ -2305,18 +2322,15 @@ function dashboard(book, roster, opts) {
    maths is the VAS calculator's on fitments: projected = done ÷ elapsed × working days; commission = projected × the
    reached bracket's comm ÷ its fitments (R0 below the first, the top rate above the top). Adjustments are shares of
    total comm earnings and ADD; a missing input applies nothing and is listed, never read as 0. Shown, never scored. */
-var VTComm = (function () {
+/* VT-COMM-CORE start — byte-identical in agent/vt-view.js (verify-vt-comm fails on drift): the card applies the agent's
+   what-if inputs with THIS code, so the engine's figure and the card's can never be computed two ways. Pure: the model
+   (R.commission.models[cycle]) is passed in; no rule number is written here. */
+var VTCommCore = (function () {
   var TEN = function (t) {
     var x = String(t == null ? '' : t).trim().toLowerCase().replace(/\s+/g, ' ');
     return /^(m|month) ?1$/.test(x) ? 'M1' : /^(m|month) ?2$/.test(x) ? 'M2' : /^exp/.test(x) ? 'EXP' : null;
   };
   var TEN_WORDS = { M1: 'Month 1', M2: 'Month 2', EXP: 'Exp' };
-  function modelFor(cycleKey) {
-    var all = (R.commission && R.commission.models) || {}, keys = sortedKeys(all).filter(function (k) { return k <= cycleKey; });
-    if (!keys.length) return null;
-    var k = keys[keys.length - 1];
-    return { cycle: k, carried: k !== cycleKey, model: all[k] };
-  }
   function channelWords(model, sub) {
     for (var k in model.plans) if (model.plans[k].channel === sub) return String(model.plans[k].sheet).split('_')[0];
     return sub ? sub.charAt(0).toUpperCase() + sub.slice(1) : 'your channel';
@@ -2366,8 +2380,18 @@ var VTComm = (function () {
     }
     return { total: typeof base === 'number' ? base * factor : null, factor: factor, applied: applied, notApplied: notApplied };
   }
-  return { modelFor: modelFor, planFor: planFor, project: project, commission: commission, adjust: adjust, tenureOf: TEN };
+  return { planFor: planFor, project: project, commission: commission, adjust: adjust, tenureOf: TEN };
 })();
+/* VT-COMM-CORE end */
+var VTComm = {
+  modelFor: function (cycleKey) {
+    var all = (R.commission && R.commission.models) || {}, keys = sortedKeys(all).filter(function (k) { return k <= cycleKey; });
+    if (!keys.length) return null;
+    var k = keys[keys.length - 1];
+    return { cycle: k, carried: k !== cycleKey, model: all[k] };
+  },
+  planFor: VTCommCore.planFor, project: VTCommCore.project, commission: VTCommCore.commission, adjust: VTCommCore.adjust, tenureOf: VTCommCore.tenureOf
+};
 
 return {
   VT_RULES: VT_RULES, version: R.version, saHolidaysFor: saHolidaysFor, periods: periods, serialToISO: serialToISO, normCB: normCB,

@@ -91,5 +91,34 @@ console.log('\nE · a month with no model carries the latest earlier one forward
   ok('cycle-2027-01 (no workbook yet) → December\'s model, carried', !!r && r.cycle === 'cycle-2026-12' && r.carried === true, JSON.stringify(r && { cycle: r.cycle, carried: r.carried })); }
 ok('a month before any model → null (no commission shown, never invented)', C.modelFor('cycle-2026-10') === null);
 
+console.log('\nF · the digest carries each agent\'s commission — the engine decides, the card paints (T019)');
+{
+  const FX = await import('./vt-digest-fixture.mjs');
+  const strip = (d) => JSON.stringify(d.agents.map((x) => ({ code: x.code, rating: x.rating })));
+  const D0 = FX.vtDigest();                                     // November business month: no commission model yet
+  ok('no model for the cycle → the digest says so (comm.model null), and no agent row carries a figure', !!D0.comm && D0.comm.model === null
+    && D0.agents.every((x) => x.comm && x.comm.base === undefined && /no commission workbook/i.test(x.comm.reason || '')), JSON.stringify(D0.comm));
+  const DEC = E.VT_RULES.commission.models['cycle-2026-12'];
+  E.VT_RULES.commission.models[FX.CYCLE] = DEC;               // lend December's model to the fixture's cycle (this process only)
+  let D1; try { D1 = FX.vtDigest(); } finally { delete E.VT_RULES.commission.models[FX.CYCLE]; }
+  ok('the digest names the model once (cycle, carried, source, the plans the card needs)', !!D1.comm && D1.comm.cycle === FX.CYCLE && D1.comm.carried === false
+    && D1.comm.source === DEC.source && JSON.stringify(Object.keys(D1.comm.plans || {}).sort()) === JSON.stringify(Object.keys(DEC.plans).sort()), JSON.stringify(D1.comm && { cycle: D1.comm.cycle, carried: D1.comm.carried }));
+  ok('adding commission moves no rating, driver or score (byte-identical)', strip(D0) === strip(D1));
+  const by = Object.fromEntries(D1.agents.map((x) => [x.code, x]));
+  const want = { CB9101: 'DIG_EXP', CB9105: 'DIG_EXP', CB9102: 'REF_EXP', CB9103: 'PRED_M1' };
+  for (const [code, key] of Object.entries(want)) {
+    const r = by[code], c = r && r.comm, plan = DEC.plans[key];
+    if (!c) { ok(code + ' carries comm', false); continue; }
+    const proj = C.project(r.mtd.fitDone, r.workingDays, c.workingDays), base = C.commission(plan, proj);
+    ok(code + ' (' + r.sub + ' · ' + r.tenure + ') → ' + key + ': fitments done ' + c.fitted + ' in ' + c.elapsed + ' of ' + c.workingDays + ' days → ' + (proj == null ? '—' : proj.toFixed(2)) + ' projected → R' + (base ? base.comm.toFixed(2) : '—'),
+      c.plan === key && c.fitted === r.mtd.fitDone && c.elapsed === r.workingDays && c.workingDays >= c.elapsed && Math.abs(c.projFit - proj) < 1e-6
+      /* the digest publishes every number to six decimals (compact/six), so a rand figure travels to 1e-6, not 1e-9 */
+      && (base ? Math.abs(c.base - base.comm) < 1e-6 && JSON.stringify(c.next) === JSON.stringify(base.next ? { spd: base.next.spd, fitments: base.next.fitments, comm: base.next.comm, toGo: Math.max(0, Math.ceil(base.next.fitments - r.mtd.fitDone)) } : null) : c.base === null), JSON.stringify(c));
+  }
+  ok('CB9104 (scheduling) is pending its own workbook — no figure', !!by.CB9104 && !!by.CB9104.comm && by.CB9104.comm.plan === null && by.CB9104.comm.pending === 'scheduling' && by.CB9104.comm.base === undefined, JSON.stringify(by.CB9104 && by.CB9104.comm));
+  ok('CB9106 (digital · M1) and CB9107 (digital · M2) have no sheet — named, no figure', ['CB9106', 'CB9107'].every((k) => by[k] && by[k].comm && by[k].comm.plan === null && /on Digital/.test(by[k].comm.reason) && by[k].comm.base === undefined),
+    JSON.stringify(['CB9106', 'CB9107'].map((k) => by[k] && by[k].comm)));
+}
+
 console.log('\n==== ' + pass + ' passed, ' + fail + ' failed ====');
 process.exitCode = fail ? 1 : 0;

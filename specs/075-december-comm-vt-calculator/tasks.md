@@ -135,11 +135,11 @@ view).
     - band edges 69.9 / 70 / 85 / 85.1 / 95 / 95.1.
   - (e) an `applied[]` list naming each adjustment.
 - [x] T018 [US2] Make T017 pass: implement `VTComm` (planFor / project / commission / adjust) in `nicks_code/vt-engine.js`. It reads only `VT_RULES.commission.models[cycleKey]`; the business month comes from the one cycle definition. Export it on the engine object for the page and the suite.
-- [ ] T019 [US2] Write a failing test in `nicks_code/diagnostics/verify-vt-digest.mjs`. For the fixture in `nicks_code/diagnostics/vt-digest-fixture.mjs`, each agent row in `digest()` carries `comm:{plan, reason?, fitted, projFit, bracket, next, base}`:
+- [x] T019 [US2] Write a failing test in `nicks_code/diagnostics/verify-vt-digest.mjs`. For the fixture in `nicks_code/diagnostics/vt-digest-fixture.mjs`, each agent row in `digest()` carries `comm:{plan, reason?, fitted, projFit, bracket, next, base}`:
   - the values equal `VTComm` on that agent's MTD fitted and the model's working days;
   - a Predictive Month 1 agent carries PRED_M1 and a Scheduling agent carries `{plan:null, pending:'scheduling'}`;
   - adding `comm` leaves every score byte-identical (rating untouched).
-- [ ] T020 [US2] Make T019 pass: in `nicks_code/vt-engine.js` `model()` / `digestRow()`, attach `comm` per agent from `VTComm`, and publish `commission.models[cycleKey]` adjustments once at digest level (`digest().commRules`), not per agent.
+- [x] T020 [US2] Make T019 pass: in `nicks_code/vt-engine.js` `model()` / `digestRow()`, attach `comm` per agent from `VTComm`, and publish `commission.models[cycleKey]` adjustments once at digest level (`digest().commRules`), not per agent.
 - [ ] T021 [US2] Write a failing test in `nicks_code/diagnostics/verify-vt-portal.mjs`. The VT portal payload served by `worker/src/vt.mjs` passes `comm` and `commRules` through unchanged (no arithmetic), and a non-VT agent's payload has neither.
 - [ ] T022 [US2] Make T021 pass in `worker/src/vt.mjs` (portal route): pass `row.comm` and `digest.commRules` through to the agent payload.
 - [ ] T023 [US2] Write a failing Playwright check in `nicks_code/diagnostics/verify-vt-comm.mjs` (page half, stubbed Worker like `verify-vt-portal`). For a fictional CB9101-style Referral agent:
