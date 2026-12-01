@@ -1,0 +1,261 @@
+# Feature Specification: December commission model (VAS) and a Vehicle Tracking commission calculator
+
+**Feature Branch**: `claude/eloquent-keller-0v1dm6`
+
+**Created**: 2026-12-01
+
+**Status**: Draft
+
+**Input**: User description: "update the vas calculator with this latest commstructure and secondly for the vehicle tracking I want you to build out their calculator just like how vas is but with the vt comm structure" — with `Matrix_Vas_Comm_Model_December26.xlsx` and `Matrix_VT_Comm_Model_December26.xlsx` (copied to `../reference/docs/`).
+
+## What the workbooks say *(context for reviewers)*
+
+**VAS — December vs November (the model now live, spec 040).** All five plans are unchanged: Month 1 Courtesy,
+Month 2 Courtesy, Exp Courtesy, Exp Cuddle and Exp Download/Upsell (the last sheet is still named "Nov26"). Every
+bracket, every commission amount, the R89 average premium (R40 for Download/Upsell) and DD 20 are identical to
+November, to the cent. **The one new item is a line on every sheet: "Paid Per Fitment — 50".** No Motor Warranty
+workbook came with December.
+
+**Vehicle Tracking — new to the calculators.** Five plans, one per sheet. Every bracket reads
+SPD → FPD (SPD × fitment %) → Fitments (FPD × DD 20) → Comm.
+
+| Plan | Fitment % | Brackets (SPD → Comm) |
+|---|---|---|
+| Predictive · Month 1 | 70 % | 1.5 → R1,499.59 … 4 → R9,996 (9 rows) |
+| Predictive · Month 2 | 80 % | 1.75 → R1,749.30 … 4 → R11,424 (8 rows) |
+| Predictive · Exp | 80 % | 2 → R2,142 … 4 → R11,424 (7 rows) |
+| Referrals · Exp | 80 % | 2.5 → R2,126.25 … 5 → R12,600 (7 rows) |
+| Digital · Exp | 85 % | 5 → R2,500 … 9 → R11,250 (7 rows) |
+
+Each sheet also adjusts **total comm earnings**:
+
+- **Insurance opt-in %** (all five plans): below 70 % → −20 %; 71–85 % → +5 %; 86–95 % → +8 %; 96–100 % → +10 %.
+- **Referral %** (Referrals · Exp and Digital · Exp only): below 25 % → −20 %.
+- **Average premium** (the three Predictive plans and Referrals · Exp; not Digital): "If Average Premium is under R189
+  then 20 % of total earnings". This is the same sentence as Motor Warranty's R425 rule, which spec 040 read as
+  −20 % (paid 80 %).
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - VAS agents see December's model (Priority: P1)
+
+A VAS agent opens Projected Commission in Agent Analytics in December, or opens the stand-alone commission
+calculator. Both say "December 2026" and price their month on December's brackets. Any figure from an earlier month
+still shows what that month paid.
+
+**Why this priority**: It is the monthly upkeep the floor depends on, and it is the smallest change. The brackets
+match November, so the risk is in the labelling, the month pinning and the new per-fitment line, not in the maths.
+
+**Independent Test**: Load the December workbook through the generator. Every December bracket matches the workbook
+to the cent. A November agent-month shows exactly the commission it showed before the change.
+
+**Acceptance Scenarios**:
+
+1. **Given** the December workbook, **When** the commission model is regenerated, **Then** every plan's brackets
+   equal the workbook's rows to the cent, and the model is labelled December 2026 with 20 dialling days.
+2. **Given** an agent viewing November in Agent Analytics, **When** the December model is live, **Then** their
+   November projected commission is unchanged.
+3. **Given** the stand-alone calculator, **When** an agent picks any VAS plan and enters the same premium as in
+   Agent Analytics, **Then** both show the same commission.
+4. **Given** the new "Paid Per Fitment — R50" line, **When** a VAS agent views their commission, **Then** it is
+   applied as decided in FR-005.
+
+---
+
+### User Story 2 - A Vehicle Tracking agent sees their projected commission (Priority: P1)
+
+A VT agent opens Agent Analytics. Today Projected Commission is hidden for them ("VT has its own comm workbooks,
+not built"). After this change they see a VT commission card:
+- their plan (channel and tenure);
+- their fitments this month, from the VT data they are already scored on;
+- the bracket they are in and the next one;
+- their projected commission before and after the adjustments.
+
+**Why this priority**: It is the new capability asked for. VT agents are the only sellers with no view of what their
+month is worth.
+
+**Independent Test**: Use a fictional VT agent with known fitments, channel and tenure. The card shows the plan,
+bracket and commission the workbook gives for those fitments, to the cent.
+
+**Acceptance Scenarios**:
+
+1. **Given** a Predictive Month 1 agent with 28 fitments this month, **When** they open the card, **Then** it names
+   their plan and bracket (SPD 2, 28 fitments) and shows the workbook's commission for it (R2,000), worked out as
+   decided in FR-008.
+2. **Given** an agent whose fitments fall between two brackets, **When** they open the card, **Then** it shows how
+   many more fitments reach the next bracket and what that bracket pays.
+3. **Given** an agent below the first bracket, **When** they open the card, **Then** it shows R0 and the fitments
+   needed to reach the first bracket. It never shows a negative or invented figure.
+4. **Given** an agent's opt-in % (and referral % on the Referrals and Digital plans) and average premium,
+   **When** these are entered, **Then** the card applies each sheet adjustment to the total and names every
+   adjustment it applied.
+
+---
+
+### User Story 3 - Anyone can try the VT plans in the stand-alone calculator (Priority: P2)
+
+A VT agent, team leader or manager opens the stand-alone commission calculator and finds the five VT plans next to
+the VAS ones. They enter SPD or fitments, opt-in %, referral % and average premium, and see the commission the
+workbook gives.
+
+**Why this priority**: The stand-alone calculator is how the floor checks "what if". Leaving VT out of it while
+adding it to Agent Analytics would give the two calculators different answers.
+
+**Independent Test**: For each VT plan and each bracket, enter the bracket's fitments with no adjustments. The
+calculator shows that bracket's commission to the cent. With adjustments, the total moves by exactly the sheet's
+percentage.
+
+**Acceptance Scenarios**:
+
+1. **Given** Referrals · Exp at 48 fitments with opt-in 90 % and referral 30 %, **When** calculated, **Then** the
+   commission is the 48-fitment bracket (R5,024.25) × 1.08 (opt-in 86–95 %), with no referral deduction.
+2. **Given** Digital · Exp at 85 fitments with opt-in 65 %, **When** calculated, **Then** the commission is
+   R2,500 × 0.8, and no average-premium rule applies (the Digital sheet has none).
+3. **Given** the same inputs, **When** entered in the stand-alone calculator and in Agent Analytics, **Then** both
+   give the same figure.
+
+---
+
+### User Story 4 - Team leaders see their VT agents' projected commission (Priority: P3)
+
+A VT team leader opens an agent's VT card and sees the same projected commission the agent sees.
+
+**Why this priority**: It is useful, but the agent's own view and the stand-alone calculator come first.
+
+**Independent Test**: The team leader's view of a VT agent shows the same commission figure as that agent's own
+view.
+
+**Acceptance Scenarios**:
+
+1. **Given** a VT team leader viewing one of their agents, **When** the card renders, **Then** the projected
+   commission equals the agent's own.
+
+---
+
+### Edge Cases
+
+- **Opt-in % on a band boundary.** The sheet lists "< 70 %", "71 % – 85 %", "86 % – 95 %" and "96 % – 100 %",
+  which leaves gaps at 70–71 %, 85–86 % and 95–96 %. The calculator must place every value in exactly one band. See
+  Assumptions.
+- **No opt-in, referral or premium figure.** No VT file carries them, so they may be missing. A missing value is
+  never read as 0 % and never triggers the −20 %. The card shows the commission before that adjustment and says it
+  is not yet applied.
+- **Adjustments together.** For example, opt-in +8 % and premium −20 %. See Assumptions for how they combine.
+- **Channel with no plan for the tenure.** Referral and Digital have Exp plans only, so a Month 1 or Month 2
+  Referral or Digital agent has no plan. See Assumptions.
+- **Unknown VT sub-campaign.** An agent on Scheduling, or with an unknown sub-campaign, has no selling plan. The card
+  says so and shows no figure.
+- **Month boundary.** The VT month is the business month (26th → 25th, spec 071); the VAS month is the calendar
+  month. Each calculator uses its own month, and a December figure is never priced on November's model (or the
+  reverse).
+- **Fitments above the top bracket.** The calculator pays at most what the top bracket pays, as decided in FR-008.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+**VAS — December model**
+
+- **FR-001**: The VAS commission model MUST be regenerated from the December workbook. Every bracket MUST equal the
+  workbook's row to the cent, and no value may be retyped by hand.
+- **FR-002**: The model MUST be labelled December 2026 with 20 dialling days, in Agent Analytics, PULSE and the
+  stand-alone calculator.
+- **FR-003**: November (and every earlier month) MUST keep the model in force for it. The December change must not
+  move a single figure for an earlier month.
+- **FR-004**: Motor Warranty MUST carry forward November's plans unchanged, because no December Motor Warranty
+  workbook was supplied.
+- **FR-005**: The "Paid Per Fitment — R50" line MUST be handled as follows: [NEEDS CLARIFICATION: what does "Paid
+  Per Fitment R50" on the VAS sheets pay — (a) R50 for each Vehicle Tracking fitment a VAS agent refers, added to
+  their commission; (b) R50 per VAS sale on top of the bracket; or (c) informational only, not part of the
+  calculator?]
+- **FR-006**: The Agent Analytics Commission view and the stand-alone calculator MUST give the same VAS commission
+  for the same plan and inputs.
+
+**Vehicle Tracking — new calculator**
+
+- **FR-007**: The five VT plans MUST be generated from the VT workbook, with every bracket's SPD, FPD, fitments and
+  commission equal to the workbook to the cent, and fitment % and DD taken from the sheet.
+- **FR-008**: Commission between and beyond brackets MUST be computed as follows: [NEEDS CLARIFICATION: "just like
+  how VAS is" — (a) the VAS way, pro-rata at the reached bracket's rate (commission ÷ bracket fitments × actual
+  fitments), capped at the top bracket's rate; or (b) a flat step, paying the highest bracket reached and nothing
+  between?]
+- **FR-009**: The calculator MUST apply the sheet's adjustments to total comm earnings: insurance opt-in % (all
+  plans), referral % (Referrals · Exp, Digital · Exp) and average premium under R189 (all plans except Digital ·
+  Exp). It MUST name each adjustment it applied.
+- **FR-010**: Agent Analytics MUST show a VT agent their own VT projected commission:
+  - plan, fitments month to date, the bracket reached and the next bracket;
+  - commission before and after adjustments.
+
+  It replaces today's hidden Projected Commission for VT agents. Fitments, channel and tenure MUST come from the VT
+  data the agent is already scored on (business month to date), never recomputed on the page.
+- **FR-011**: Opt-in %, referral % and average premium are not in any VT file. The agent MUST be able to enter them
+  as what-if values. Values left empty MUST leave their adjustment unapplied, and the card MUST say so. An empty
+  value is never treated as zero.
+- **FR-012**: The stand-alone commission calculator MUST offer the five VT plans next to the VAS plans, with inputs
+  for SPD or fitments, opt-in %, referral % and average premium, and MUST give the same figure as Agent Analytics
+  for the same inputs.
+- **FR-013**: A VT team leader viewing one of their agents MUST see the same VT projected commission as the agent.
+- **FR-014**: Each VT plan MUST be matched from the agent's VT sub-campaign (Predictive / Referral / Digital) and
+  tenure (Month 1 / Month 2 / Exp). An agent with no matching plan MUST see why, not a figure.
+- **FR-015**: VT commission MUST NOT change any VAS figure, any VT score, or the VAS commission of a non-VT agent.
+  Commission is shown, never scored.
+- **FR-016**: Every commission figure on every surface MUST be labelled a projection: what the workbook would pay
+  on the figures so far, not a payslip.
+
+**Both**
+
+- **FR-017**: The commission rule book MUST record each model with its month, source workbook and a dated change
+  entry. A guard MUST fail if any calculator's brackets differ from the rule book, or the rule book from the
+  workbook.
+
+### Key Entities
+
+- **Commission model (per month)**: version (YYYY-MM), dialling days, source workbook, plans. A month always prices
+  on its own model.
+- **VAS plan**: name, average premium, brackets (premium ex VAT → commission).
+- **VT plan**: channel (Predictive, Referral, Digital), tenure (Month 1, Month 2, Exp), fitment %, DD, brackets
+  (SPD → FPD → fitments → commission), and the adjustments that apply to it.
+- **Adjustment**: input (opt-in %, referral %, average premium), its bands, and each band's effect on total comm
+  earnings (−20 %, +5 %, +8 %, +10 %).
+- **Projected commission (per agent, per month)**: plan, measure (premium for VAS, fitments for VT), bracket reached,
+  next bracket, commission before adjustments, each adjustment applied, commission after.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: Every VAS and VT bracket in every calculator equals its workbook row to the cent (0 differences across
+  all 5 VAS and 5 VT plans).
+- **SC-002**: For every month before December, every agent's projected commission is identical before and after the
+  change (0 changed figures).
+- **SC-003**: For a grid covering every plan, every bracket and fitments or premium between brackets, Agent
+  Analytics and the stand-alone calculator give identical commission (0 mismatches).
+- **SC-004**: Every VT agent with a selling plan sees a VT projected commission card the first time they open Agent
+  Analytics after release, and no VT agent sees the VAS commission card.
+- **SC-005**: A VT agent can find the fitments needed for their next bracket in under 10 seconds.
+- **SC-006**: No VAS figure, VAS score or VT score changes as a result of this feature (0 changes across the
+  published digests).
+
+## Assumptions
+
+- **Adjustments add.** When several apply (opt-in, referral, premium), each is a percentage of total comm earnings
+  before any adjustment, and they add. For example, +8 % and −20 % gives × 0.88. This follows the sheet's wording
+  "based on total comm earnings".
+- **Opt-in bands have no gaps.** Below 70 % → −20 %; 70 % to 85 % → +5 %; above 85 % to 95 % → +8 %; above 95 % →
+  +10 %. The sheet's printed gaps (70–71, 85–86, 95–96) are closed upward in favour of the agent.
+- **Referral %** is the agent's referral rate, as the referral team already reports it. Below 25 % → −20 %;
+  otherwise no change.
+- **Average-premium rule** = −20 % of total earnings when the average premium is under R189, as Motor Warranty's
+  rule was read (spec 040, decision 4). It does not apply to Digital · Exp, whose sheet does not carry it.
+- **Plan matching by tenure.** A Referral or Digital agent in Month 1 or Month 2 uses that channel's Exp plan,
+  because the workbook has no Month 1 or Month 2 sheet for them. This is labelled on the card.
+- **DD 20 as given.** December 2026 has 21 weekdays once 16 and 25 December are excluded. The workbook's DD of 20 is
+  used exactly as given for the brackets, and no holiday is invented to make the calendar match. Over the 26 Nov →
+  25 Dec business month the count is exactly 20.
+- **Surfaces.** The same places as the VAS calculator: Agent Analytics (agent and team-leader views), PULSE's
+  commission model, and the stand-alone calculator app (comms-calc). Its source stays the single file spec 040
+  made the source for both.
+- **No new data feed.** VT fitments, channel and tenure come from the published VT digest (spec 071/074). Opt-in %,
+  referral % and average premium are what-if inputs until a file carries them.
+- **Labelling.** Commission is a projection on every surface (constitution I: the engine decides, the page paints).
+  It is not payroll.
