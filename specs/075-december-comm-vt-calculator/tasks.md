@@ -64,11 +64,11 @@ view).
 
 **Independent test**: `verify-comm-model` (December to the cent, November pinned), `verify-agent-analytics` (Agent Analytics ≡ app), and a November agent-month showing the same figure before and after.
 
-- [ ] T008 [US1] Write failing tests in `nicks_code/diagnostics/verify-comm-model.mjs`:
+- [x] T008 [US1] Write failing tests in `nicks_code/diagnostics/verify-comm-model.mjs`:
   - PULSE `COMM_RULES.version === '2026-12'`, `perFitment === 50`, and its brackets equal T005's output to the cent with no `EXP_DOWNUP`;
   - `COMM_RULES_BY_MONTH['2026-11']` is a pinned November model whose brackets equal today's `COMM_RULES` (copy the current object before editing) INCLUDING `EXP_DOWNUP` and the three `MOW_*` plans;
   - December keeps the `MOW_*` plans and `premiumFloor` from November (spec FR-004).
-- [ ] T009 [US1] Make T008 pass in `nicks_code/index.html` (around L10351, `COMM_RULES`):
+- [x] T009 [US1] Make T008 pass in `nicks_code/index.html` (around L10351, `COMM_RULES`):
   - rename the current object to `COMM_RULES_2026_11` (version `'2026-11'`, comment: pinned 2026-12-01 by spec 075);
   - add a new `COMM_RULES` with version `'2026-12'`, the December brackets pasted from `node tools/gen-comm-model.mjs December26`, `perFitment:50`, and the `MOW_*` brackets + `premiumFloor` + `saleValues` carried forward;
   - add `'2026-11':COMM_RULES_2026_11` to `COMM_RULES_BY_MONTH` (L10438).
@@ -83,7 +83,7 @@ view).
   - add the per-fitment line and its what-if input;
   - add the December label from `rules.version`;
   - add the "No December plan" state for a plan absent from `rules.brackets`.
-- [ ] T012 [US1] Make T010 pass in `agent/reference/original-index.tsx`:
+- [x] T012 [US1] Make T010 pass in `agent/reference/original-index.tsx`:
   - December brackets (from the generator), `PER_FITMENT = 50`, the same per-fitment line and input;
   - Download/Upsell removed from December's picker;
   - the header reads "December 2026 — 20 working days".

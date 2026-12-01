@@ -120,15 +120,20 @@ const ORIG_SALE_VALUES = (() => {
 })();
 const saleValueFor = (plan) => ORIG_SALE_VALUES[plan] ?? ORIG_SALE_VALUE;
 
-const PLANS = ['M1', 'M2', 'EXP_COURTESY', 'EXP_CUDDLE', 'EXP_DOWNUP', 'MOW_M1', 'MOW_M2', 'MOW_EXP'];
+/* December 2026 (spec 075): Download / Upsell's sheet is hidden and still November's, so the CURRENT model (and the
+   app source) carries no EXP_DOWNUP — it lives on in COMM_RULES_2026_11 only. */
+const PLANS = ['M1', 'M2', 'EXP_COURTESY', 'EXP_CUDDLE', 'MOW_M1', 'MOW_M2', 'MOW_EXP'];
 /* September 2026: EXP_CUDDLE grew to 10 brackets (SPD 6–15); EXP_DOWNUP (Download & Test,
    R40 product) joined with 8; the rest stay at 8. */
-const PLAN_SIZES = { M1: 8, M2: 8, EXP_COURTESY: 8, EXP_CUDDLE: 10, EXP_DOWNUP: 8, MOW_M1: 8, MOW_M2: 8, MOW_EXP: 8 };   // Motor Warranty joined 2026-11-03 (spec 040)
+const PLAN_SIZES = { M1: 8, M2: 8, EXP_COURTESY: 8, EXP_CUDDLE: 10, MOW_M1: 8, MOW_M2: 8, MOW_EXP: 8 };   // Motor Warranty joined 2026-11-03 (spec 040)
 for (const p of PLANS) {
   (ORIG_BRACKETS[p] || []).length === PLAN_SIZES[p]
     ? ok(`${p}: ${PLAN_SIZES[p]} brackets read from the original`)
     : bad(`${p}: expected ${PLAN_SIZES[p]} brackets, read ${(ORIG_BRACKETS[p] || []).length}`);
 }
+!ORIG_BRACKETS.EXP_DOWNUP
+  ? ok('EXP_DOWNUP is not in the December app source (its sheet is hidden and still November\'s)')
+  : bad('EXP_DOWNUP is still offered in the app source, but December\'s workbook hides it');
 
 /* PULSE republishes those brackets in COMM_RULES so the agent page can use them
    without shipping the calculator's source. That copy must be identical to the
@@ -1360,8 +1365,11 @@ head('Projected Commission on 3 November: November model, 20 working days, 120 s
 try {
   const flat = (h) => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
   const OCT_MODEL = pulseObj('const COMM_RULES_2026_10=');
-  const NOV_FIRST = pulseComm.brackets.EXP_CUDDLE[0];                        // read from COMM_RULES, never retyped
-  if (pulseComm.version !== '2026-11') throw new Error('fixture assumption: COMM_RULES is November, source says ' + pulseComm.version);
+  /* November is pinned since December became COMM_RULES (spec 075, 2026-12-01): a November rollover reads the PINNED
+     November model, exactly what commNowFor publishes for a November month (COMM_RULES_BY_MONTH['2026-11']). */
+  const NOV_MODEL = pulseObj('const COMM_RULES_2026_11=');
+  const NOV_FIRST = NOV_MODEL.brackets.EXP_CUDDLE[0];                        // read from the pinned model, never retyped
+  if (NOV_MODEL.version !== '2026-11') throw new Error('fixture assumption: COMM_RULES_2026_11 is November, source says ' + NOV_MODEL.version);
   const PUBLISHED_HOLIDAYS = (PULSE.match(/extraHolidays:\s*(\[[^\]]*\])/) || [])[1];
   // eslint-disable-next-line no-eval
   const extraHolidays = PUBLISHED_HOLIDAYS ? eval(PUBLISHED_HOLIDAYS) : [];
@@ -1375,7 +1383,7 @@ try {
     days: [ { d: '2026-10-01', s: 8, x: 600, t: 8, act: 1 }, { d: '2026-10-02', s: 12, x: 900, t: 8, act: 1 } ] };
   P.setTeam(null);
   W.__agentToday = '2026-11-03';
-  P.setD({ ...OCTD, commNow: { month: '2026-11', ...pulseComm }, agents: [ENOCH] }); P.setMe(ENOCH); P.setView('calc'); P.show(ENOCH);
+  P.setD({ ...OCTD, commNow: { month: '2026-11', ...NOV_MODEL }, agents: [ENOCH] }); P.setMe(ENOCH); P.setView('calc'); P.show(ENOCH);
   const text = flat(N.root.innerHTML);
   if (!/Projected commission — November/.test(text)) throw new Error('the calculator does not name November');
   if (!/20 working days/.test(text)) throw new Error('November\'s 20 working days are not shown: ' + (text.match(/\d+ working days/g) || ['none']).join(' | '));
