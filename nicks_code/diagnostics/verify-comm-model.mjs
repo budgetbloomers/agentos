@@ -86,10 +86,11 @@ const evalObj = (marker) => { const src = objAfter(marker); return src ? eval('(
 const CURRENT = evalObj('const COMM_RULES=');
 const OCT = evalObj('const COMM_RULES_2026_10=');
 const AUG = evalObj('const COMM_RULES_2026_08=');
+const NOV = evalObj('const COMM_RULES_2026_11=');   // pinned 2026-12-01 when December became the current model
 const SEPT_SRC = objAfter('const COMM_RULES_2026_09=');
 const BY_MONTH_SRC = (PULSE.match(/const COMM_RULES_BY_MONTH=\{([^}]*)\}/) || [])[1] || '';
 // eslint-disable-next-line no-new-func
-const BY = new Function('COMM_RULES_2026_08', 'COMM_RULES_2026_10', 'return {' + BY_MONTH_SRC + '};')(AUG, OCT);
+const BY = new Function('COMM_RULES_2026_08', 'COMM_RULES_2026_10', 'COMM_RULES_2026_11', 'return {' + BY_MONTH_SRC + '};')(AUG, OCT, NOV);
 const modelFor = (month) => BY[month] || CURRENT;
 
 function compare(label, wbModel, published) {
@@ -108,24 +109,35 @@ ok('COMM_RULES_2026_10 exists and is the October model', OCT && OCT.version === 
 ok('July and August still keep August\'s model', modelFor('2026-07') === AUG && modelFor('2026-08') === AUG && AUG.version === '2026-08', BY_MONTH_SRC);
 ok('a September period resolves to the October model (as it has since 2026-10-01)', modelFor('2026-09').version === '2026-10');
 ok('an October period resolves to the October model — November never re-prices it', modelFor('2026-10').version === '2026-10');
-ok('a November period resolves to the current (November) model', modelFor('2026-11') === CURRENT);
+ok('COMM_RULES_2026_11 exists and is the November model', NOV && NOV.version === '2026-11' && NOV.dd === 20, NOV && NOV.version);
+ok('a November period resolves to the PINNED November model — December never re-prices it (2026-12-01)', modelFor('2026-11') === NOV);
+ok('a December period resolves to the current (December) model', modelFor('2026-12') === CURRENT);
 compare('Oct (pinned)', readModel('Matrix Vas Comm Model_October26.xlsx'), OCT);
+compare('Nov (pinned)', readModel('Matrix Vas Comm Model_November26.xlsx'), NOV);
 
-console.log('\n3 · November (Matrix Vas + Motor Warranty Comm Model_November26.xlsx) is the current model');
-const nov = readModel('Matrix Vas Comm Model_November26.xlsx');
+console.log('\n3 · December (Matrix Vas Comm Model_December26.xlsx; Motor Warranty keeps November) is the current model');
+const dec = readModel('Matrix Vas Comm Model_December26.xlsx');
 const mow = readMotorWarranty('Motor Warranty Comm Model_November26.xlsx');
-ok('COMM_RULES is the November model', CURRENT && CURRENT.version === '2026-11', CURRENT && CURRENT.version);
-compare('Nov', nov, CURRENT);
+ok('COMM_RULES is the December model', CURRENT && CURRENT.version === '2026-12', CURRENT && CURRENT.version);
+compare('Dec', dec, CURRENT);
+/* A ROLL, NOT A RE-PRICE (2026-12-01): the December workbook equals November's cell for cell, so the pinned November
+   model and the current December one must carry the same figures. If a corrected December workbook ever lands, this
+   check fails loudly and the pin above keeps November where it was. */
+{ const novWb = readModel('Matrix Vas Comm Model_November26.xlsx');
+  const plans = Object.keys(dec.plans);
+  const differ = plans.filter((p) => JSON.stringify(dec.plans[p]) !== JSON.stringify(novWb.plans[p]));
+  ok('the December workbook equals November\'s, plan for plan', !differ.length && plans.length === Object.keys(novWb.plans).length, differ.join(', ') || plans.length + ' plans'); }
 ok('the Motor Warranty workbook has its three plans (Month 1, Month 2, Exp)', ['MOW_M1', 'MOW_M2', 'MOW_EXP'].every((p) => (mow.plans[p] || []).length), Object.keys(mow.plans).join(','));
 compare('Nov Motor Warranty', mow, CURRENT);
 /* SPOT CELLS BY COORDINATE (review 2026-11-03): the row readers above share the generator's column choices, so a
    systematic misread (a wrong column) would pass both. These cells are read by ADDRESS, not by the row logic. */
 {
   const cell = (file, sheet, addr) => { const ws = XLSX.readFile(path.join(DOCS, file)).Sheets[sheet]; return ws && ws[addr] ? ws[addr].v : undefined; };
-  const V = 'Matrix Vas Comm Model_November26.xlsx', M = 'Motor Warranty Comm Model_November26.xlsx';
+  /* the VAS cells come from DECEMBER's workbook (the current model); Motor Warranty keeps November's, as COMM_RULES does */
+  const V = 'Matrix Vas Comm Model_December26.xlsx', M = 'Motor Warranty Comm Model_November26.xlsx';
   const spots = [
-    ['VAS M1 Courtesy row 6 (SPD 3)', cell(V, 'MatrixVAS Nov26_ M1 Courtesy', 'C6'), cell(V, 'MatrixVAS Nov26_ M1 Courtesy', 'D6'), CURRENT.brackets.M1[0]],
-    ['VAS Exp Cuddle row 15 (SPD 15)', cell(V, 'MatrixVAS Nov26_ Exp Cuddle', 'C15'), cell(V, 'MatrixVAS Nov26_ Exp Cuddle', 'D15'), CURRENT.brackets.EXP_CUDDLE[9]],
+    ['VAS M1 Courtesy row 6 (SPD 3)', cell(V, 'MatrixVAS Dec26_ M1 Courtesy', 'C6'), cell(V, 'MatrixVAS Dec26_ M1 Courtesy', 'D6'), CURRENT.brackets.M1[0]],
+    ['VAS Exp Cuddle row 15 (SPD 15)', cell(V, 'MatrixVAS Dec26_ Exp Cuddle', 'C15'), cell(V, 'MatrixVAS Dec26_ Exp Cuddle', 'D15'), CURRENT.brackets.EXP_CUDDLE[9]],
     ['Motor Warranty Month 1 row 7 (SPD 1.5)', cell(M, 'MOW_Month 1', 'D7'), cell(M, 'MOW_Month 1', 'E7'), CURRENT.brackets.MOW_M1[1]],
     ['Motor Warranty Exp row 13 (SPD 5)', cell(M, 'MOW_Exp', 'D13'), cell(M, 'MOW_Exp', 'E13'), CURRENT.brackets.MOW_EXP[7]],
   ];
@@ -135,15 +147,15 @@ compare('Nov Motor Warranty', mow, CURRENT);
 }
 
 console.log('\n4 · dialling days');
-ok('November VAS sheets are built on 20 dialling days', Object.values(nov.dd).every((d) => d === 20), JSON.stringify(nov.dd));
+ok('December VAS sheets are built on 20 dialling days', Object.values(dec.dd).every((d) => d === 20), JSON.stringify(dec.dd));
 ok('November Motor Warranty sheets are built on 20 dialling days', Object.values(mow.dd).every((d) => d === 20), JSON.stringify(mow.dd));
 ok('every Motor Warranty bracket\'s gross sales = SPD × 20', Object.values(mow.plans).every((l) => l.every((b) => Math.abs(b.gross - b.spd * 20) < 1e-9)));
 ok('COMM_RULES records its dialling days (20)', CURRENT && CURRENT.dd === 20, CURRENT && CURRENT.dd);
 ok('4 Nov 2026 (elections) is in MTD_RULES.extraHolidays — November\'s 21 weekdays less one = 20', /extraHolidays:\s*\[[^\]]*'2026-11-04'/.test(PULSE));
 
 console.log('\n5 · sale values and the R425 rule');
-ok('R89 plans: saleValue = 89 ÷ 1.15', CURRENT && Math.abs(CURRENT.saleValue - 89 / 1.15) < 1e-9 && nov.avg.M1 === 89);
-ok('Download / Upsell: 40 ÷ 1.15, as its sheet', CURRENT && CURRENT.saleValues && Math.abs(CURRENT.saleValues.EXP_DOWNUP - nov.avg.EXP_DOWNUP / 1.15) < 1e-9, JSON.stringify(nov.avg));
+ok('R89 plans: saleValue = 89 ÷ 1.15', CURRENT && Math.abs(CURRENT.saleValue - 89 / 1.15) < 1e-9 && dec.avg.M1 === 89);
+ok('Download / Upsell: 40 ÷ 1.15, as its sheet', CURRENT && CURRENT.saleValues && Math.abs(CURRENT.saleValues.EXP_DOWNUP - dec.avg.EXP_DOWNUP / 1.15) < 1e-9, JSON.stringify(dec.avg));
 for (const p of ['MOW_M1', 'MOW_M2', 'MOW_EXP']) {
   const want = mow.ftc[p] * mow.perPolicy[p];
   ok(p + ': one gross sale = FTC ' + mow.ftc[p] + ' × R' + mow.perPolicy[p] + ' = R' + want + ' of net premium', CURRENT.saleValues && Math.abs(CURRENT.saleValues[p] - want) < 1e-9, CURRENT.saleValues && CURRENT.saleValues[p]);

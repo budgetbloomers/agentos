@@ -1360,8 +1360,12 @@ head('Projected Commission on 3 November: November model, 20 working days, 120 s
 try {
   const flat = (h) => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
   const OCT_MODEL = pulseObj('const COMM_RULES_2026_10=');
-  const NOV_FIRST = pulseComm.brackets.EXP_CUDDLE[0];                        // read from COMM_RULES, never retyped
-  if (pulseComm.version !== '2026-11') throw new Error('fixture assumption: COMM_RULES is November, source says ' + pulseComm.version);
+  /* THE 3 NOVEMBER ROLLOVER, STILL TESTED NOW THAT NOVEMBER IS NO LONGER THE CURRENT MODEL (2026-12-01). It used to
+     read COMM_RULES; December became that on the 1st, so it reads November's PINNED copy instead. The scenario is
+     unchanged — a digest still on last month, commNow carrying the new one — which is what this test is for. */
+  const NOV_MODEL = pulseObj('const COMM_RULES_2026_11=');
+  const NOV_FIRST = NOV_MODEL.brackets.EXP_CUDDLE[0];                        // read from the pinned model, never retyped
+  if (NOV_MODEL.version !== '2026-11') throw new Error('fixture assumption: COMM_RULES_2026_11 is November, source says ' + NOV_MODEL.version);
   const PUBLISHED_HOLIDAYS = (PULSE.match(/extraHolidays:\s*(\[[^\]]*\])/) || [])[1];
   // eslint-disable-next-line no-eval
   const extraHolidays = PUBLISHED_HOLIDAYS ? eval(PUBLISHED_HOLIDAYS) : [];
@@ -1375,7 +1379,7 @@ try {
     days: [ { d: '2026-10-01', s: 8, x: 600, t: 8, act: 1 }, { d: '2026-10-02', s: 12, x: 900, t: 8, act: 1 } ] };
   P.setTeam(null);
   W.__agentToday = '2026-11-03';
-  P.setD({ ...OCTD, commNow: { month: '2026-11', ...pulseComm }, agents: [ENOCH] }); P.setMe(ENOCH); P.setView('calc'); P.show(ENOCH);
+  P.setD({ ...OCTD, commNow: { month: '2026-11', ...NOV_MODEL }, agents: [ENOCH] }); P.setMe(ENOCH); P.setView('calc'); P.show(ENOCH);
   const text = flat(N.root.innerHTML);
   if (!/Projected commission — November/.test(text)) throw new Error('the calculator does not name November');
   if (!/20 working days/.test(text)) throw new Error('November\'s 20 working days are not shown: ' + (text.match(/\d+ working days/g) || ['none']).join(' | '));
@@ -1755,7 +1759,8 @@ head('Campaign manager Coaching Hub tab (Spec Kit 033) — the Pages CSP frames 
   /connect-src 'self' https:\/\/chatterbox-agentos-api\.chatterbox-agentos\.workers\.dev https:\/\/fxvnjhfdenycxxuklord\.supabase\.co;/.test(csp)
     ? ok('connect-src unchanged — the browser still talks only to the Worker and the storage host')
     : bad('connect-src moved');
-  /function hubTabUrl\(\)\{[\s\S]{0,400}?'\?theme=agentos&leader='\+encodeURIComponent\(leader\)/.test(PAGE)
+  /* the window was 400 chars until the manager-mode comment landed (17 Nov 2026) and pushed the return past it */
+  /function hubTabUrl\(\)\{[\s\S]{0,900}?'\?theme=agentos&leader='\+encodeURIComponent\(leader\)/.test(PAGE)
     ? ok('the frame address is the Hub with ?theme=agentos — the campaign manager palette (Hub repo, feat/agentos-theme)')
     : bad('hubTabUrl() is not HUB_APP_URL + ?theme=agentos&leader=<id> (spec 035)');
   /cmHubEnsure\(\)/.test(PAGE) && /cmHubDrop\(\)/.test(PAGE) && /document\.body\.appendChild\(/.test(PAGE)
