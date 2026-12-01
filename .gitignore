@@ -73,6 +73,4 @@ graphify-out/
 # graphify brain: inline <script> copies of the HTML apps (tools/brain-extract.mjs)
 .brain-src/
 
-# harness loop state (.claude/hooks/stop-loop.js)
-.claude/.loop-state.json
 .claude/settings.json.graphify-bak

@@ -18,7 +18,8 @@ const path = require('path');
 
 const MAX_LOOPS = 3;
 const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
-const STATE = path.join(root, '.claude', '.loop-state.json');
+// Outside the work tree, so the agent being checked cannot edit its own verdict (keyed by repo path).
+const STATE = path.join(require('os').tmpdir(), 'agentos-loop-' + crypto.createHash('sha1').update(root).digest('hex').slice(0, 12) + '.json');
 const win = process.platform === 'win32';
 
 let payload = {};
@@ -64,18 +65,21 @@ if (v.blocks.length) {
   process.exit(0);
 }
 state.loops = 0;
-state.cleanFingerprint = fingerprint;
+// A pass with the secret scan skipped (gitleaks missing) is not clean: do not remember it, so the tree is
+// checked again once gitleaks is installed.
+const secretsSkipped = v.warns.some((w) => w.check === 'secrets');
+if (!secretsSkipped) state.cleanFingerprint = fingerprint;
 save();
 
 // ---- IMPROVES ITSELF: refresh the brain (graph + lessons) ----
 const notes = [];
-const b = spawnSync(process.execPath, [path.join(root, 'tools', 'brain-build.mjs')], { cwd: root, encoding: 'utf8', timeout: 120000 });
+const b = spawnSync(process.execPath, [path.join(root, 'tools', 'brain-build.mjs')], { cwd: root, encoding: 'utf8', timeout: 60000 }); // 150 s check + 60 s brain < the hook's 240 s
 if (b.status === 2) notes.push('graphify not installed — brain not refreshed (pip install "graphifyy[sql]")');
 else if (b.status !== 0) notes.push('brain rebuild failed — run: npm run brain:update');
 
 // The refresh may rewrite brain/LESSONS.md; that is the harness's own output, not new work, so the
 // clean fingerprint is taken AFTER it — otherwise every refresh would trigger another check.
-state.cleanFingerprint = fingerprintNow();
+if (!secretsSkipped) state.cleanFingerprint = fingerprintNow();
 save();
 
 const tell = [

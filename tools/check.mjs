@@ -58,7 +58,9 @@ const changed = [...new Set([
     // cost ~0.5 s each). Paths inside the copy mirror the repo, so findings map straight back.
     const tmp = mkdtempSync(join(tmpdir(), 'check-secrets-'));
     try {
-      for (const f of changed) { mkdirSync(dirname(join(tmp, f)), { recursive: true }); copyFileSync(f, join(tmp, f)); }
+      // A changed .gitleaks.* config must not become the scan's own config (it could allowlist everything):
+      // configs are never copied, so gitleaks runs on its built-in rules; floor-guard flags a changed config.
+      for (const f of changed.filter((x) => !/(^|\/)\.gitleaks[^/]*$/.test(x) || x.endsWith('.gitleaksignore'))) { mkdirSync(dirname(join(tmp, f)), { recursive: true }); copyFileSync(f, join(tmp, f)); }
       if (existsSync('.gitleaksignore')) copyFileSync('.gitleaksignore', join(tmp, '.gitleaksignore'));
       const r = spawnSync('gitleaks', ['dir', '.', '--redact', '--no-banner', '--exit-code', '1', '--report-format', 'json', '--report-path', '-', '--log-level', 'error'], { cwd: tmp, encoding: 'utf8' });
       if (r.status === 1) {

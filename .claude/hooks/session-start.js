@@ -54,7 +54,7 @@ try {
 try {
   const { spawnSync, spawn } = require('child_process');
   const win = process.platform === 'win32';
-  const hasGraphify = !spawnSync('graphify', ['--help'], { shell: win, timeout: 8000 }).error;
+  const hasGraphify = !spawnSync('graphify', ['--help'], { timeout: 8000 }).error;
   const hasGraph = fs.existsSync(path.join(root, 'graphify-out', 'graph.json'));
   if (!hasGraphify) {
     console.log('\n[brain] graphify is not installed — graph-first lookups unavailable. Install: pip install "graphifyy[sql]" then npm run brain:update');

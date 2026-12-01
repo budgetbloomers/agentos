@@ -15,12 +15,16 @@ if (!fp || !fs.existsSync(fp)) process.exit(0);
 const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const rel = path.relative(root, fp);
 if (rel.startsWith('..')) process.exit(0); // outside the repo (scratchpad etc.)
+// No shell is used below, but a path with shell metacharacters or quotes cannot be scanned safely on every
+// platform: say so (exit 2 shows it to the agent) rather than skip the scan in silence.
+if (/[&|<>^%"\r\n]/.test(rel)) { console.error(`[secret-guard] ${rel}: unusual characters in the path — rename the file; it was NOT scanned for secrets.`); process.exit(2); }
 
 const r = spawnSync('gitleaks', ['dir', rel, '--redact', '--no-banner', '--exit-code', '1',
   '--report-format', 'json', '--report-path', '-', '--log-level', 'error',
   ...(fs.existsSync(path.join(root, '.gitleaksignore')) ? ['--gitleaks-ignore-path', path.join(root, '.gitleaksignore')] : [])],
-  { encoding: 'utf8', cwd: root, timeout: 10000, shell: process.platform === 'win32' });
+  { encoding: 'utf8', cwd: root, timeout: 10000 }); // no shell: arguments go straight to gitleaks
 if (r.error) { console.log('[secret-guard] gitleaks not installed — this edit was NOT scanned for secrets.'); process.exit(0); }
+if (r.status !== 0 && r.status !== 1) { console.log(`[secret-guard] gitleaks could not scan ${rel} — this edit was NOT scanned for secrets.`); process.exit(0); }
 if (r.status !== 1) process.exit(0);
 let hits = [];
 try { hits = JSON.parse(r.stdout); } catch (e) { /* generic message below */ }

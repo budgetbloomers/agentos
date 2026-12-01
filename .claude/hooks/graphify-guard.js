@@ -17,7 +17,7 @@ if (!fs.existsSync(path.join(root, 'graphify-out', 'graph.json'))) process.exit(
 let input = '';
 try { input = fs.readFileSync(0, 'utf8'); } catch (e) { /* no payload: nothing to forward */ }
 const r = spawnSync('graphify', ['hook-guard', mode], {
-  input, encoding: 'utf8', cwd: root, timeout: 8000, shell: process.platform === 'win32',
+  input, encoding: 'utf8', cwd: root, timeout: 8000, // no shell: the hook payload is passed on stdin only
 });
 if (r.error || r.status === null) process.exit(0); // not installed / timed out: fail open
 if (r.stdout) process.stdout.write(r.stdout);

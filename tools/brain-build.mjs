@@ -8,9 +8,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const win = process.platform === 'win32';
-const run = (cmd, args) => spawnSync(cmd, args, { cwd: root, stdio: 'inherit', shell: win && cmd !== process.execPath });
-if (spawnSync('graphify', ['--help'], { shell: win, stdio: 'ignore' }).error) {
+// No shell anywhere: a pip-installed graphify is graphify.exe on Windows, found on PATH without one.
+const run = (cmd, args) => spawnSync(cmd, args, { cwd: root, stdio: 'inherit' });
+if (spawnSync('graphify', ['--help'], { stdio: 'ignore' }).error) {
   console.error('brain-build: graphify not installed — pip install "graphifyy[sql]"'); process.exit(2);
 }
 if (run(process.execPath, [join(root, 'tools', 'brain-extract.mjs')]).status !== 0) process.exit(1);

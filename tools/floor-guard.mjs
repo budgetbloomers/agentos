@@ -133,8 +133,11 @@ const listedNow = new Set(added.filter((l) => wf(l.file)).flatMap((l) => l.text.
 for (const l of removed.filter((x) => wf(x.file))) {
   for (const s of l.text.match(SUITE) ?? []) if (!listedNow.has(s)) flag('suite-unlisted', `${s} removed at ${atBase(l)}`);
 }
-// PROJECT 3. A finding waved through: a new .gitleaksignore fingerprint or .constraintsignore path.
+// PROJECT 3. A finding waved through: a new .gitleaksignore fingerprint or .constraintsignore path, or any change
+// to a gitleaks config (one can allowlist every path).
 for (const l of added) if ((l.file === '.gitleaksignore' || l.file === '.constraintsignore') && l.text.trim() && !l.text.trim().startsWith('#')) flag('new-exception', at(l));
+
+for (const f of new Set([...added, ...removed].map((l) => l.file))) if (/(^|\/)\.gitleaks\.toml$/.test(f)) flag('new-exception', `${f}: gitleaks config changed`);
 
 // 1b/2c. A rule in CONSTRAINTS.md weakened or removed. A rule is a floor bullet or a table row,
 // identified by the bullet's text before its first colon or by the row's first cell. Each number
