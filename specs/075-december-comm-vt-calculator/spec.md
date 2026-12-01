@@ -30,7 +30,7 @@ covered. Every bracket reads SPD → FPD (SPD × fitment %) → Fitments (FPD ×
 
 Each sheet also adjusts **total comm earnings**:
 
-- **Insurance opt-in %** (all five plans): below 70 % → −20 %; 71–85 % → +5 %; 86–95 % → +8 %; 96–100 % → +10 %.
+- **Insurance opt-in %** (all five plans): below 70 % → −20 %; 71–85 % → +5 %; 86–95 % → +7.5 %; 96–100 % → +10 %.
 - **Referral %** (Referrals · Exp and Digital · Exp only; the Predictive sheets do not carry it): below 25 % → −20 %.
 - **Average premium** (the three Predictive sheets and Referrals · Exp; not Digital): "If Average Premium is under
   R189 then 20% of total earnings will be deducted", so the total is paid at 80 %.
@@ -142,7 +142,7 @@ percentage.
 **Acceptance Scenarios**:
 
 1. **Given** Referrals · Exp at 48 fitments with opt-in 90 % and referral 30 %, **When** calculated, **Then** the
-   commission is the 48-fitment bracket (R5,024.25) × 1.08 (opt-in 86–95 %), with no referral deduction.
+   commission is the 48-fitment bracket (R5,024.25) × 1.075 (opt-in 86–95 %), with no referral deduction.
 2. **Given** Digital · Exp at 85 fitments with opt-in 65 %, **When** calculated, **Then** the commission is
    R2,500 × 0.8, and no average-premium rule applies (the Digital sheet has none).
 3. **Given** the same inputs, **When** entered in the stand-alone calculator and in Agent Analytics, **Then** both
@@ -194,7 +194,7 @@ After it is built, each Scheduling bracket equals the workbook to the cent.
 - **No opt-in, referral or premium figure.** No VT file carries them, so they may be missing. A missing value is
   never read as 0 % and never triggers the −20 %. The card shows the commission before that adjustment and says it
   is not yet applied.
-- **Adjustments together.** For example, opt-in +8 % and premium −20 %. See Assumptions for how they combine.
+- **Adjustments together.** For example, opt-in +7.5 % and premium −20 %. See Assumptions for how they combine.
 - **Scheduling before its workbook arrives**, or an unknown channel. The agent sees "Commission plan not loaded
   yet" (Scheduling) or "No commission plan for your channel" (unknown), never another channel's figure.
 - **Tenure.** A plan is a channel + tenure, exactly as the sheets are named. A Month 1 or Month 2 agent on Referrals
@@ -284,7 +284,7 @@ After it is built, each Scheduling bracket equals the workbook to the cent.
   Month 2, Exp), fitment %, DD, brackets
   (SPD → FPD → fitments → commission), and the adjustments that apply to it.
 - **Adjustment**: input (opt-in %, referral %, average premium), its bands, and each band's effect on total comm
-  earnings (−20 %, +5 %, +8 %, +10 %).
+  earnings (−20 %, +5 %, +7.5 %, +10 %).
 - **Projected commission (per agent, per month)**: plan, measure (premium for VAS, fitments for VT), bracket reached,
   next bracket, commission before adjustments, each adjustment applied, commission after.
 
@@ -309,11 +309,13 @@ After it is built, each Scheduling bracket equals the workbook to the cent.
 ## Assumptions
 
 - **Adjustments add.** When several apply, each is a percentage of total comm earnings before any adjustment (the
-  sheets' "based on total comm earnings"), and they add. For example, +8 % and −20 % gives × 0.88.
-- **Opt-in bands have no gaps.** Below 70 % → −20 %; 70 % to 85 % → +5 %; above 85 % to 95 % → +8 %; above 95 % →
+  sheets' "based on total comm earnings"), and they add. For example, +7.5 % and −20 % gives × 0.875.
+- **Opt-in bands have no gaps.** Below 70 % → −20 %; 70 % to 85 % → +5 %; above 85 % to 95 % → +7.5 %; above 95 % →
   +10 %. The sheet's printed gaps (70–71, 85–86, 95–96) are closed upward in favour of the agent.
 - **Referral %** is the agent's referral rate, as the referral team already reports it. Below 25 % → −20 %;
   otherwise no change.
+- **Cents.** Every bracket is stored to the cent, the rule spec 040 set for VAS. Four Predictive Month 1 commission
+  cells carry formula fractions (e.g. R1,499.5874…), which round to R1,499.59, R2,811.38, R4,529.44 and R8,090.51.
 - **Tenure** comes from the agent's roster tenure group (Month 1 / Month 2 / Exp), the same groups the VT rule book
   already keys targets by. A later workbook that adds, say, Referrals_Month 1 is picked up automatically, because the
   match is by sheet name.

@@ -3,6 +3,11 @@
  * gen-comm-model.mjs — a month's commission brackets, generated FROM the workbooks (never retyped).
  *
  *   node tools/gen-comm-model.mjs November26          # reads reference/docs/*_November26.xlsx
+ *   node tools/gen-comm-model.mjs December26 --vt     # + the VT rule-book block from "Matrix VT Comm Model_December26.xlsx"
+ *
+ * SHEETS IN A MONTH'S MODEL (spec 075, 2026-12-01): VAS = the workbook's VISIBLE sheets only (December's hidden
+ * "Nov26 Exp DownUp" is November's); VT = EVERY sheet, hidden or not (Aarav: the hidden Predictive sheets are in force).
+ * "Paid Per Fitment" (every December VAS sheet, R50) → perFitment.
  *
  * Prints the bracket tables in the two shapes they are pasted into:
  *   · PULSE   nicks_code/index.html  COMM_RULES.brackets   ({gwp,comm} — 4 to a line)
@@ -34,14 +39,61 @@ const sheetRows = (wb, s) => XLSX.utils.sheet_to_json(wb.Sheets[s], { header: 1,
   .map((r) => r.filter((c) => c !== '' && c != null)).filter((r) => r.length);
 const fact = (rows, label) => (rows.find((r) => r[0] === label) || [])[1];
 
+const hiddenSheets = (wb) => new Set(((wb.Workbook && wb.Workbook.Sheets) || []).filter((x) => x.Hidden).map((x) => x.name));
+
 export function readVas(file) {
-  const wb = XLSX.readFile(file), out = { plans: {}, dd: {}, avg: {} };
+  const wb = XLSX.readFile(file), hidden = hiddenSheets(wb), out = { plans: {}, dd: {}, avg: {}, perFitment: null };
+  const perFit = new Set();
   for (const s of wb.SheetNames) {
+    if (hidden.has(s)) continue;                       // a hidden sheet is not part of the month's VAS model
     const rows = sheetRows(wb, s), plan = VAS_PLAN(String(rows[0] && rows[0][0]) + ' ' + s);
     if (!plan) continue;
     out.dd[plan] = fact(rows, 'DD'); out.avg[plan] = fact(rows, 'Average Premium');
+    const pf = fact(rows, 'Paid Per Fitment'); if (pf != null) perFit.add(pf);
     out.plans[plan] = rows.filter((r) => typeof r[0] === 'number' && r.length >= 4)
       .map((r) => ({ spd: r[0], gwp: cents(r[2]), comm: cents(r[3]) }));
+  }
+  if (perFit.size > 1) throw new Error('readVas: "Paid Per Fitment" differs between sheets: ' + [...perFit].join(', '));
+  if (perFit.size === 1) out.perFitment = [...perFit][0];
+  return out;
+}
+
+/* VT: one sheet per plan, named <Channel>_<Tenure> (Predictive_Month 1, Referrals_Exp, Digital_Exp …) — the sheet name
+   is the ONLY source of a plan's channel and tenure (Aarav: "look at the comms structures for VT you will see the
+   tenures"). Rows: SPD | FPD | Fitments | Comm under the DD (B2) and Fitment % (B3) facts; the adjustments sit in F/G;
+   the premium rule is the sentence in D2. Every sheet is read, hidden or not. */
+const VT_CHANNEL = { predictive: 'PRED', referral: 'REF', referrals: 'REF', digital: 'DIG' };
+const VT_TENURE = (t) => /month\s*1\b/i.test(t) ? 'M1' : /month\s*2\b/i.test(t) ? 'M2' : /^exp/i.test(t) ? 'EXP' : null;
+const band = (text, adj) => {                            // "< 70%" → lt 70 · "71% - 85%" → lte 85 (gaps close upward)
+  const lt = /^<\s*([\d.]+)\s*%$/.exec(text), range = /^([\d.]+)\s*%\s*-\s*([\d.]+)\s*%$/.exec(text);
+  if (lt) return { when: 'lt', at: +lt[1], adj };
+  if (range) return { when: 'lte', at: +range[2], adj };
+  throw new Error('readVt: unreadable band "' + text + '"');
+};
+export function readVt(file) {
+  const wb = XLSX.readFile(file), hidden = hiddenSheets(wb), out = { source: path.basename(file), dd: null, plans: {} };
+  for (const s of wb.SheetNames) {
+    const m = /^([A-Za-z]+)_(.+)$/.exec(s.trim()), ch = m && VT_CHANNEL[m[1].toLowerCase()], tenure = m && VT_TENURE(m[2].trim());
+    if (!ch || !tenure) continue;
+    const ws = wb.Sheets[s], v = (a) => (ws[a] ? ws[a].v : undefined), r4 = (x) => Math.round(x * 1e4) / 1e4;
+    const brackets = [];
+    for (let r = 6; r <= 60; r++) if (typeof v('A' + r) === 'number' && typeof v('D' + r) === 'number')
+      brackets.push({ spd: v('A' + r), fpd: r4(v('B' + r)), fitments: r4(v('C' + r)), comm: cents(v('D' + r)) });
+    const adjust = {}; let block = null;
+    for (let r = 1; r <= 60; r++) {
+      const f = v('F' + r) == null ? null : String(v('F' + r)).trim(), g = v('G' + r);
+      if (!f) continue;
+      if (/ins opt in/i.test(f)) { block = 'optIn'; adjust.optIn = []; continue; }
+      if (/referral %/i.test(f)) { block = 'referral'; adjust.referral = []; continue; }
+      if (block && typeof g === 'number') adjust[block].push(band(f, g));
+    }
+    const rule = /under\s*R\s*([\d.]+)\D+([\d.]+)\s*%[^.]*deducted/i.exec(String(v('D2') || ''));
+    if (rule) adjust.premiumFloor = { under: +rule[1], adj: -rule[2] / 100 };
+    const key = ch + '_' + tenure;
+    out.plans[key] = { channel: { PRED: 'predictive', REF: 'referral', DIG: 'digital' }[ch], tenure, sheet: s, hiddenInWorkbook: hidden.has(s),
+      dd: v('B2'), fitPct: v('B3'), brackets, adjust };
+    out.dd = out.dd == null ? v('B2') : out.dd;
+    if (v('B2') !== out.dd) throw new Error('readVt: sheets disagree on DD (' + out.dd + ' vs ' + v('B2') + ' on ' + s + ')');
   }
   return out;
 }
@@ -74,6 +126,14 @@ if (isMain) {
   const mowFile = path.join(DOCS, `Motor Warranty Comm Model_${tag}.xlsx`);
   if (!fs.existsSync(vasFile)) { console.error('not found: ' + vasFile); process.exit(1); }
   const vas = readVas(vasFile), mow = fs.existsSync(mowFile) ? readMotorWarranty(mowFile) : null;
+  if (process.argv.includes('--vt')) {
+    const vtFile = path.join(DOCS, `Matrix VT Comm Model_${tag}.xlsx`);
+    if (!fs.existsSync(vtFile)) { console.error('not found: ' + vtFile); process.exit(1); }
+    const vt = readVt(vtFile);
+    console.log(JSON.stringify({ source: vt.source, dd: vt.dd, plans: vt.plans }, null, 1));
+    process.exit(0);
+  }
+  if (vas.perFitment != null) console.log('// facts — "Paid Per Fitment" on every sheet → perFitment: ' + vas.perFitment);
   const ORDER = ['EXP_DOWNUP', 'M1', 'M2', 'EXP_COURTESY', 'EXP_CUDDLE'];
   console.log('// facts — VAS dialling days ' + JSON.stringify(vas.dd) + ', average premiums ' + JSON.stringify(vas.avg));
   if (mow) console.log('// facts — Motor Warranty dialling days ' + JSON.stringify(mow.dd) + ', FTC% ' + JSON.stringify(mow.ftc) + ', premium per collected policy ' + JSON.stringify(mow.premium));

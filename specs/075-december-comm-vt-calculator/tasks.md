@@ -32,23 +32,23 @@ view).
 
 **Purpose**: one generator that reads the workbooks correctly: visible sheets only, VAS and VT, and the R50 line.
 
-- [ ] T004 Write a failing test in `nicks_code/diagnostics/verify-comm-model.mjs`. It reads the December VAS workbook with `readVas()` and asserts:
+- [x] T004 Write a failing test in `nicks_code/diagnostics/verify-comm-model.mjs`. It reads the December VAS workbook with `readVas()` and asserts:
   - the plans are exactly `M1, M2, EXP_COURTESY, EXP_CUDDLE`, with no `EXP_DOWNUP`, because that sheet's `workbook.xml` `state="hidden"`;
   - `perFitment === 50`;
   - `dd === 20`.
 
   Then run it and see it fail.
-- [ ] T005 Make T004 pass in `tools/gen-comm-model.mjs`:
+- [x] T005 Make T004 pass in `tools/gen-comm-model.mjs`:
   - parse `xl/workbook.xml` sheet `state` (through `XLSX.readFile(...).Workbook.Sheets[i].Hidden`) and skip hidden sheets in `readVas()`;
   - read the "Paid Per Fitment" row (label column A, value column C) into `out.perFitment`, refusing a value that differs between sheets;
   - `node tools/gen-comm-model.mjs December26` prints the PULSE and TSX shapes.
-- [ ] T006 Write a failing test in `nicks_code/diagnostics/verify-comm-model.mjs` for a new `readVt()`. For the December VT workbook it asserts:
+- [x] T006 Write a failing test in `nicks_code/diagnostics/verify-comm-model.mjs` for a new `readVt()`. For the December VT workbook it asserts:
   - plans are exactly `PRED_M1` (fitPct 0.7), `PRED_M2` (0.8), `PRED_EXP` (0.8), `REF_EXP` (0.8) and `DIG_EXP` (0.85),
     all five INCLUDING the three hidden Predictive sheets (Aarav 2026-12-01), with `dd 20`;
   - every bracket's `{spd, fpd, fitments, comm}` equals the sheet's A/B/C/D cells, `fpd = spd × fitPct` and `fitments = fpd × dd` to the cent (REF_EXP first row 2.5/2/40/2126.25; DIG_EXP first row 5/4.25/85/2500);
-  - adjustments are parsed from columns F/G: opt-in `<70% −0.2, 71–85% +0.05, 86–95% +0.08, 96–100% +0.10` on all five plans; referral `<25% −0.2` on REF_EXP and DIG_EXP only; the premium floor `{under:189, deduct:0.2}` (D2 text "…will be deducted") on PRED_M1/M2/EXP and REF_EXP, and NOT on DIG_EXP;
+  - adjustments are parsed from columns F/G: opt-in `<70% −0.2, 71–85% +0.05, 86–95% +0.075 (the cell is 0.075; an early 2-decimal dump misread it as 0.08), 96–100% +0.10` on all five plans; referral `<25% −0.2` on REF_EXP and DIG_EXP only; the premium floor `{under:189, deduct:0.2}` (D2 text "…will be deducted") on PRED_M1/M2/EXP and REF_EXP, and NOT on DIG_EXP;
   - PRED_M1 first row is 1.5/1.05/21/1499.59 and PRED_EXP last row is 4/3.2/64/11424.
-- [ ] T007 Make T006 pass: add `readVt(file)` to `tools/gen-comm-model.mjs`.
+- [x] T007 Make T006 pass: add `readVt(file)` to `tools/gen-comm-model.mjs`.
   - Plan key: `Referrals_*` → `REF_<TENURE>`, `Digital_*` → `DIG_<TENURE>`, `Predictive_*` → `PRED_<TENURE>`, where TENURE is `M1`/`M2`/`EXP` from the sheet name ("Month 1" → M1, "Month 2" → M2, "Exp" → EXP). Record `{channel, tenure}` on each plan: the sheet name is the only source of a plan's tenure.
   - Read EVERY sheet, hidden or not (spec FR-007; VAS keeps skipping hidden ones).
   - Parse adjustments from the F/G block: the band text becomes `{min,max}` with gaps closed upward (spec Assumptions: <70 → [0,70); 71–85 → [70,85]; 86–95 → (85,95]; 96–100 → (95,100]), and the premium-floor sentence becomes `{under, deduct}`.
@@ -109,7 +109,7 @@ view).
   - `specs/vt_engine_rules.json` has `commission.models['2026-12']` equal to `node tools/gen-comm-model.mjs December26 --vt`;
   - the `_changes[]` entry is dated 2026-12-01;
   - `VT_RULES.commission` in `nicks_code/vt-engine.js` is identical to it (drift);
-  - `agent/vt-view.js` holds no commission literal (189, 0.2, 0.05, 0.08, 0.1, 50, 70, 85, 95, 25).
+  - `agent/vt-view.js` holds no commission literal (189, 0.2, 0.05, 0.075, 0.1, 50, 70, 85, 95, 25).
 - [ ] T016 [US2] Make T015 pass:
   - paste the generator's block into `specs/vt_engine_rules.json` under `commission.models` keyed `'2026-12'` (business month), with a dated `_changes[]` entry citing spec 075 and the source workbook;
   - copy the same block into `VT_RULES.commission` in `nicks_code/vt-engine.js`.
@@ -125,7 +125,7 @@ view).
   - (c) `commission(plan, projFit)` = projFit × bracket.comm ÷ bracket.fitments for the highest bracket reached, 0 below the first, top-bracket rate above the top. Every bracket's exact fitments returns its comm to the cent (REF_EXP 40 → 2126.25; DIG_EXP 85 → 2500).
   - (d) `adjust(plan, base, {optIn, referral, avgPremium})`:
     - additive factors;
-    - REF_EXP 48 fitments, opt-in 90, referral 30 → 5024.25 × 1.08;
+    - REF_EXP 48 fitments, opt-in 90, referral 30 → 5024.25 × 1.075;
     - DIG_EXP 85, opt-in 65 → 2500 × 0.8, with no premium rule;
     - PRED_M1 28 fitments, opt-in 75, premium 180 → 2000 × (1 + 0.05 − 0.2), with no referral rule on Predictive;
     - REF_EXP premium 180 → −0.2;
