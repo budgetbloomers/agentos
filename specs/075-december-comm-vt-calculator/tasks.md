@@ -23,8 +23,8 @@ view).
 ## Phase 1: Setup
 
 - [x] T001 Confirm both December workbooks are in `../reference/docs/` under the names the generator expects (`Matrix_Vas_Comm_Model_December26.xlsx`, `Matrix_VT_Comm_Model_December26.xlsx`). Record their sha256 in `specs/075-december-comm-vt-calculator/plan.md` under "Key decisions" so a re-run proves it read the same files.
-- [ ] T002 [P] Research R1 (plan.md): check whether `model()` in `nicks_code/vt-engine.js` credits a fitted case to a seller whose roster campaign is not VT (a VAS agent). Use `graphify query "VT seller credit fitted case non-VT agent"` first. Write the answer, with file:line, into `specs/075-december-comm-vt-calculator/research.md` (create it). It decides T014.
-- [ ] T003 [P] Research R2 (plan.md): find how the comms-calc Vercel app is deployed from `agent/reference/original-index.tsx` (spec 040 §"One source for both calculators"). Write the exact steps into `specs/075-december-comm-vt-calculator/quickstart.md` (create it).
+- [x] T002 [P] Research R1 (plan.md): check whether `model()` in `nicks_code/vt-engine.js` credits a fitted case to a seller whose roster campaign is not VT (a VAS agent). Use `graphify query "VT seller credit fitted case non-VT agent"` first. Write the answer, with file:line, into `specs/075-december-comm-vt-calculator/research.md` (create it). It decides T014.
+- [x] T003 [P] Research R2 (plan.md): find how the comms-calc Vercel app is deployed from `agent/reference/original-index.tsx` (spec 040 §"One source for both calculators"). Write the exact steps into `specs/075-december-comm-vt-calculator/quickstart.md` (create it).
 
 ---
 
