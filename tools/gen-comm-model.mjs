@@ -43,13 +43,13 @@ const hiddenSheets = (wb) => new Set(((wb.Workbook && wb.Workbook.Sheets) || [])
 
 export function readVas(file) {
   const wb = XLSX.readFile(file), hidden = hiddenSheets(wb), out = { plans: {}, dd: {}, avg: {}, perFitment: null };
-  const perFit = new Set();
+  const perFit = new Set(); out.perFitmentPlans = [];
   for (const s of wb.SheetNames) {
     if (hidden.has(s)) continue;                       // a hidden sheet is not part of the month's VAS model
     const rows = sheetRows(wb, s), plan = VAS_PLAN(String(rows[0] && rows[0][0]) + ' ' + s);
     if (!plan) continue;
     out.dd[plan] = fact(rows, 'DD'); out.avg[plan] = fact(rows, 'Average Premium');
-    const pf = fact(rows, 'Paid Per Fitment'); if (pf != null) perFit.add(pf);
+    const pf = fact(rows, 'Paid Per Fitment'); if (pf != null) { perFit.add(pf); out.perFitmentPlans.push(plan); }
     out.plans[plan] = rows.filter((r) => typeof r[0] === 'number' && r.length >= 4)
       .map((r) => ({ spd: r[0], gwp: cents(r[2]), comm: cents(r[3]) }));
   }
@@ -133,7 +133,7 @@ if (isMain) {
     console.log(JSON.stringify({ source: vt.source, dd: vt.dd, plans: vt.plans }, null, 1));
     process.exit(0);
   }
-  if (vas.perFitment != null) console.log('// facts — "Paid Per Fitment" on every sheet → perFitment: ' + vas.perFitment);
+  if (vas.perFitment != null) console.log('// facts — "Paid Per Fitment" → perFitment: ' + vas.perFitment + ', perFitmentPlans: ' + JSON.stringify(vas.perFitmentPlans));
   const ORDER = ['EXP_DOWNUP', 'M1', 'M2', 'EXP_COURTESY', 'EXP_CUDDLE'];
   console.log('// facts — VAS dialling days ' + JSON.stringify(vas.dd) + ', average premiums ' + JSON.stringify(vas.avg));
   if (mow) console.log('// facts — Motor Warranty dialling days ' + JSON.stringify(mow.dd) + ', FTC% ' + JSON.stringify(mow.ftc) + ', premium per collected policy ' + JSON.stringify(mow.premium));

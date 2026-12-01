@@ -239,6 +239,8 @@ need([DECV], 'December VAS workbook vs COMM_RULES', () => {
   ok('COMM_RULES carries no EXP_DOWNUP in December (it stays in November\'s pinned model)', CURRENT && CURRENT.brackets && !CURRENT.brackets.EXP_DOWNUP && !!(NOV && NOV.brackets && NOV.brackets.EXP_DOWNUP));
   const pf = [...new Set(Object.values(dec.perFitment))];
   ok('every December sheet says "Paid Per Fitment" ' + pf.join('/') + ' and COMM_RULES.perFitment is that value', pf.length === 1 && typeof pf[0] === 'number' && CURRENT.perFitment === pf[0], JSON.stringify({ sheets: dec.perFitment, published: CURRENT && CURRENT.perFitment }));
+  const carrying = Object.keys(dec.perFitment).filter((k) => typeof dec.perFitment[k] === 'number').sort();
+  ok('COMM_RULES.perFitmentPlans = exactly the plans whose sheet carries the line (' + carrying.join(', ') + '); Motor Warranty has none', JSON.stringify((CURRENT.perFitmentPlans || []).slice().sort()) === JSON.stringify(carrying), JSON.stringify(CURRENT.perFitmentPlans));
   ok('December sheets are built on 20 dialling days at R89', Object.values(dec.dd).every((d) => d === 20) && Object.values(dec.avg).every((a) => a === 89), JSON.stringify({ dd: dec.dd, avg: dec.avg }));
 });
 ok('Motor Warranty is carried forward unchanged into December (no December workbook)', !!CURRENT && !!NOV && JSON.stringify(['MOW_M1', 'MOW_M2', 'MOW_EXP'].map((k) => CURRENT.brackets[k])) === JSON.stringify(['MOW_M1', 'MOW_M2', 'MOW_EXP'].map((k) => NOV.brackets[k]))

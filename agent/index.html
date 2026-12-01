@@ -1012,6 +1012,16 @@ function commissionFor(brackets,projected){          // index.tsx:104-116
   for(var i=brackets.length-1;i>=0;i--){ if(projected>=brackets[i].gwp){active=brackets[i];break;} }
   return active?projected*(active.comm/active.gwp):0;
 }
+/* "PAID PER FITMENT" (spec 075, December 2026): every December VAS sheet carries "Paid Per Fitment — 50", published as
+   rules.perFitment. No file credits a VT fitment to a VAS agent (research R1), so the COUNT is what the agent types: an
+   empty box adds nothing and says so ("not counted yet"); only a whole, non-negative number counts. The rate is the
+   model's, never a literal here. null = this month's model has no such line, so the card is not drawn at all. */
+function fitmentPay(rules,count,plan){
+  /* only on a plan whose sheet carries the line (rules.perFitmentPlans, from the workbook) — Motor Warranty's do not */
+  if(!rules||typeof rules.perFitment!=='number'||!rules.perFitmentPlans||rules.perFitmentPlans.indexOf(plan)<0) return null;
+  var t=String(count==null?'':count).trim(), n=/^\d+$/.test(t)?parseInt(t,10):null;
+  return {rate:rules.perFitment,count:n,amount:n==null?null:n*rules.perFitment};
+}
 function commCalc(plan,completedDays,totalDays,totalGWP,extraSales,rules){
   /* a digest without the comm block must degrade to the "Not set up yet" hero,
      never throw inside show() and take the whole portal down (audit, 2026-08-27) */
@@ -6853,7 +6863,11 @@ function heroHTML(c){
     /* null has TWO causes and they need different words (adversarial review, 2026-08-27):
        no worked days yet, or the comm rules missing from the digest — telling an agent
        with ten worked days "once you have worked a day" is false and unfixable by them. */
-    var nr=calcMonth().rules, noRules=!nr||nr.saleValue==null;
+    var cm=calcMonth(), nr=cm.rules, noRules=!nr||nr.saleValue==null;
+    /* a THIRD cause (spec 075): the rules arrived but this month's workbook has no sheet for the plan — December hides
+       Download / Upsell (its sheet is November's). Say so; never "it will appear", which it will not. */
+    var np=noPlanThisMonth(cm);
+    if(np) return '<div class="card hero"><div class="lab">Your commission</div><div class="amt dim">—</div><div class="note">'+np+' Everything else on this page is live.</div></div>';
     return '<div class="card hero"><div class="lab">Your commission</div>'
       +'<div class="amt dim">—</div>'
       +'<div class="note">'+(noRules
@@ -8425,8 +8439,17 @@ function comsExplain(c){
     +'</div>';
 }
 function comsHero(c){ return '<div class="coms-hero" id="comsHero">'+comsHeroInner(c)+'</div>'; }
+/* the month's model arrived but its workbook has no sheet for this plan (spec 075: December hides Download / Upsell) —
+   one sentence for both heroes, so they never word it two ways */
+function noPlanThisMonth(cm){
+  if(!cm||!cm.rules||cm.rules.saleValue==null||!ME.plan||ME.plan==='M0') return '';
+  if(cm.rules.brackets&&cm.rules.brackets[ME.plan]&&cm.rules.brackets[ME.plan].length) return '';
+  return 'There is no '+esc(cm.label)+' commission plan for '+esc(PLAN_LAB[ME.plan]||ME.plan)
+    +' in this month\'s commission workbook, so we won\'t guess a number. Your team leader can confirm how you are paid this month.';
+}
 function comsHeroInner(c){
-  var cm=calcMonth();
+  var cm=calcMonth(), np=!c&&noPlanThisMonth(cm);
+  if(np) return '<div class="lab">Bracket you are on pace for</div><div class="amt">—</div><div class="line">'+np+'</div>';
   if(!c) return '<div class="lab">Bracket you are on pace for</div><div class="amt">—</div>'
     +'<div class="line">'+((!cm.rules||cm.rules.saleValue==null)
       ?'The bracket table for your plan has not reached this page yet — nothing here is lost, and your figures are unaffected.'
@@ -8601,7 +8624,23 @@ function comsPage(c){
      ten, under the earnings, where the "what would it take" question is already being asked. */
   var ah=calcMonth().fresh?'':agentHead(ME);   // the identity bar quotes the digest's month (days worked, period) — not the new month
   if(!ME.plan) return ah+comsTop()+commissionSplitHTML(ME)+heroHTML(c)+topHTML();   // heroHTML's "not set up yet" card says why, without guessing
-  return ah+comsTop()+freshNoticeHTML()+commissionSplitHTML(ME)+comsExplain(c)+comsHero(c)+comsFigures(c)+whatIfHTML(c)+topHTML()+comsTableCard(c);
+  return ah+comsTop()+freshNoticeHTML()+commissionSplitHTML(ME)+comsExplain(c)+comsHero(c)+comsFigures(c)+fitmentCardHTML(c)+whatIfHTML(c)+topHTML()+comsTableCard(c);
+}
+var FIT='';   // the agent's typed fitment count (a what-if) — kept across re-renders of the calculator
+function fitmentCardHTML(c){
+  var fp=fitmentPay(calcMonth().rules,FIT,ME.plan); if(!fp) return '';
+  return '<div class="card"><h2>Paid per fitment</h2>'
+    +'<p class="why">'+esc(calcMonth().label)+'’s commission workbook pays <b>'+R(fp.rate)+' for each fitment</b> credited to you, on top of your commission. '
+    +'Agent OS has no file that counts these yet, so type how many you have — it is a what-if, not a payslip.</p>'
+    +'<div class="coms-rows"><div><span>Fitments credited to you</span><b><input id="cFit" inputmode="numeric" autocomplete="off" style="width:6em;text-align:right" value="'+esc(FIT)+'" aria-label="Fitments credited to you"></b></div></div>'
+    +'<div id="fitOut">'+fitmentBody(c)+'</div></div>';
+}
+function fitmentBody(c){
+  var fp=fitmentPay(calcMonth().rules,FIT,ME.plan); if(!fp) return '';
+  if(fp.amount==null) return '<p class="tiny2">Fitment pay: not counted yet — type a whole number above to add it.</p>';
+  var base=c&&c.projection!=null?c.projection:null;
+  return '<div class="coms-rows"><div><span>Fitment pay ('+num(fp.count)+' × '+R(fp.rate)+')</span><b class="num">'+R(fp.amount)+'</b></div>'
+    +(base!=null?'<div><span>Projected commission with fitments</span><b class="num">'+R(base+fp.amount)+'</b></div>':'')+'</div>';
 }
 function refreshTool(c){
   if($('comsHero')) $('comsHero').innerHTML=comsHeroInner(c);
@@ -8619,6 +8658,8 @@ function wireTool(){
     el.addEventListener('input',h);
     el.addEventListener('change',h);
   });
+  var fb=$('cFit');
+  if(fb) fb.addEventListener('input',function(){ FIT=fb.value; if($('fitOut')) $('fitOut').innerHTML=fitmentBody(calcNow()); });
   var r=$('reset');
   if(r) r.onclick=function(){
     var m=calcMonth();   // the month being projected — never September's figures on October's table

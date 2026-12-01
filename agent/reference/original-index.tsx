@@ -118,6 +118,10 @@ const BRACKETS: Record<string, { gwp: number; comm: number }[]> = {
 // sale a day") must add THAT plan's sale value.
 const MOW_SALE_VALUE = 0.6 * 425;
 const SALE_VALUES: Record<string, number> = { MOW_M1: 0.6 * 425, MOW_M2: 0.6 * 425, MOW_EXP: 0.6 * 425 };
+// "Paid Per Fitment — 50" on every December VAS sheet (spec 075): R50 for each fitment credited to the agent, added on top
+// of the commission. Typed by the agent (no file counts them); an empty box adds nothing. Not on Motor Warranty's sheets.
+const PER_FITMENT = 50;
+const PER_FITMENT_PLANS: string[] = ["M1", "M2", "EXP_COURTESY", "EXP_CUDDLE"];
 
 // "If Average Premium is under R425 then 20% of total earnings" (Motor Warranty workbook). Read as a 20%
 // DEDUCTION — the VT workbook writes the same rule's penalty tier as -0.2 of total comm earnings
@@ -141,6 +145,7 @@ function Index() {
   const [grossSales, setGrossSales] = useState<string>("");
   const [avgPremium, setAvgPremium] = useState<string>("425");
   const [extraSales, setExtraSales] = useState<number>(1);
+  const [fitments, setFitments] = useState<string>("");
 
   // Motor Warranty: the agent types gross SALES; the formulas below run on their collected premium.
   const isMow = isMowPlan(tenure);
@@ -154,6 +159,10 @@ function Index() {
   const premiumKnown = !isNaN(premiumEntered) && premiumEntered > 0;
   const floorApplies = !!floor && premiumKnown && premiumEntered < floor.under;
   const pay = (amount: number) => (floorApplies && floor ? amount * floor.keep : amount);   // commission after the R425 rule
+  // the same rule as Agent Analytics' fitmentPay(): a whole, non-negative number counts; anything else is "not counted yet"
+  const paysPerFitment = !!tenure && PER_FITMENT_PLANS.includes(tenure);
+  const fitCount = /^\d+$/.test(fitments.trim()) ? parseInt(fitments.trim(), 10) : null;
+  const fitmentAmount = paysPerFitment && fitCount !== null ? fitCount * PER_FITMENT : null;
   const floorRule = floor ? `An average premium under R${floor.under} reduces commission by ${Math.round((1 - floor.keep) * 100)}%.` : "";
 
   const formatCurrency = (value: number) =>
@@ -507,6 +516,27 @@ function Index() {
                   {projection !== null ? formatCurrency(pay(projection)) : "—"}
                 </span>
               </p>
+              {isValid && paysPerFitment && (
+                <div className="relative mt-2 space-y-1.5">
+                  <Label htmlFor="fitments" className="text-muted-foreground text-xs font-medium">Fitments credited to you (R{PER_FITMENT} each)</Label>
+                  <Input
+                    id="fitments"
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    step={1}
+                    placeholder="e.g. 7"
+                    value={fitments}
+                    onChange={(e) => setFitments(e.target.value)}
+                    className="bg-muted/50 border-border backdrop-blur-sm focus:ring-primary focus:border-primary/40"
+                  />
+                  <p className="text-[11px] text-muted-foreground text-center">
+                    {fitmentAmount === null
+                      ? "Fitment pay: not counted yet — type a whole number to add it."
+                      : `Fitment pay ${formatCurrency(fitmentAmount)} (${fitCount} × R${PER_FITMENT}) — with fitments ${projection !== null ? formatCurrency(pay(projection) + fitmentAmount) : "—"}`}
+                  </p>
+                </div>
+              )}
               {isValid && closeToPayout && (
                 <p className="text-muted-foreground text-sm text-center relative">You are close to the next payout jump.</p>
               )}

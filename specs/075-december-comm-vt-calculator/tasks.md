@@ -74,11 +74,11 @@ view).
   - add `'2026-11':COMM_RULES_2026_11` to `COMM_RULES_BY_MONTH` (L10438).
 
   Grep the dashboard rule-constants guard first (`node nicks_code/diagnostics/verify-rule-constants.mjs`) and keep it green.
-- [ ] T010 [P] [US1] Write a failing test in `nicks_code/diagnostics/verify-agent-analytics.mjs`. Over the existing plan × premium grid plus an R50 count (0, 1, 7, empty), `commCalc` in `agent/index.html` equals the stand-alone source `agent/reference/original-index.tsx`, including:
+- [x] T010 [P] [US1] Write a failing test in `nicks_code/diagnostics/verify-agent-analytics.mjs`. Over the existing plan × premium grid plus an R50 count (0, 1, 7, empty), `commCalc` in `agent/index.html` equals the stand-alone source `agent/reference/original-index.tsx`, including:
   - a `perFitment` line = 50 × count;
   - an empty count adds nothing and is labelled "not counted yet";
   - a December request for `EXP_DOWNUP` returns the "No December plan in the workbook" state, not a figure.
-- [ ] T011 [US1] Make T010 pass in `agent/index.html` (`commCalc` around L1015 and the Commission view):
+- [x] T011 [US1] Make T010 pass in `agent/index.html` (`commCalc` around L1015 and the Commission view):
   - read `rules.perFitment` (never a literal 50);
   - add the per-fitment line and its what-if input;
   - add the December label from `rules.version`;
@@ -87,13 +87,15 @@ view).
   - December brackets (from the generator), `PER_FITMENT = 50`, the same per-fitment line and input;
   - Download/Upsell removed from December's picker;
   - the header reads "December 2026 — 20 working days".
-- [ ] T013 [US1] Republish locally and check no figure moved for an earlier month. Run:
+- [x] T013 [US1] Republish locally and check no figure moved for an earlier month. Run:
   - `node nicks_code/diagnostics/verify-vt-vas-golden.mjs`;
   - `node nicks_code/diagnostics/verify-comm-model.mjs`;
   - `node nicks_code/diagnostics/verify-agent-analytics.mjs`.
 
   All must be green before US1 is called done.
-- [ ] T014 [US1] Per research R1 (T002), in `nicks_code/vt-engine.js`: if VAS sellers are credited with fitted cases, publish `perFitmentCount` per VAS CB in the VT digest and read it in `commCalc` (`agent/index.html`) in place of the what-if, with a test in `verify-agent-analytics.mjs`. If they are not credited, leave the what-if and record "no data source yet" in `research.md`.
+- [x] T014 [US1] Per research R1 (T002), in `nicks_code/vt-engine.js`: if VAS sellers are credited with fitted cases, publish `perFitmentCount` per VAS CB in the VT digest and read it in `commCalc` (`agent/index.html`) in place of the what-if, with a test in `verify-agent-analytics.mjs`. If they are not credited, leave the what-if and record "no data source yet" in `research.md`.
+
+**US1 done 2026-12-01.** T014: research R1 says no file credits a VT fitment to a VAS agent, so the count stays a what-if (no engine change). `perFitmentPlans` was added to the model so the R50 line appears only on the plans whose sheet carries it (not Motor Warranty).
 
 **Checkpoint**: US1 is shippable alone. December VAS is live everywhere; November is unchanged.
 

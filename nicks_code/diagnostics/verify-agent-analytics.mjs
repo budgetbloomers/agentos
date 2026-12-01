@@ -826,7 +826,7 @@ function loadPage(fetchImpl) {
   };
   const fn = new Function(
     'document', 'window', 'localStorage', 'location', 'fetch', 'URLSearchParams', 'setTimeout', 'Intl', 'console',
-    src + '\nreturn {show,notReported,commCalc,heroHTML,doneHTML,trackHTML,standHTML,whatIfHTML,comsPage,coachHTML,coachTeamHTML,teamView,loginScreen,greeting,sastHour,prettyPeriod,setD:function(d){D=d},setMe:function(m){ME=m},setTeam:function(t){TEAM=t},setView:function(v){VIEW=v},'
+    src + '\nreturn {show,notReported,commCalc,heroHTML,doneHTML,trackHTML,standHTML,whatIfHTML,comsPage,coachHTML,coachTeamHTML,teamView,loginScreen,greeting,sastHour,prettyPeriod,setD:function(d){D=d},setMe:function(m){ME=m},setTeam:function(t){TEAM=t},setView:function(v){VIEW=v},setFit:function(f){FIT=f},'
     + 'getD:function(){return D},getView:function(){return VIEW},cellOf,reportMTD,reportWeekly,reportDaily,reportTLSummary,exportReports,refreshPortal,liveFiguresChanged,setDayFilter:function(d){DAY_FILTER=d},setForm:function(f){FORM=f},render,'
     + 'sidebarHTML,pgMyHelp,helpPage,setHelpUnread:function(n){HELP_UNREAD=n},setMyHelp:function(m){MYHELP=m},setHelpD:function(h){HELPD=h},'
     + 'agentKpis,drillPanelHTML,todayHTML,campaignSplitHTML,commissionSplitHTML,calcNow,calcNowInitial};'
@@ -1410,6 +1410,74 @@ try {
   if (Math.ceil(salesToClose(NOV_FIRST.gwp, SV) / 20) !== 6) throw new Error('per-day ask over 20 days is not 6');
   ok('salesToClose: 120 for the 120-sale bracket, 1 (never 0) on a half-cent gap, 0 past it; per day = total ÷ days left = 6');
 } catch (e) { bad('November rollover (commNow, 20 working days, 120 sales)', e.message); }
+
+/* ════ December (spec 075): "Paid Per Fitment — R50" and the plan December's workbook does not carry ════
+   The workbook's every sheet says "Paid Per Fitment 50" (COMM_RULES.perFitment). No file credits a VT fitment to a VAS
+   agent (research R1), so the count is a WHAT-IF the agent types; an empty count adds nothing and says so. The rate is
+   READ from the published model, never a literal on the page; the app source carries the same rate. */
+head('December: R50 per fitment (a what-if count) and no December plan for Download / Upsell');
+try {
+  const flat = (h) => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const fpSrc = (PAGE.match(/function fitmentPay\([^)]*\)\{[\s\S]*?\n\}/) || [])[0];
+  if (!fpSrc) throw new Error('fitmentPay(rules,count) not found in agent/index.html');
+  // eslint-disable-next-line no-new-func
+  const fitmentPay = new Function(fpSrc + '\nreturn fitmentPay;')();
+  const R50 = { perFitment: 50, perFitmentPlans: ['M1', 'M2', 'EXP_COURTESY', 'EXP_CUDDLE'] };
+  const cases = [
+    [R50, '', 'EXP_CUDDLE', { rate: 50, count: null, amount: null }, 'an empty count adds nothing (not counted yet)'],
+    [R50, '7', 'M1', { rate: 50, count: 7, amount: 350 }, '7 fitments × R50 = R350'],
+    [R50, '0', 'M2', { rate: 50, count: 0, amount: 0 }, 'a typed 0 is a real 0'],
+    [R50, '-2', 'M1', { rate: 50, count: null, amount: null }, 'a negative count is refused, never negative pay'],
+    [R50, 'abc', 'M1', { rate: 50, count: null, amount: null }, 'text is refused'],
+    [R50, '2.5', 'M1', { rate: 50, count: null, amount: null }, 'a part fitment is refused'],
+    [R50, '7', 'MOW_EXP', null, 'a plan whose sheet has no "Paid Per Fitment" line (Motor Warranty) shows no line'],
+    [{ perFitment: 50 }, '7', 'M1', null, 'a model that does not say which plans carry it shows no line'],
+    [{}, '7', 'M1', null, 'a model without perFitment shows no fitment line at all'],
+    [null, '7', 'M1', null, 'no model, no line'],
+  ];
+  const wrong = cases.filter(([r, n, pl, want]) => JSON.stringify(fitmentPay(r, n, pl)) !== JSON.stringify(want)).map(([r, n, pl, want, why]) => why + ': got ' + JSON.stringify(fitmentPay(r, n, pl)));
+  if (wrong.length) throw new Error('fitmentPay: ' + wrong.join('; '));
+  ok('fitmentPay: empty → not counted, 7 → R350, 0 → R0, bad counts refused; only the plans whose sheet carries the line');
+  if (/perFitment\s*[:=]\s*50|\b50\s*\*\s*(count|n)\b|MOW_/.test(fpSrc) || /perFitment\s*[:=]\s*50/.test(PAGE)) throw new Error('the page carries the R50 (or a plan-name rule) as a literal');
+  ok('the page reads the rate from the model — no R50 literal');
+  const tsxRate = (TSX.match(/const PER_FITMENT\s*=\s*([\d.]+)/) || [])[1];
+  if (tsxRate == null || +tsxRate !== pulseComm.perFitment) throw new Error('the app source PER_FITMENT (' + tsxRate + ') is not COMM_RULES.perFitment (' + pulseComm.perFitment + ')');
+  const tsxPlans = (TSX.match(/const PER_FITMENT_PLANS[^=]*=\s*(\[[^\]]*\])/) || [])[1];
+  // eslint-disable-next-line no-eval
+  if (!tsxPlans || JSON.stringify(eval(tsxPlans).slice().sort()) !== JSON.stringify((pulseComm.perFitmentPlans || []).slice().sort())) throw new Error('the app source PER_FITMENT_PLANS ' + tsxPlans + ' is not COMM_RULES.perFitmentPlans');
+  ok('the stand-alone app pays the same R' + tsxRate + ' per fitment, on the same plans, as the model');
+
+  const DEC = { ...DIGEST, period: { from: '2026-12-01', to: '2026-12-31' }, workingDays: 20, diallingDays: 2,
+    dates: ['2026-12-01', '2026-12-02'], daysWithData: 2, role: 'agent', updatedAt: new Date().toISOString(),
+    comm: pulseComm, coaching: { stale: true, agents: [] } };
+  const LIA = { code: 'CB9101', name: 'Lia Demo', campaign: 'Cuddle', tenure: 'Exp', plan: 'EXP_CUDDLE',
+    gwpEx: 2000, sales: 26, target: 24, pctT: 1.08, spd: 13, att: 1, qa: 0.98, aveG: 90, ref: 1,
+    act: 2, emp: 2, rankCo: 1, nCo: 62, rankTeam: 1, nTeam: 15, trend: 'up', trendPct: 0.1, badges: [], spark: [12, 14],
+    days: [ { d: '2026-12-01', s: 12, x: 950, t: 8, act: 1 }, { d: '2026-12-02', s: 14, x: 1050, t: 8, act: 1 } ] };
+  P.setTeam(null);
+  W.__agentToday = '2026-12-02';
+  P.setD({ ...DEC, agents: [LIA] }); P.setMe(LIA); P.setView('calc'); P.show(LIA);
+  let text = flat(N.root.innerHTML);
+  if (!/Paid per fitment/.test(text)) throw new Error('no "Paid per fitment" card on the December calculator');
+  if (!/R ?50 for each fitment/.test(text)) throw new Error('the card does not state the model\'s R50: ' + (text.match(/.{0,40}fitment.{0,60}/) || [''])[0]);
+  if (!/not counted yet/.test(text)) throw new Error('an empty count does not say "not counted yet"');
+  if (!/id="cFit"/.test(N.root.innerHTML)) throw new Error('no #cFit input for the fitment count');
+  P.setFit('7'); P.show(LIA);                      // what typing 7 into #cFit sets (wireTool keeps FIT, the card re-renders)
+  text = flat(N.root.innerHTML);
+  P.setFit('');
+  if (text.indexOf('R 350') < 0) throw new Error('7 fitments did not show R 350: ' + (text.match(/.{0,60}fitment.{0,80}/g) || ['']).slice(-1)[0]);
+  if (!/with fitments/i.test(text)) throw new Error('no total "with fitments" line');
+  if (/undefined|NaN/.test(text)) throw new Error('placeholder value on the December calculator');
+  ok('December calculator: "Paid per fitment — R50 for each fitment", "not counted yet" when empty, 7 typed → R 350 and a total with fitments');
+
+  /* an agent still on Download / Upsell in December: their sheet is hidden (November's), so the page names it */
+  const DOWNUP = { ...LIA, code: 'CB9102', name: 'Dee Demo', campaign: 'Download & Test', plan: 'EXP_DOWNUP' };
+  P.setD({ ...DEC, agents: [DOWNUP] }); P.setMe(DOWNUP); P.setView('calc'); P.show(DOWNUP);
+  text = flat(N.root.innerHTML);
+  if (!/no December commission plan/i.test(text)) throw new Error('a Download / Upsell agent in December is not told there is no December plan: ' + (text.match(/Your commission.{0,200}/) || [''])[0]);
+  if (/will appear within a few minutes|usually appears within a few minutes/.test(text)) throw new Error('it blames a missing upload instead of the workbook');
+  ok('a Download / Upsell agent in December is told the December workbook has no plan for them — not "it will appear"');
+} catch (e) { bad('December: R50 per fitment + no December plan for Download / Upsell', e.message); }
 P.setView('month'); P.setTeam(null);
 delete W.__agentToday;
 
