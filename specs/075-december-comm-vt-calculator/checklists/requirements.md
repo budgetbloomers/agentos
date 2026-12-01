@@ -13,8 +13,8 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain — 2 open: FR-005 (R50 per fitment), FR-008 (pro-rata vs step)
-- [x] Requirements are testable and unambiguous (apart from the two open markers)
+- [x] No [NEEDS CLARIFICATION] markers remain — every open point answered from the workbooks (Clarifications)
+- [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
 - [x] All acceptance scenarios are defined
