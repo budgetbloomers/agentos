@@ -497,8 +497,8 @@ function vtTrackHTML(d, me) {
   return '<div class="card vt-track"><h2>How you are tracking — ' + esc(monthOf(d.period && d.period.key)) + ' to date</h2>'
     + '<p class="why">Your target for the days worked so far (' + esc(day(d.period && d.period.from)) + ' – ' + esc(day(d.period && d.period.asOf)) + '), and how close you are to it. Today\'s sales are not in yet.</p>'
     + '<div class="prog"><div class="top"><b>' + n0(tr.sales) + ' of ' + (tr.target == null ? '—' : esc(n1(tr.target))) + ' sales</b><span>' + (p == null ? '' : p1(p) + ' of target') + '</span></div>'
-    /* the fill colour follows the engine's verdict. Not var(--grad): that token is defined nowhere in the suite, so a bar
-       painted with it is invisible — which is how the first build showed an empty bar at 35 %. */
+    /* the fill colour follows the engine's verdict, in tokens the page defines. The first build used a gradient token
+       defined nowhere in the suite, so the bar was invisible at 35 % (verify-agent-analytics now fails on that). */
     + '<div class="track"><i style="width:' + bar.toFixed(1) + '%;background:' + ({ pass: 'var(--green)', watch: 'var(--amber)', focus: 'var(--blue)' }[tr.status] || 'var(--muted)') + '"></i></div>'
     + '<div class="verdict ' + words[1] + '">' + esc(words[0]) + '</div></div></div>';
 }

@@ -1768,6 +1768,21 @@ head('Campaign manager Coaching Hub tab (Spec Kit 033) — the Pages CSP frames 
     : bad('the persistent-frame functions are missing');
 }
 
+/* EVERY COLOUR TOKEN THE PAGE USES IS DEFINED (2026-12-02). The VAS Today's tracking bar was painted var(--grad), a token
+   defined nowhere since the suite moved to one light skin, so every agent below target saw an empty bar and no test
+   noticed — a missing custom property is not an error, it is just nothing. This makes it one. The VT view is inlined into
+   this page, so its tokens are held to the same list. var(--x, fallback) is allowed: it names its own fallback. */
+head('Every var(--token) the page paints with is defined');
+{
+  const VIEW = rd('agent', 'vt-view.js');
+  const defined = new Set([...PAGE.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
+  const used = new Set([...(PAGE + '\n' + VIEW).matchAll(/var\(\s*(--[\w-]+)\s*\)/g)].map((m) => m[1]));
+  const missing = [...used].filter((t) => !defined.has(t));
+  missing.length ? bad('var() names a token defined nowhere: ' + missing.join(', ') + ' — whatever it paints is invisible')
+    : ok('all ' + used.size + ' tokens used in agent/index.html and vt-view.js are defined (no invisible fills)');
+  /--grad\b/.test(PAGE) && !defined.has('--grad') ? bad('the tracking bar still names var(--grad)') : ok('the tracking bar paints with a defined colour');
+}
+
 await Promise.all(PENDING);
 head(fails ? `\x1b[31m${fails} of ${checks} checks FAILED — do not deploy\x1b[0m`
            : `\x1b[32mAll ${checks} checks passed\x1b[0m`);
