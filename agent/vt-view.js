@@ -193,17 +193,18 @@ function agentPage() {
   if (['month', 'calc', 'brief'].indexOf(VIEW) < 0) VIEW = 'month';
   if (typeof MYHELP !== 'undefined' && !MYHELP && !d.__back && typeof myHelpLoad === 'function') myHelpLoad();
   var sub = d.empty ? 'Vehicle Tracking · ' + esc(monthOf(d.period && d.period.key)) + ' — no figures yet.'
-    : 'Vehicle Tracking · your business month ' + esc(day(d.period && d.period.from)) + ' – ' + esc(day(d.period && d.period.to)) + ', figures to ' + esc(day(d.period && d.period.asOf)) + '.';
+    : 'Vehicle Tracking · your business month ' + esc(day(d.period && d.period.from)) + ' – ' + esc(day(d.period && d.period.to))
+      + (d.period && d.period.stale ? ' — nothing uploaded for it yet.' : ', figures to ' + esc(day(d.period && d.period.asOf)) + '.');
   if (VT.back && d.period && d.period.key === VT.back) { VT.back = ''; VT.liveD = null; }   // the agent refresh brought the live month back
   var back = VT.back ? '<div class="card vt-back"><button class="btn2" data-vtcycle="">Back to ' + esc(monthOf(VT.back)) + '</button></div>' : '';
   var body;
   /* the calculator works on an empty month too: the brackets and the sheet are the thing an agent
      wants to see on the 1st, and emptyCyclePayload publishes the model precisely so it can. */
-  if (VIEW === 'calc') body = calcHTML(d, me);
+  if (VIEW === 'calc') body = staleNoticeHTML(d) + calcHTML(d, me);
   else if (d.empty) body = emptyHTML(d);
   else if (VIEW === 'brief') body = notesHTML(d) + '<div class="card"><h2>Your session brief — week by week</h2><p class="why">Sales are counted on the day a case first appears in the uploads; statuses are as at the latest upload.</p>' + weekTable(d, me) + '</div>'
     + '<div class="card"><h2>Day by day</h2>' + dayTable(d, me) + '</div>';
-  else body = notesHTML(d) + todayTopHTML(d, me) + cardHTML(d, me, false) + (typeof pgMyHelp === 'function' ? pgMyHelp() : '');
+  else body = staleNoticeHTML(d) + notesHTML(d) + todayTopHTML(d, me) + cardHTML(d, me, false) + (typeof pgMyHelp === 'function' ? pgMyHelp() : '');
   shell(esc(greeting()) + ', ' + esc(firstName(d.name || me.name)), sub, back + body, VIEW);
 }
 
@@ -502,17 +503,37 @@ function vtNumberHTML(d, me) {
   return h + (cells.length ? '<div class="pg-cards vt-momentum" style="margin-top:0;margin-bottom:16px">' + cells.join('') + '</div>' : '');
 }
 /* "How you are tracking" — the VAS strip; the verdict is the engine's track.status */
+/* THE STALE NOTICE (spec 075 FR-017): when the newest VT upload predates the business month, both pages say so in words
+   rather than painting the empty month as zeros — the live state the owner saw on 2 Dec (figures to 10 Nov for a month
+   that began on 26 Nov). The engine decides it (period.stale); this only words it. */
+function staleNoticeHTML(d) {
+  var p = d.period || {};
+  if (!p.stale) return '';
+  return '<div class="card vt-stale"><h2>Nothing uploaded for this business month yet</h2><p class="why">'
+    + (p.newestOn ? 'Vehicle Tracking figures stop at <b>' + esc(day(p.newestOn)) + '</b>, before your business month began on ' + esc(day(p.from)) + '. '
+      : 'No Vehicle Tracking upload has reached your business month (from ' + esc(day(p.from)) + ') yet. ')
+    + 'Nothing for this business month has been uploaded yet, so the figures below start from the beginning and fill in as the uploads land.</p></div>';
+}
 function vtTrackHTML(d, me) {
-  var tr = (me.today || {}).track || {}, p = tr.pct, bar = Math.max(0, Math.min(100, (p || 0) * 100)), short = Math.max(0, Math.ceil((tr.target || 0) - (tr.sales || 0)));
+  var td = me.today || {}, tr = td.track || {}, w = td.window, p = tr.pct, bar = Math.max(0, Math.min(100, (p || 0) * 100)), short = Math.max(0, Math.ceil((tr.target || 0) - (tr.sales || 0)));
+  var mt = (td.number || {}).target;
   var words = { none: ['We need a target on file before we can track this.', 'go'], pass: ['You are over target. Everything from here is upside.', 'good'],
+    notStarted: ['No working day is counted yet this business month' + (mt != null ? ' — your target for the month is ' + n0(mt) + ' sales.' : '.'), 'go'],
     watch: ['Nearly there — ' + n0(short) + ' more sales gets you to target.', 'mid'], focus: ['Room to push — ' + n0(short) + ' more sales gets you to target.', 'go'] }[tr.status || 'none'];
+  /* the window is the ENGINE's (today.window): it is null when nothing in the month is counted, so this page can no longer
+     print a window that ends before it starts — the owner's screenshot read "26 Nov – 10 Nov" */
   return '<div class="card vt-track"><h2>How you are tracking — ' + esc(monthOf(d.period && d.period.key)) + ' to date</h2>'
-    + '<p class="why">Your target for the days worked so far (' + esc(day(d.period && d.period.from)) + ' – ' + esc(day(d.period && d.period.asOf)) + '), and how close you are to it. Today\'s sales are not in yet.</p>'
-    + '<div class="prog"><div class="top"><b>' + n0(tr.sales) + ' of ' + (tr.target == null ? '—' : esc(n1(tr.target))) + ' sales</b><span>' + (p == null ? '' : p1(p) + ' of target') + '</span></div>'
-    /* the fill colour follows the engine's verdict, in tokens the page defines. The first build used a gradient token
-       defined nowhere in the suite, so the bar was invisible at 35 % (verify-agent-analytics now fails on that). */
-    + '<div class="track"><i style="width:' + bar.toFixed(1) + '%;background:' + ({ pass: 'var(--green)', watch: 'var(--amber)', focus: 'var(--blue)' }[tr.status] || 'var(--muted)') + '"></i></div>'
-    + '<div class="verdict ' + words[1] + '">' + esc(words[0]) + '</div></div></div>';
+    + '<p class="why">' + (w ? 'Your target for the days worked so far (' + esc(day(w.from)) + ' – ' + esc(day(w.to)) + '), and how close you are to it. Today\'s sales are not in yet.'
+      : 'Nothing in this business month is counted yet, so there is nothing to track against your target so far.') + '</p>'
+    /* with nothing counted there is no strip to draw — "0 of 0,0 sales" above "your target for the month is 130" was one
+       card contradicting itself, so a not-started card is its sentence alone */
+    + (!w || tr.status === 'notStarted'
+      ? '<div class="verdict ' + words[1] + '">' + esc(words[0]) + '</div></div>'
+      : '<div class="prog"><div class="top"><b>' + n0(tr.sales) + ' of ' + (tr.target == null ? '—' : esc(n1(tr.target))) + ' sales</b><span>' + (p == null ? '' : p1(p) + ' of target') + '</span></div>'
+        /* the fill colour follows the engine's verdict, in tokens the page defines. The first build used a gradient token
+           defined nowhere in the suite, so the bar was invisible at 35 % (verify-agent-analytics now fails on that). */
+        + '<div class="track"><i style="width:' + bar.toFixed(1) + '%;background:' + ({ pass: 'var(--green)', watch: 'var(--amber)', focus: 'var(--blue)' }[tr.status] || 'var(--muted)') + '"></i></div>'
+        + '<div class="verdict ' + words[1] + '">' + esc(words[0]) + '</div></div></div>');
 }
 function vtCommPointer(d, me) {
   if (!me.commPlan || !d.vtComm) return '';

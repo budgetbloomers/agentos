@@ -192,6 +192,28 @@ head('G · freshness and wording (spec 075, T003)');
   ok('no reason sentence glues "th" onto a number any more', !/\+\s*'th\b/.test(src));
 }
 
+head('H · never contradict, never paint zeros (spec 075 US3, T027)');
+{
+  /* the owner's screenshot: "Your number for today: target of 150 sales" beside "How you are tracking: 0 of 0,0 sales —
+     We need a target on file". A target with no day counted is NOT STARTED, never "no target". */
+  const ns = ENG.todayFor(rowOf([], { workingDays: 0, mtd: { sales: 0, current: 0, toTarget: null } }), { daysTotal: 20 });
+  ok('a target with no working day counted → track "notStarted", and the number for today still quotes the month\'s target',
+    ns.track.status === 'notStarted' && ns.number.target === 40, JSON.stringify([ns.track, ns.number.target]));
+  const nt = ENG.todayFor(rowOf([], { target: null, workingDays: 0, mtd: {} }), { daysTotal: 20 });
+  ok('…while no target at all stays "none"', nt.track.status === 'none');
+  /* a stale month (the fixture's December: newest upload 10 Nov, month from 26 Nov) — the live state of 2 Dec */
+  const dec = vtDigest('cycle-2026-12');
+  const rows = (dec.agents || []).filter((a) => a.today);
+  ok('the stale month has agent rows to check', rows.length > 0, String(rows.length));
+  const leaky = [];
+  rows.forEach((a) => a.today.tiles.forEach((t) => { if (t.status !== 'none' || t.value !== null || !/nothing uploaded for this business month yet/.test(t.why || '')) leaky.push(a.code + ' ' + t.k + ' ' + t.status + ' ' + t.value); }));
+  ok('stale: every tile is NO DATA with "nothing uploaded for this business month yet" — no rollover figure, no zero', !leaky.length, leaky.slice(0, 4).join('; '));
+  ok('stale: no window (nothing in the month to cover), so no page can print "26 Nov – 10 Nov"', rows.every((a) => a.today.window === null), JSON.stringify(rows[0] && rows[0].today.window));
+  ok('stale: the tracking strip is "notStarted" for anyone with a target', rows.filter((a) => a.target > 0).every((a) => a.today.track.status === 'notStarted'));
+  const nov = vtDigest();
+  ok('in-month: every agent\'s window runs forwards (from ≤ to)', nov.agents.every((a) => !a.today.window || a.today.window.from <= a.today.window.to));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 failures.forEach((f) => console.log('  · ' + f));
 process.exit(fail ? 1 : 0);

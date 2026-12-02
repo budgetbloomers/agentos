@@ -1325,7 +1325,7 @@ function model(book, roster, opts) {
     row.today = todayFor(row, { daysTotal: wd(start, cyc.to), register: registerOf(a.code, opts.vas, cyc.from, asOf),
       evals: ((opts.vas && opts.vas.evals) || {})[a.code] || [], targets: (opts.vas && opts.vas.targets) || {}, fitBudget: fb,
       floor: cp && cm.premiumFloor.plans.indexOf(cp) > -1 ? cm.premiumFloor.penaltyUnder : null,
-      windowFrom: maxD(cyc.from, start), windowTo: asOf });
+      windowFrom: maxD(cyc.from, start), windowTo: asOf, stale: !!asOf && asOf < cyc.from });
     return row;
   });
   /* aggregates: sums of counts, rates = ratios of sums; % to target = Σ current of targeted agents ÷ Σ (target × their working days) */
@@ -1565,6 +1565,10 @@ function todayFor(row, ctx) {
     attendance: { unit: 'pct', v: emp > 0 ? att / emp * 100 : null, t: tv(TG.attendance),
       why: !reg ? noReg : 'no scheduled shift yet this business month' }
   };
+  /* A STALE MONTH (spec 075 US3): the newest upload predates the business month, so nothing in it has been uploaded.
+     What the model still holds is ROLLOVER — sales from earlier months still in play — and painting that as this
+     month's Fitment rate put "0 %, FOCUS" on the owner's screen. Every tile is NO DATA with the reason instead. */
+  if (ctx.stale) Object.keys(spec).forEach(function (k) { spec[k].v = null; spec[k].why = 'nothing uploaded for this business month yet'; });
   var verdict = function (v, t, binary) {
     if (v == null) return 'none';
     if (t == null) return 'shown';
@@ -1606,7 +1610,9 @@ function todayFor(row, ctx) {
     /* the tracking strip's verdict uses the SAME floor as the tiles, so its words ("over target", "nearly there",
        "room to push") can never sit beside a contradicting tile, and the page carries no band of its own */
     track: { sales: sales, target: tgt != null ? round(tgt * daysDone, 1) : null, pct: m.toTarget != null ? m.toTarget : null,
-      status: tgt == null || m.toTarget == null ? 'none' : m.toTarget >= 1 ? 'pass' : m.toTarget >= F ? 'watch' : 'focus' },
+      /* a target with no working day counted is NOT STARTED, never "no target" — the owner's screenshot had "target of 150"
+         and "we need a target on file" on one page */
+      status: tgt == null ? 'none' : !(daysDone > 0) || ctx.stale ? 'notStarted' : m.toTarget == null ? 'none' : m.toTarget >= 1 ? 'pass' : m.toTarget >= F ? 'watch' : 'focus' },
     last: last, streak: streak, best: best, register: !!reg
   };
 }

@@ -564,6 +564,36 @@ publish();
       '…the fitments it takes and about how many a day over the month', fresh.t.slice(0, 400));
     ok(!/nothing to project from/i.test(fresh.t) && /has just started/.test(fresh.t), '…with the VAS "has just started" notice, never "nothing to project from"');
   }
+
+  /* B3c · A STALE BUSINESS MONTH (spec 075 US3, T028) — the live state the owner saw on 2 Dec: the newest VT upload
+     (10 Nov) predates the business month (26 Nov – 25 Dec). The page is handed the ENGINE's own December row for this
+     agent, so what is checked is exactly what the engine publishes, painted. */
+  head('B3c · a stale business month — the newest upload predates it');
+  {
+    const DEC = vtDigest('cycle-2026-12'), row = (DEC.agents || []).find((a) => a.code === 'CB9101');
+    ok(!!row && DEC.period.stale === true, 'the fixture\'s December month is stale (newest upload 10 Nov, month from 26 Nov)', JSON.stringify(DEC.period));
+    const show = (view) => page.evaluate(({ p, me, wd, v }) => {
+      window.__keepD = window.__keepD || D;
+      D = Object.assign({}, window.__keepD, { period: p, me: me, workingDays: wd, workingDaysElapsed: 0, empty: false, vtTop: undefined });
+      VIEW = v; render();
+      return { t: document.querySelector('#root').innerText.replace(/\s+/g, ' '), shell: document.body.innerText.replace(/\s+/g, ' '),
+        pills: [...document.querySelectorAll('.vt-tiles .ac-tile .pill')].map((x) => x.textContent.trim()) };
+    }, { p: DEC.period, me: row, wd: DEC.workingDays, v: view });
+    const today = await show('month');
+    ok(/Vehicle Tracking figures stop at 10 Nov/.test(today.t) && /nothing for this business month has been uploaded yet/i.test(today.t),
+      'Today says plainly: figures stop at 10 Nov, nothing for this business month uploaded yet', today.t.slice(0, 300));
+    ok(!/26 Nov – 10 Nov/.test(today.shell), 'no window that ends before it starts ("26 Nov – 10 Nov") anywhere on the page');
+    ok(!/0 of 0,0 sales/.test(today.t), 'no "0 of 0,0 sales" strip on a month with nothing counted', today.t.slice(0, 200));
+    ok(!/need a target on file/.test(today.t) && /no working day is counted yet/i.test(today.t),
+      'the tracking card says no working day is counted yet — never "we need a target on file" when there is a target');
+    ok(today.pills.length === 6 && today.pills.every((p) => p === 'NO DATA'), 'every tile is NO DATA — no rollover figure, no zero', today.pills.join(','));
+    await page.screenshot({ path: path.join(SHOTS, 'vt-agent-stale.png'), fullPage: true });
+    const calc = await show('calc');
+    ok(/Vehicle Tracking figures stop at 10 Nov/.test(calc.t), 'Projected Commission says it too');
+    ok(/your first payout/i.test(calc.t) && !/nothing to project from/i.test(calc.t), '…and its hero names the first payout on the sheet', calc.t.slice(0, 300));
+    await page.evaluate(() => { D = window.__keepD; delete window.__keepD; VIEW = 'month'; render(); });
+    await settle(page);
+  }
   await page.evaluate(() => { const n = [...document.querySelectorAll('.nav-item')].find((x) => /Today/.test(x.textContent)); if (n) n.click(); });
   await settle(page);
   await page.click('[data-vtview="brief"]'); await settle(page);
