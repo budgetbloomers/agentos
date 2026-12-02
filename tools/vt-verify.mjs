@@ -26,7 +26,9 @@ export const VT_PURE_SUITES = ['verify-vt-rules', 'verify-vt-periods', 'verify-v
   'verify-vt-views', 'verify-vt-report-oracle', 'verify-vt-export',
   'verify-vt-health', 'verify-vt-validate', 'verify-grant-tabs-071', 'verify-audit-permissions-071',
   /* spec 074: the shared scorer (VAS card unchanged), the cycle-targets panel, and migration-074 in PGlite (~2 s) */
-  'verify-composite-core', 'verify-vt-targets', 'verify-vt-score-db', 'verify-vt-revert'];
+  'verify-composite-core', 'verify-vt-targets', 'verify-vt-score-db', 'verify-vt-revert',
+  /* 2026-12-02: the VT agent's Today page — tile verdicts read off the rating card, number for today, momentum (~0.3 s) */
+  'verify-vt-today'];
 
 export function runAll(suites = VT_PURE_SUITES, run = (s) => spawnSync(process.execPath, [path.join(ROOT, 'nicks_code', 'diagnostics', s + '.mjs')], { cwd: ROOT, encoding: 'utf8', timeout: 300000, windowsHide: true })) {
   const out = [];

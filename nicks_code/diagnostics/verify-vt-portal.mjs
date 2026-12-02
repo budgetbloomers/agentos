@@ -375,6 +375,65 @@ publish();
   ok(card && card.btns.join('|') === '★ How the score works|Open my session brief|Ask Leader to help with ' + VT.drivers.find((d) => d.k === rt.weakest).label.toLowerCase(), 'the three buttons, the help one naming the leader and the weakest driver', card && card.btns.join('|'));
   ok(/Your help requests/.test(await txt(page)) && /Explain my result/.test(await txt(page)), '"Your help requests" shows below the card');
   await page.screenshot({ path: path.join(SHOTS, 'vt-agent-card.png'), fullPage: true });
+
+  /* B1b · TODAY, LIKE THE VAS TODAY (owner 2026-12-02: "yes build it out like the vas today"). Everything below is checked
+     against the engine's own me.today — the page decides nothing, so a pill or a sentence the engine did not send fails. */
+  head('B1b · the VT agent\'s Today — tiles, drill-down, number for today, tracking');
+  {
+    const TD = me.today || {}, PILL = { pass: 'ON TRACK', watch: 'WATCH', focus: 'FOCUS', none: 'NO DATA' };
+    ok(!!TD.tiles && TD.tiles.length === rt.parts.length, 'the digest carried today, one tile per driver', JSON.stringify(TD.tiles && TD.tiles.length));
+    const ui = await page.evaluate(() => {
+      const root = document.querySelector('.vt-today'); if (!root) return null;
+      return { head: (root.querySelector('.ac-head') || {}).innerText || '',
+        tiles: [...root.querySelectorAll('.vt-tiles .ac-tile')].map((t) => ({ pill: (t.querySelector('.pill') || {}).textContent, lab: (t.querySelector('.ac-lab') || {}).textContent, drill: t.getAttribute('data-drill') })),
+        text: root.innerText.replace(/\s+/g, ' '), verdict: (root.querySelector('.vt-track .verdict') || {}).className || '',
+        ptr: !!root.querySelector('[data-vtview="calc"]'),
+        order: [...document.querySelectorAll('#root .vt-today, #root [data-vt="card"]')].map((n) => n.className.includes('vt-today') ? 'today' : 'card') };
+    });
+    ok(!!ui, 'Today renders the VAS-style block above the rating card');
+    if (ui) {
+      ok(JSON.stringify(ui.order) === '["today","card"]', 'order: Today first, the rating card underneath (kept, not replaced)', JSON.stringify(ui.order));
+      ok(ui.head.includes('Alpha Test') && ui.head.includes('CB9101') && /Vehicle Tracking/.test(ui.head), 'the head: name, code, Vehicle Tracking', ui.head.slice(0, 160));
+      const pills = ui.tiles.map((t) => t.pill), want = TD.tiles.map((t) => PILL[t.status]);
+      ok(JSON.stringify(pills) === JSON.stringify(want), 'every tile\'s pill is the engine\'s verdict, in the card\'s order', pills.join(',') + ' vs ' + want.join(','));
+      const lab = ui.tiles.map((t) => t.lab), wantLab = TD.tiles.map((t) => VT.drivers.find((x) => x.k === t.k).label.toUpperCase());
+      ok(JSON.stringify(lab) === JSON.stringify(wantLab), 'tiles are labelled with the card\'s own driver names', lab.join(' | '));
+      const tappable = ui.tiles.filter((t) => t.drill).map((t) => t.drill), wantTap = TD.tiles.filter((t) => t.status === 'watch' || t.status === 'focus').map((t) => t.k);
+      ok(JSON.stringify(tappable) === JSON.stringify(wantTap), 'only WATCH and FOCUS tiles open a drill-down (as on VAS)', tappable.join(',') + ' vs ' + wantTap.join(','));
+      const N = TD.number || {};
+      const numOk = N.target == null ? /need a target on file/.test(ui.text)
+        : !(N.daysLeft > 0) ? /working days are counted/.test(ui.text)
+        : N.reached ? /Target reached/.test(ui.text)
+        : ui.text.includes('you need about ' + nf(N.perDay, 0) + ' a day') && ui.text.includes(nf(N.daysLeft, 0) + ' working day');
+      ok(numOk, '"Your number for today" says the engine\'s number', JSON.stringify(N));
+      const vcls = { pass: 'good', watch: 'mid', focus: 'go', none: 'go' }[(TD.track || {}).status || 'none'];
+      ok(ui.verdict.includes(vcls), 'the tracking verdict is the engine\'s track.status', (TD.track || {}).status + ' → ' + ui.verdict);
+      /* ONE NUMBER ON ONE CARD: "N of T sales" must BE the percentage beside it (the first build showed 29 of 71.5 beside
+         35 %, rollover sales on one side and this month's on the other), and a bar above 0 % must actually paint (the first
+         build filled it with var(--grad), a token defined nowhere, so it was invisible) */
+      const TR = TD.track || {};
+      ok(TR.pct == null || TR.target == null || Math.abs(TR.sales / TR.target - TR.pct) < 0.005, 'the strip\'s sales ÷ its target equal its own percentage', JSON.stringify(TR));
+      const fill = await page.evaluate(() => { const i = document.querySelector('.vt-track .track i'); if (!i) return null; const cs = getComputedStyle(i); return { w: i.getBoundingClientRect().width, bg: cs.backgroundColor }; });
+      ok(!(TR.pct > 0) || (fill && fill.w > 0 && fill.bg && fill.bg !== 'rgba(0, 0, 0, 0)' && fill.bg !== 'transparent'), 'a bar above 0 % is painted, in a real colour', JSON.stringify(fill));
+      ok(ui.ptr === !!(me.commPlan && VT.vtComm), 'a pointer to Projected Commission when the agent is on a sheet', String(ui.ptr));
+      if (TD.last) ok(ui.text.includes('Your last session') && /Momentum|You are on a run/.test(ui.text), 'last session and momentum show when the register has worked days');
+      else ok(!ui.text.includes('Your last session'), 'no register → no invented last session (an unknown, never a nought)');
+      /* the drill-down, on the first tile that needs attention */
+      const first = TD.tiles.find((t) => t.status === 'watch' || t.status === 'focus');
+      if (first) {
+        await page.click('.vt-tiles .ac-tile[data-drill="' + first.k + '"]'); await settle(page);
+        const dr = await txt(page, '#drillOv');
+        ok(dr.includes(VT.drivers.find((x) => x.k === first.k).label) && dr.includes(first.status === 'focus' ? 'below target' : 'needs watching'), 'the drill-down names the KPI and its state', dr.slice(0, 120));
+        ok(!first.action || dr.includes(first.action), 'it shows the rule book\'s action for that KPI', first.action);
+        ok(dr.toLowerCase().includes('team leader help: ' + (first.tlHelp ? 'recommended' : 'not needed yet')), 'team-leader help is the engine\'s verdict', String(first.tlHelp));
+        ok(/Ask .* (for help with this|anyway)/.test(dr), 'and offers to ask the team leader');
+        await page.screenshot({ path: path.join(SHOTS, 'vt-agent-today-drill.png') });
+        await page.evaluate(() => { const o = document.getElementById('drillOv'); if (o) o.remove(); });
+      } else ok(true, 'no tile needs attention on this fixture — nothing to drill into');
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({ path: path.join(SHOTS, 'vt-agent-today.png'), fullPage: true });
+    }
+  }
   await page.click('[data-vthow]'); await settle(page);
   const how = await txt(page, '#vtOv');
   ok(VT.drivers.every((d) => how.includes(d.label + ' — ' + d.w + ' points')) && /half of the target/.test(how) && /never ranked/.test(how) && how.includes('at least ' + VT.minima.cases + ' sales'), '"How the score works" explains the VT score in words, from the payload', how.slice(0, 200));

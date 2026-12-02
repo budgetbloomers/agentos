@@ -203,7 +203,7 @@ function agentPage() {
   else if (d.empty) body = emptyHTML(d);
   else if (VIEW === 'brief') body = notesHTML(d) + '<div class="card"><h2>Your session brief — week by week</h2><p class="why">Sales are counted on the day a case first appears in the uploads; statuses are as at the latest upload.</p>' + weekTable(d, me) + '</div>'
     + '<div class="card"><h2>Day by day</h2>' + dayTable(d, me) + '</div>';
-  else body = notesHTML(d) + cardHTML(d, me, false) + (typeof pgMyHelp === 'function' ? pgMyHelp() : '');
+  else body = notesHTML(d) + todayTopHTML(d, me) + cardHTML(d, me, false) + (typeof pgMyHelp === 'function' ? pgMyHelp() : '');
   shell(esc(greeting()) + ', ' + esc(firstName(d.name || me.name)), sub, back + body, VIEW);
 }
 
@@ -386,6 +386,9 @@ if (typeof document !== 'undefined' && document.addEventListener) document.addEv
   var t = e.target && e.target.closest ? e.target : null; if (!t) return;
   var b = t.closest('[data-vthow]'); if (b) { overlay(howHTML(VT.detail && document.getElementById('vtOv') ? VT.detail : (isVt(D) ? D : VT.team || D))); return; }
   b = t.closest('[data-vthelp]'); if (b) { if (typeof openHelp === 'function') openHelp(); return; }
+  /* the Today tiles and their drill-down (2026-12-02). Only on a VT agent's page: the VAS tiles keep wireDrill(). */
+  b = t.closest('.vt-tiles .ac-tile[data-drill]'); if (b && isVt(D)) { e.stopPropagation(); openVtDrill(b.getAttribute('data-drill')); return; }
+  b = t.closest('[data-vtask]'); if (b) { var ov = document.getElementById('drillOv'); if (ov) ov.remove(); if (typeof openHelp === 'function') openHelp(b.getAttribute('data-vtask')); return; }
   b = t.closest('[data-vtview]'); if (b) { VIEW = b.getAttribute('data-vtview'); render(); return; }
   b = t.closest('[data-vtexport]'); if (b) { exportReport(b.getAttribute('data-vtexport')); return; }
   b = t.closest('[data-vtcycle]'); if (b) { askCycle(b.getAttribute('data-vtcycle')); return; }
@@ -402,6 +405,12 @@ function setCalc(el) {
   else VT.extra = raw === '' || isNaN(+raw) ? 0 : Math.max(0, Math.round(+raw));
   render();
 }
+/* a tile is a button for the keyboard too, as on the VAS page (Enter or Space opens the drill-down) */
+if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('keydown', function (e) {
+  var t = e.target; if (!t || !t.closest || (e.key !== 'Enter' && e.key !== ' ')) return;
+  var b = t.closest('.vt-tiles .ac-tile[data-drill]'); if (!b || !isVt(D)) return;
+  e.preventDefault(); openVtDrill(b.getAttribute('data-drill'));
+}, true);
 if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('change', function (e) {
   var t = e.target; if (t && t.getAttribute && t.getAttribute('data-vtcalc')) setCalc(t);
 }, true);
@@ -419,6 +428,124 @@ function askCycle(key) {
 /* ---------------------------------------------------------------- the hooks agent/index.html calls ---- */
 TL_TABS.forEach(function (t) { if (TL_VIEWS.indexOf(t[0]) < 0) TL_VIEWS.push(t[0]); if (LIVE_SAFE_VIEWS.indexOf(t[0]) < 0) LIVE_SAFE_VIEWS.push(t[0]); });
 CM_TABS.forEach(function (t) { if (CM_VIEWS.indexOf(t[0]) < 0) CM_VIEWS.push(t[0]); });
+/* ---------------------------------------------------------------- Today (owner 2026-12-02) ----
+ * "yes build it out like the vas today". The VAS Today, piece for piece, in the VAS page's own markup: who you are,
+ * the KPI tiles with ON TRACK / WATCH / FOCUS and a drill-down, your number for today, your last session and momentum,
+ * how you are tracking, and a pointer to Projected Commission. Then the VT rating card, as before.
+ *
+ * EVERY JUDGEMENT IS THE ENGINE'S (me.today, VTEngine.todayFor): which band a tile is in, whether team-leader help is
+ * recommended and why, the daily ask, the run, the tracking verdict. A tile is read off the rating card beneath it, so
+ * the two can never disagree. This file words them and holds no band, no threshold and no rule (verify-vt-rules). */
+var WIN_WORDS = { month: 'business month to date', sessions: 'your last worked days', shifts: 'your last scheduled shifts' };
+function partOf(me, k) { return ((me.rating && me.rating.parts) || []).filter(function (p) { return p.k === k; })[0] || null; }
+function drvLabel(d, k) { return ((d.drivers || []).filter(function (x) { return x.k === k; })[0] || {}).label || k; }
+function vtHead(d, me) {
+  var r = me.rating || {}, t = me.today || {}, n = t.number || {};
+  return '<div class="ac-head"><div style="flex:1;min-width:220px">'
+    + '<div class="ac-nm">' + esc(me.name || d.name || '') + ' <span class="ac-cd">' + esc(me.code || '') + '</span></div>'
+    + '<div class="ac-meta">Vehicle Tracking' + (me.sub ? ' · ' + esc(subLabel(me.sub)) : '') + (me.tenure ? ' · ' + esc(me.tenure) : '')
+    + (me.tl ? ' · Team leader: ' + esc(me.tl) : '') + ' · ' + esc(day(d.period && d.period.from)) + ' – ' + esc(day(d.period && d.period.to))
+    + (n.daysTotal != null ? ' · ' + n0(n.daysDone) + ' of ' + n0(n.daysTotal) + ' working days worked' : '') + '</div></div>'
+    + (r.rated ? '<div class="ac-box"><div class="v">' + esc(n1(r.adj)) + '</div><div class="k">OUT OF 100' + (r.band ? ' · ' + esc(String(r.band).toUpperCase()) : '') + '</div></div>' : '')
+    + '<div class="ac-box"><div class="v">' + esc(n0(n.sales)) + '</div><div class="k">SALES THIS MONTH</div></div>'
+    + '</div>';
+}
+function vtTiles(d, me) {
+  var tiles = ((me.today || {}).tiles) || [];
+  if (!tiles.length || typeof acTile !== 'function') return '';
+  return '<div class="ac-tiles vt-tiles">' + tiles.map(function (t) {
+    var p = partOf(me, t.k), val = fmtIn(t.k, t.value), win = WIN_WORDS[t.window] || '';
+    var sub = t.status === 'none'
+      ? 'No figure yet — ' + ((p && p.why) || (t.target == null ? 'no target set' : 'nothing to measure'))
+      : 'Target ' + (fmtIn(t.k, t.target) || '—') + (win ? ' · ' + win : '');
+    return acTile(drvLabel(d, t.k).toUpperCase(), esc(val == null ? '—' : val), sub, t.status, t.k);
+  }).join('') + '</div>';
+}
+/* "Your number for today" — the VAS card's own sentences, on the engine's number */
+function vtNumberHTML(d, me) {
+  var t = me.today || {}, n = t.number || {}, mon = monthOf(d.period && d.period.key);
+  var h = '<div class="card"><h2>Your number for today</h2>';
+  if (n.target == null) h += '<p class="why">We need a target on file before we can work out your number. Ask your team leader.</p>';
+  else if (!(n.daysLeft > 0)) h += '<p class="why">' + esc(mon) + '\'s working days are counted — <b>' + n0(n.sales) + ' of ' + n0(n.target) + ' sales</b>. A fresh number arrives with the new business month.</p>';
+  else if (n.reached) h += '<p class="why"><b>Target reached</b> — ' + n0(n.sales) + ' of ' + n0(n.target) + ' sales for ' + esc(mon) + ', with '
+    + n0(n.daysLeft) + ' working day' + (n.daysLeft === 1 ? '' : 's') + ' still to go. Every sale from here is upside.</p>';
+  else h += '<p class="why">To reach your ' + esc(mon) + ' target of <b>' + n0(n.target) + ' sales</b> you need about <b>' + n0(n.perDay) + ' a day</b> over the <b>'
+    + n0(n.daysLeft) + ' working day' + (n.daysLeft === 1 ? '' : 's') + ' left</b>. You have <b>' + n0(n.sales) + '</b> so far from ' + n0(n.daysDone)
+    + ' day' + (n.daysDone === 1 ? '' : 's') + ' — your daily target is ' + n1(n.perDayTarget) + '.</p>';
+  h += '</div>';
+  var cells = [];
+  if (t.last) {
+    cells.push('<div class="pg-card"><div class="t">Your last session · ' + esc(day(t.last.d)) + '</div>' + n0(t.last.sales) + ' sale' + (t.last.sales === 1 ? '' : 's') + ' '
+      + (t.last.hit ? '<span class="chip2 beat"><i></i>Target hit</span>' : '<span class="chip2 next"><i></i>Short of target</span>') + '</div>');
+    var s = t.streak || 0;
+    cells.push('<div class="pg-card"><div class="t">' + (s >= 2 ? 'You are on a run' : 'Momentum') + '</div>'
+      + (s >= 2 ? n0(s) + ' sessions in a row on target — one more today keeps it alive.'
+        : s === 1 ? 'Your last session (' + esc(day(t.last.d)) + ') hit target — make it two in a row today.'
+        : 'Your last session (' + esc(day(t.last.d)) + ') was short of target — one on-target session today starts a new run.')
+      + (t.best ? '<div class="tiny2">Best day this month: ' + n0(t.best.sales) + ' sales (' + esc(day(t.best.d)) + ') — a good day to beat it.</div>' : '') + '</div>');
+  } else if (t.register === false && t.best) {
+    cells.push('<div class="pg-card"><div class="t">Momentum</div>Your sessions are read from the attendance register, which has not reached this page yet.'
+      + '<div class="tiny2">Best day this month: ' + n0(t.best.sales) + ' sales (' + esc(day(t.best.d)) + ').</div></div>');
+  }
+  return h + (cells.length ? '<div class="pg-cards vt-momentum" style="margin-top:0;margin-bottom:16px">' + cells.join('') + '</div>' : '');
+}
+/* "How you are tracking" — the VAS strip; the verdict is the engine's track.status */
+function vtTrackHTML(d, me) {
+  var tr = (me.today || {}).track || {}, p = tr.pct, bar = Math.max(0, Math.min(100, (p || 0) * 100)), short = Math.max(0, Math.ceil((tr.target || 0) - (tr.sales || 0)));
+  var words = { none: ['We need a target on file before we can track this.', 'go'], pass: ['You are over target. Everything from here is upside.', 'good'],
+    watch: ['Nearly there — ' + n0(short) + ' more sales gets you to target.', 'mid'], focus: ['Room to push — ' + n0(short) + ' more sales gets you to target.', 'go'] }[tr.status || 'none'];
+  return '<div class="card vt-track"><h2>How you are tracking — ' + esc(monthOf(d.period && d.period.key)) + ' to date</h2>'
+    + '<p class="why">Your target for the days worked so far (' + esc(day(d.period && d.period.from)) + ' – ' + esc(day(d.period && d.period.asOf)) + '), and how close you are to it. Today\'s sales are not in yet.</p>'
+    + '<div class="prog"><div class="top"><b>' + n0(tr.sales) + ' of ' + (tr.target == null ? '—' : esc(n1(tr.target))) + ' sales</b><span>' + (p == null ? '' : p1(p) + ' of target') + '</span></div>'
+    /* the fill colour follows the engine's verdict. Not var(--grad): that token is defined nowhere in the suite, so a bar
+       painted with it is invisible — which is how the first build showed an empty bar at 35 %. */
+    + '<div class="track"><i style="width:' + bar.toFixed(1) + '%;background:' + ({ pass: 'var(--green)', watch: 'var(--amber)', focus: 'var(--blue)' }[tr.status] || 'var(--muted)') + '"></i></div>'
+    + '<div class="verdict ' + words[1] + '">' + esc(words[0]) + '</div></div></div>';
+}
+function vtCommPointer(d, me) {
+  if (!me.commPlan || !d.vtComm) return '';
+  return '<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">'
+    + '<span class="why" style="margin:0">Your projected commission for ' + esc(monthOf(d.period && d.period.key)) + ' — and what would change it — is on the Projected Commission tab.</span>'
+    + '<button class="btn2 primary" data-vtview="calc">Open Projected Commission</button></div>';
+}
+function todayTopHTML(d, me) {
+  if (!me.today) return '';
+  return '<div class="vt-today">' + vtHead(d, me) + vtTiles(d, me) + vtNumberHTML(d, me) + vtTrackHTML(d, me) + vtCommPointer(d, me) + '</div>';
+}
+/* the drill-down: the VAS overlay's own markup, worded from the engine's tile */
+function vtDrillHTML(k) {
+  var d = D, me = (d && d.me) || {}, t = (((me.today || {}).tiles) || []).filter(function (x) { return x.k === k; })[0];
+  if (!t || (t.status !== 'watch' && t.status !== 'focus')) return '';
+  var tl = me.tl ? firstName(me.tl) : 'your team leader', back = !!d.__back, your = back ? 'their' : 'your';
+  var drivers = [];
+  if (t.below > 0 && t.of) drivers.push((k === 'attendance' ? 'Absent on ' : 'Below target in ') + n0(t.below) + ' of ' + your + ' last ' + n0(t.of) + (k === 'attendance' ? ' scheduled shift' : ' worked session') + (t.of === 1 ? '' : 's') + '.');
+  if (t.why && t.why.rule === 'pace') drivers.push('Closing the gap needs well above ' + your + ' current daily pace.');
+  if (t.why && t.why.rule === 'qa') drivers.push((back ? 'Their' : 'Your') + ' QA average is in the lowest band.');
+  if (t.status === 'focus' && (!t.why || t.why.rule === 'focus')) drivers.push('Below the point where this KPI starts earning points on ' + your + ' card.');
+  if (!drivers.length) drivers.push('Below target for ' + (WIN_WORDS[t.window] || 'this window') + '.');
+  var ask = back ? '' : '<button class="btn2 ' + (t.tlHelp ? 'primary' : '') + '" data-vtask="' + esc(t.topic || 'Something else') + '">'
+    + (t.tlHelp ? 'Ask ' + esc(tl) + ' for help with this' : 'Ask ' + esc(tl) + ' anyway') + '</button>';
+  return '<div class="help-box drill-box vt-drill"><div class="help-h"><b>' + esc(drvLabel(d, k)) + ' — ' + (t.status === 'focus' ? 'below target' : 'needs watching') + '</b><button class="help-x" id="drillX">✕</button></div>'
+    + '<div class="drill-row"><span>' + (back ? 'Result' : 'Your result') + '</span><b>' + esc(fmtIn(k, t.value) || '—') + '</b></div>'
+    + '<div class="drill-row"><span>Target</span><b>' + esc(fmtIn(k, t.target) || '—') + '</b></div>'
+    + '<div class="drill-sec"><div class="t">What is driving it</div>' + drivers.map(function (x) { return '<p>' + esc(x) + '</p>'; }).join('') + '</div>'
+    + (t.action ? '<div class="drill-sec"><div class="t">What to do</div><p>' + esc(t.action) + '</p></div>' : '')
+    + '<div class="drill-sec"><div class="t">Team leader help: ' + (t.tlHelp ? 'recommended' : 'not needed yet') + '</div><p>'
+    + (t.tlHelp ? (t.why && t.why.rule === 'sessions' ? 'It has been below target in most of ' + your + ' recent sessions — a conversation will move it faster.'
+        : t.why && t.why.rule === 'pace' ? 'The gap is bigger than ' + your + ' current pace can close on its own.'
+        : t.why && t.why.rule === 'qa' ? 'Quality this low is best fixed with a call review together.'
+        : 'This KPI is earning nothing on ' + your + ' card yet — a conversation will move it faster.')
+      : 'Try the step above first; you can still ask at any time.') + '</p><div class="help-foot">' + ask + '</div></div></div>';
+}
+function openVtDrill(k) {
+  var old = document.getElementById('drillOv'); if (old) old.remove();
+  var h = vtDrillHTML(k); if (!h) return;
+  var ov = document.createElement('div'); ov.className = 'help-ov'; ov.id = 'drillOv'; ov.innerHTML = h;
+  document.body.appendChild(ov);
+  var x = document.getElementById('drillX'); if (x) x.onclick = function () { ov.remove(); };
+  ov.onclick = function (e) { if (e.target === ov) ov.remove(); };
+}
+
 /* ---------------------------------------------------------------- Projected Commission (VT) ----
  * THE MODEL TRAVELS, THE PAGE PAINTS. Every figure here comes from the digest's `comm` block
  * (VT_COMM_RULES, generated from Matrix VT Comm Model_December26.xlsx) and the agent's own published
@@ -638,6 +765,7 @@ window.VTView = {
   state: function () { return { team: VT.team, cycle: VT.cycle, back: VT.back || '' }; },
   _cardHTML: cardHTML, _howHTML: howHTML, _report: report, _table: table, _dayRow: dayRow,
   _vtComm: vtComm, _commInputs: commInputs, _commMods: commMods, _calcHTML: calcHTML, _optInAdj: optInAdj,
+  _todayTopHTML: todayTopHTML, _vtDrillHTML: vtDrillHTML,
   _setCalc: function (optIn, extra, referral) { VT.optIn = optIn; VT.extra = extra || 0; VT.referral = referral == null ? null : referral; }
 };
 })();

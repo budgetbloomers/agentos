@@ -481,6 +481,18 @@ var VT_RULES = {
       "hrsShare": {"h24":0.8,"h48":0.1,"h72":0.05,"h72p":0.05},
       "avgGwpShownNotScored": {"digital":166,"referral":199,"predictive":169}
     }
+  },
+  "today": {
+    "tlHelp": {"sessionsBelow": 3, "ofLast": 5, "paceMultiple": 1.5, "alwaysOnFocus": ["qa"], "onFocus": ["fitRate", "conv", "talk"]},
+    "topics": {"fitRate": "Explain what to say", "targetAch": "Review my call", "qa": "Explain my quality result", "conv": "Explain what to say", "talk": "Review my call", "attendance": "Something else"},
+    "actions": {
+      "fitRate": "Confirm the fitment date and that the customer will be there on every sale before you close — a sale only counts here once the unit is fitted.",
+      "targetAch": "Every session at your daily target from here keeps the month on track — plan each shift around that number.",
+      "qa": "One clean week of calls moves this — ask for your last evaluated call to be reviewed with you.",
+      "conv": "A stronger close on the leads you already reach is what moves this — treat every dialled lead as a sale to win.",
+      "talk": "More time talking to customers feeds every other number — keep the dialler moving between calls.",
+      "attendance": "Every day on the floor protects the rest of your card — tell your team leader early if something is keeping you away."
+    }
   }
 };
 /* @vt-rules end */
@@ -1303,6 +1315,9 @@ function model(book, roster, opts) {
     row.rating = rating(row, { cycleKey: cyc.key, asOf: asOf, vas: opts.vas || null, vasRow: vasOf(a.code, opts.vas, cyc.from, asOf, W.days),
       conv: convFor, dataDays: wd(cyc.from, asOf) });
     row.rated = row.rating.rated;
+    /* the Today page (owner 2026-12-02), decided here beside the card it is read off. daysTotal is the agent's own
+       working days from their start to the cycle's end — the same count the daily target is multiplied out over. */
+    row.today = todayFor(row, { daysTotal: wd(start, cyc.to), register: registerOf(a.code, opts.vas, cyc.from, asOf) });
     return row;
   });
   /* aggregates: sums of counts, rates = ratios of sums; % to target = Σ current of targeted agents ÷ Σ (target × their working days) */
@@ -1464,6 +1479,82 @@ function rating(a, ctx) {
   base.weakest = best ? best.k : null;
   base.onTarget = parts.filter(function (p) { return p.measured && p.onTarget; }).length; base.measuredCount = parts.filter(function (p) { return p.measured; }).length;   // the card's "n of your m drivers" (Phase E)
   return base;
+}
+
+/* ---------------------------------------------------------------- today (owner 2026-12-02) ----
+ * The VT agent's Today page — "build it out like the vas today". The VAS Today is decided in the Worker
+ * (worker/src/drill.mjs) and painted by agent/index.html; for VT the engine decides it here and it travels on the
+ * agent's row as `today`, so vt-view.js paints and decides nothing.
+ *
+ * ONE NUMBER, ONE VERDICT. A tile's verdict is READ OFF the rating card the agent sees directly beneath it — the
+ * same value, the same target, the same rating.floor — never banded a second way, so a tile can never say ON TRACK
+ * over a card that gives the driver no points. ON TRACK = on target; WATCH = short but at or above the floor (still
+ * earning); FOCUS = under the floor (earning nothing); NO DATA = unmeasured or no target.
+ *
+ * Sessions are WORKED days from the attendance register (act > 0), exactly the days the card's last-five windows use;
+ * with no register loaded the last session and momentum are null — an unknown, never a run of noughts. */
+function tileStatus(p, floor) {
+  if (!p || p.value == null || p.target == null || p.att == null) return 'none';
+  if (p.onTarget) return 'pass';
+  return p.att >= floor ? 'watch' : 'focus';
+}
+/* the agent's own register rows for the cycle so far, oldest → newest; null when no register is loaded at all */
+function registerOf(code, V, from, asOf) {
+  if (!V || !V.days) return null;
+  return (V.days[code] || []).filter(function (r) { return r && r.d >= from && r.d <= asOf; })
+    .sort(function (x, y) { return x.d < y.d ? -1 : x.d > y.d ? 1 : 0; });
+}
+function todayFor(row, ctx) {
+  ctx = ctx || {};
+  var T = R.today, H = T.tlHelp, F = R.rating.floor, m = row.mtd || {}, tgt = row.target > 0 ? row.target : null;
+  var salesOn = {}; (row.days || []).forEach(function (r) { if (r && r.d) salesOn[r.d] = r.sales || 0; });
+  var reg = ctx.register || null;
+  var worked = reg ? reg.filter(function (r) { return +r.act > 0; }).map(function (r) { return { d: r.d, s: salesOn[r.d] || 0 }; }) : null;
+  var sched = reg ? reg.filter(function (r) { return +r.emp > 0; }) : null;
+  var lastW = worked ? worked.slice(-H.ofLast) : [], lastS = sched ? sched.slice(-H.ofLast) : [];
+  /* SALES MADE THIS BUSINESS MONTH — mtd.current, the very count rates() turns into sales a day and so into Target
+     Achievement. mtd.sales also holds ROLLOVER (sold in an earlier month, still in play), which belongs to Fitment Rate
+     and not to the target; using it here put "29 of 71.5 sales" beside "35 % of target" on one card (first build,
+     caught in the browser check). One count, so the number, the strip and the percentage always agree. */
+  var sales = m.current != null ? m.current : (m.sales || 0), daysDone = row.workingDays || 0, daysTotal = ctx.daysTotal != null ? ctx.daysTotal : null;
+  var daysLeft = daysTotal != null ? Math.max(0, daysTotal - daysDone) : null;
+  var monthTarget = tgt != null && daysTotal != null ? round(tgt * daysTotal, 1) : null;
+  var need = monthTarget != null ? Math.max(0, round(monthTarget - sales, 1)) : null;
+  var perDay = need != null && need > 0 && daysLeft > 0 ? Math.ceil(need / daysLeft) : null;
+
+  var tiles = ((row.rating && row.rating.parts) || []).map(function (p) {
+    var st = tileStatus(p, F), attn = st === 'watch' || st === 'focus', why = null, below = null, of = null;
+    if (p.k === 'targetAch') {
+      if (tgt != null) { below = lastW.filter(function (x) { return x.s < tgt; }).length; of = lastW.length; }
+      var paceHard = perDay != null && (m.spd > 0 ? perDay > H.paceMultiple * m.spd : true);
+      why = below != null && below >= H.sessionsBelow ? { rule: 'sessions', below: below, of: of } : paceHard ? { rule: 'pace' } : null;
+    } else if (p.k === 'attendance') {
+      below = lastS.filter(function (r) { return +r.act < +r.emp; }).length; of = lastS.length;
+      why = below >= H.sessionsBelow ? { rule: 'sessions', below: below, of: of } : null;
+    } else if (st === 'focus' && (H.alwaysOnFocus.indexOf(p.k) > -1 || H.onFocus.indexOf(p.k) > -1)) {
+      why = { rule: H.alwaysOnFocus.indexOf(p.k) > -1 ? p.k : 'focus' };
+    }
+    var tl = attn && !!why;
+    return { k: p.k, status: st, value: p.value, target: p.target, window: p.window, below: below, of: of,
+      tlHelp: tl, why: tl ? why : null, topic: T.topics[p.k] || null, action: attn ? (T.actions[p.k] || null) : null };
+  });
+
+  var last = null, streak = null, best = null;
+  if (worked && worked.length && tgt != null) {
+    var l = worked[worked.length - 1]; last = { d: l.d, sales: l.s, hit: l.s >= tgt };
+    streak = 0; for (var i = worked.length - 1; i >= 0 && worked[i].s >= tgt; i--) streak++;
+  }
+  (row.days || []).forEach(function (r) { if (r && (r.sales || 0) > 0 && (!best || r.sales > best.sales)) best = { d: r.d, sales: r.sales }; });
+  return {
+    tiles: tiles,
+    number: { target: monthTarget, perDayTarget: tgt, sales: sales, daysDone: daysDone, daysTotal: daysTotal, daysLeft: daysLeft,
+      need: need, perDay: perDay, reached: need === 0 },
+    /* the tracking strip's verdict uses the SAME floor as the tiles, so its words ("over target", "nearly there",
+       "room to push") can never sit beside a contradicting tile, and the page carries no band of its own */
+    track: { sales: sales, target: tgt != null ? round(tgt * daysDone, 1) : null, pct: m.toTarget != null ? m.toTarget : null,
+      status: tgt == null || m.toTarget == null ? 'none' : m.toTarget >= 1 ? 'pass' : m.toTarget >= F ? 'watch' : 'focus' },
+    last: last, streak: streak, best: best, register: !!reg
+  };
 }
 
 /* ---------------------------------------------------------------- digest (plan §P) ---- */
@@ -1944,6 +2035,6 @@ return {
   cyclesInBook: cyclesInBook, prevCycleFor: prevCycleFor,
   rates: rates, model: model, dashboard: dashboard, cycleBudgetFor: cycleBudgetFor, channelOf: channelOf, rating: rating, bandOf: bandOf, digest: digest, emptyCyclePayload: emptyCyclePayload, uploadGaps: uploadGaps,
   budgetFor: budgetFor, spdBudget: spdBudget, setCycleTargets: setCycleTargets, cycleTargets: cycleTargets, convTargetFor: convTargetFor, vasOf: vasOf,
-  VT_COMM_RULES: VT_COMM_RULES, vtCommPlan: vtCommPlan, vtCommFor: vtCommFor
+  VT_COMM_RULES: VT_COMM_RULES, vtCommPlan: vtCommPlan, vtCommFor: vtCommFor, todayFor: todayFor, tileStatus: tileStatus
 };
 });
