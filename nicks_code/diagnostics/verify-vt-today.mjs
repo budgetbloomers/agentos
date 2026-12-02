@@ -206,12 +206,42 @@ head('H · never contradict, never paint zeros (spec 075 US3, T027)');
   const rows = (dec.agents || []).filter((a) => a.today);
   ok('the stale month has agent rows to check', rows.length > 0, String(rows.length));
   const leaky = [];
-  rows.forEach((a) => a.today.tiles.forEach((t) => { if (t.status !== 'none' || t.value !== null || !/nothing uploaded for this business month yet/.test(t.why || '')) leaky.push(a.code + ' ' + t.k + ' ' + t.status + ' ' + t.value); }));
-  ok('stale: every tile is NO DATA with "nothing uploaded for this business month yet" — no rollover figure, no zero', !leaky.length, leaky.slice(0, 4).join('; '));
+  /* the four tiles that come from the VT uploads; QA and Attendance read the register and answer for themselves
+     (section I — owner 2026-12-02: "the kpi need to read on the VT today as well") */
+  const CASE = ['targetAch', 'fitted', 'fitRate', 'avgPremium'];
+  rows.forEach((a) => a.today.tiles.filter((t) => CASE.includes(t.k)).forEach((t) => { if (t.status !== 'none' || t.value !== null || !/nothing uploaded for this business month yet/.test(t.why || '')) leaky.push(a.code + ' ' + t.k + ' ' + t.status + ' ' + t.value); }));
+  ok('stale: the four sales and fitment tiles are NO DATA with "nothing uploaded for this business month yet" — no rollover figure, no zero', !leaky.length, leaky.slice(0, 4).join('; '));
   ok('stale: no window (nothing in the month to cover), so no page can print "26 Nov – 10 Nov"', rows.every((a) => a.today.window === null), JSON.stringify(rows[0] && rows[0].today.window));
   ok('stale: the tracking strip is "notStarted" for anyone with a target', rows.filter((a) => a.target > 0).every((a) => a.today.track.status === 'notStarted'));
   const nov = vtDigest();
   ok('in-month: every agent\'s window runs forwards (from ≤ to)', nov.agents.every((a) => !a.today.window || a.today.window.from <= a.today.window.to));
+}
+
+head('I · the KPIs read even when the VT uploads are behind (owner 2026-12-02: "the kpi need to read on the VT today")');
+{
+  /* QA and Attendance come from the attendance register and the QA evaluations, which VAS loads daily — not from the VT
+     uploads. A stale VT case book must not hide them: they read the register to its own newest date. */
+  const reg = [{ d: '2026-11-27', act: 1, emp: 1 }, { d: '2026-11-30', act: 1, emp: 1 }, { d: '2026-12-01', act: 0, emp: 1 }];
+  const r = ENG.todayFor(rowOf([], { workingDays: 0, mtd: { sales: 3, current: 0, fitRate: 0, toTarget: null } }),
+    { daysTotal: 20, stale: true, register: [], registerAll: reg, windowFrom: '2026-11-26', windowTo: '2026-11-10', evals: [{ d: '2026-11-30', s: 88 }], targets: { targetAch: 100, qa: 90, attendance: 95 }, fitBudget: 0.85, floor: 189 });
+  const tile = (k) => r.tiles.find((t) => t.k === k);
+  ok('a stale VT month still reads Attendance from the register (2 of 3 scheduled shifts → 66.7 %)', Math.abs(tile('attendance').value - 200 / 3) < 1e-6, JSON.stringify(tile('attendance')));
+  ok('…and QA from the evaluations on worked days (88 %)', tile('qa').value === 88, JSON.stringify(tile('qa')));
+  ok('…while the four sales and fitment tiles are NO DATA in the month (no rollover figure)', ['targetAch', 'fitted', 'fitRate', 'avgPremium'].every((k) => tile(k).status === 'none' && tile(k).value === null));
+  ok('…and the last session / momentum stay unknown — sales on those days are not uploaded, so never "0 sales, short of target"', r.last === null && r.streak === null, JSON.stringify([r.last, r.streak]));
+  ok('the tiles say how far they reach (the register\'s newest day)', r.window && r.window.to === '2026-12-01', JSON.stringify(r.window));
+
+  /* the four sales and fitment tiles read the NEWEST month that has figures — the business month just closed, final —
+     labelled as such, until the current month's uploads land */
+  const dec = vtDigest('cycle-2026-12'), nov = vtDigest();
+  const both = ENG.withPrevious ? ENG.withPrevious(dec, nov) : dec, me = both.agents.find((a) => a.code === 'CB9101'), was = nov.agents.find((a) => a.code === 'CB9101');
+  const P = me && me.today && me.today.prev;
+  ok('a stale month carries the closed month\'s final figures for the four sales and fitment tiles', !!P && P.key === nov.period.key && JSON.stringify(P.tiles.map((t) => t.k)) === JSON.stringify(['targetAch', 'fitted', 'fitRate', 'avgPremium']), JSON.stringify(P && { key: P.key, k: P.tiles.map((t) => t.k) }));
+  ok('…exactly as that month published them (same values and verdicts)', !!P && P.tiles.every((t) => { const o = was.today.tiles.find((x) => x.k === t.k); return o && o.value === t.value && o.status === t.status; }));
+  ok('…with that month\'s dates, to label it on the page', !!P && P.from === nov.period.from && P.asOf === nov.period.asOf, JSON.stringify(P && [P.from, P.asOf]));
+  const fresh = ENG.withPrevious ? ENG.withPrevious(nov, vtDigest('cycle-2026-10')) : nov;
+  ok('a month with its own uploads is left exactly as it is (no previous month attached)', fresh.agents.every((a) => !a.today || !a.today.prev));
+  ok('withPrevious never changes its inputs', !dec.agents.some((a) => a.today && a.today.prev));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

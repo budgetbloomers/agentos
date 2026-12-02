@@ -614,6 +614,23 @@ publish();
       'the tracking card says no working day is counted yet — never "we need a target on file" when there is a target');
     ok(today.pills.length === 6 && today.pills.every((p) => p === 'NO DATA'), 'every tile is NO DATA — no rollover figure, no zero', today.pills.join(','));
     await page.screenshot({ path: path.join(SHOTS, 'vt-agent-stale.png'), fullPage: true });
+    /* the KPIs still read (owner 2026-12-02: "the kpi need to read on the VT today as well"): the publisher attaches the
+       month just closed (VTEngine.withPrevious), so the four sales and fitment tiles show its final figures, labelled */
+    const DECP = ENG.withPrevious(DEC, VT), rowP = DECP.agents.find((a) => a.code === 'CB9101');
+    const withPrev = await page.evaluate(({ p, me, wd }) => {
+      D = Object.assign({}, window.__keepD, { period: p, me: me, workingDays: wd, workingDaysElapsed: 0, empty: false, vtTop: undefined });
+      VIEW = 'month'; render();
+      const tiles = [...document.querySelectorAll('.vt-tiles .ac-tile')].map((t) => ({ big: (t.querySelector('.ac-big') || {}).textContent.trim(),
+        pill: (t.querySelector('.pill') || {}).textContent.trim(), sub: (t.querySelector('.ac-sub') || {}).textContent, drill: t.getAttribute('data-drill') }));
+      return { tiles, line: (document.querySelector('.vt-window') || {}).textContent || '' };
+    }, { p: DECP.period, me: rowP, wd: DECP.workingDays });
+    const four = withPrev.tiles.slice(0, 4), prevT = rowP.today.prev.tiles;
+    ok(four.every((t, i) => t.big !== '—' && t.pill !== 'NO DATA' && /November 2026 \(final\)/.test(t.sub) && !t.drill),
+      'stale month: the four sales and fitment tiles read November (final) — a figure, its verdict, labelled, no drill on a closed month', JSON.stringify(four.map((t) => [t.big, t.pill])));
+    ok(four.every((t, i) => t.pill === ({ pass: 'ON TRACK', watch: 'WATCH', focus: 'FOCUS', none: 'NO DATA', shown: 'NOT SCORED' })[prevT[i].status]),
+      '…with exactly the verdicts November published', four.map((t) => t.pill).join(','));
+    ok(/November 2026 \(final\)/.test(withPrev.line) && /until/.test(withPrev.line), 'the line above the tiles says which month the sales and fitment tiles are, and until when', withPrev.line);
+    await page.screenshot({ path: path.join(SHOTS, 'vt-agent-stale-prev.png'), fullPage: true });
     const calc = await show('calc');
     ok(/Vehicle Tracking figures stop at 10 Nov/.test(calc.t), 'Projected Commission says it too');
     ok(/your first payout/i.test(calc.t) && !/nothing to project from/i.test(calc.t), '…and its hero names the first payout on the sheet', calc.t.slice(0, 300));

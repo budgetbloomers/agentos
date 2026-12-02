@@ -467,15 +467,26 @@ function who(back) { return back ? { you: 'they', You: 'They', your: 'their', Yo
 function vtTiles(d, me, back) {
   var td = me.today || {}, tiles = td.tiles || [], w = td.window, P = who(back);
   if (!tiles.length || typeof acTile !== 'function') return '';
+  /* THE KPIs READ WHILE THE VT UPLOADS ARE BEHIND (owner 2026-12-02: "the kpi need to read on the VT today as well"): in a
+     stale month the engine attaches the month just closed (today.prev) for the four sales and fitment tiles; they show
+     its final figures and verdicts, labelled, and do not drill (a closed month's tile is not something to act on today).
+     QA and Attendance are always this month's — they read the attendance register, not the VT uploads. */
+  var prev = d.period && d.period.stale && td.prev, pm = prev ? monthOf(prev.key) : '', fromPrev = {};
+  if (prev) (prev.tiles || []).forEach(function (x) { fromPrev[x.k] = x; });
   /* the two windows, said out loud (FR-014): these tiles are the month so far; the rating card keeps its own */
-  return '<p class="why vt-window">' + (w ? 'These tiles are ' + P.your + ' business month to date (' + esc(day(w.from)) + ' – ' + esc(day(w.to))
-      + '). ' + P.Your + ' rating further down uses its own windows, named on the card.' : 'Nothing is counted for this business month yet.') + '</p>'
-    + '<div class="ac-tiles vt-tiles">' + tiles.map(function (t) {
-      var val = tileFmt(t, t.value);
-      var sub = t.status === 'none' ? 'No figure yet — ' + (t.why || 'nothing to measure')
+  var line = prev
+    ? 'Sales and fitment tiles show ' + esc(pm) + ' (final) — the newest Vehicle Tracking figures — until ' + esc(monthOf(d.period.key)) + '’s uploads land. '
+      + 'QA and Attendance are this business month' + (w ? ' (' + esc(day(w.from)) + ' – ' + esc(day(w.to)) + ')' : '') + ', from the attendance register.'
+    : w ? 'These tiles are ' + P.your + ' business month to date (' + esc(day(w.from)) + ' – ' + esc(day(w.to))
+      + '). ' + P.Your + ' rating further down uses its own windows, named on the card.' : 'Nothing is counted for this business month yet.';
+  return '<p class="why vt-window">' + line + '</p>'
+    + '<div class="ac-tiles vt-tiles">' + tiles.map(function (t0) {
+      var old = fromPrev[t0.k], t = old || t0, val = tileFmt(t, t.value);
+      var sub = old ? esc(pm) + ' (final) · ' + (t.status === 'none' ? (t.why || 'no figure') : t.status === 'shown' ? 'not scored' : 'target ' + tileFmt(t, t.target))
+        : t.status === 'none' ? 'No figure yet — ' + (t.why || 'nothing to measure')
         : t.status === 'shown' ? 'Shown, not scored — ' + (t.k === 'avgPremium' ? 'your commission sheet carries no premium floor' : 'no target is set')
         : 'Target ' + tileFmt(t, t.target) + ' · business month to date';
-      var h = acTile(tileLabel(t.k).toUpperCase(), esc(val == null ? '—' : val), sub, t.status === 'shown' ? 'none' : t.status, back ? null : t.k);
+      var h = acTile(tileLabel(t.k).toUpperCase(), esc(val == null ? '—' : val), sub, t.status === 'shown' ? 'none' : t.status, back || old ? null : t.k);
       /* acTile knows four pills; a figure with no target must not wear NO DATA (a figure and "no figure" never share a tile) */
       return t.status === 'shown' ? h.replace('>NO DATA<', '>NOT SCORED<') : h;
     }).join('') + '</div>';
@@ -518,7 +529,9 @@ function staleNoticeHTML(d) {
   return '<div class="card vt-stale"><h2>Nothing uploaded for this business month yet</h2><p class="why">'
     + (p.newestOn ? 'Vehicle Tracking figures stop at <b>' + esc(day(p.newestOn)) + '</b>, before your business month began on ' + esc(day(p.from)) + '. '
       : 'No Vehicle Tracking upload has reached your business month (from ' + esc(day(p.from)) + ') yet. ')
-    + 'Nothing for this business month has been uploaded yet, so the figures below start from the beginning and fill in as the uploads land.</p></div>';
+    + 'Nothing for this business month has been uploaded yet' + (d.me && d.me.today && d.me.today.prev
+      ? ', so the sales and fitment figures below are ' + esc(monthOf(d.me.today.prev.key)) + ' (final) until this month’s uploads land.'
+      : ', so the figures below start from the beginning and fill in as the uploads land.') + '</p></div>';
 }
 function vtTrackHTML(d, me, back) {
   var P = who(back), td = me.today || {}, tr = td.track || {}, w = td.window, p = tr.pct, bar = Math.max(0, Math.min(100, (p || 0) * 100)), short = Math.max(0, Math.ceil((tr.target || 0) - (tr.sales || 0)));

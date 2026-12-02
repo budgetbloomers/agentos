@@ -493,6 +493,20 @@ if (!argMonth && !HISTORY && !process.argv.includes('--no-vt')) {
       console.log('vt-digest ' + job.key + ' built — ' + (d.empty ? 'EMPTY, ' : '') + (d.agents || []).length + ' agents, ' + Math.round(body.length / 1024) + ' KB');
     } catch (e) { console.warn('vt-digest ' + job.key + ' skipped — ' + String(e && e.message || e).slice(0, 160)); }
   }
+  /* THE KPIs READ WHILE THE VT UPLOADS ARE BEHIND (owner 2026-12-02: "the kpi need to read on the VT today as well"):
+     when the live business month is stale, its four sales and fitment tiles carry the month just closed, final, as that
+     month published them (VTEngine.withPrevious — the engine decides, this only hands it the two digests it built). */
+  {
+    const live = vtBuilt.find((v) => v.job.live), prev = vtBuilt.find((v) => !v.job.live);
+    if (live && prev) {
+      const VTE = (await import('node:module')).createRequire(import.meta.url)(path.join(ROOT, 'nicks_code', 'vt-engine.js'));
+      const ld = JSON.parse(live.body);
+      if (ld.period && ld.period.stale && typeof VTE.withPrevious === 'function') {
+        live.body = JSON.stringify(VTE.withPrevious(ld, JSON.parse(prev.body)));
+        console.log('vt-digest ' + live.job.key + ' is stale (newest upload ' + ld.period.newestOn + ') — its sales and fitment tiles carry ' + prev.job.key + ' (final)');
+      }
+    }
+  }
   if (errs.length > errsBeforeVt) { console.warn('page errors during the VT builds (ignored for the VAS digest): ' + errs.slice(errsBeforeVt, errsBeforeVt + 3).join(' | ')); errs.length = errsBeforeVt; }
 }
 await b.close(); server.close();

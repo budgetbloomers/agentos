@@ -1322,7 +1322,7 @@ function model(book, roster, opts) {
     /* the Today page (owner 2026-12-02), decided here beside the card it is read off. daysTotal is the agent's own
        working days from their start to the cycle's end — the same count the daily target is multiplied out over. */
     var cm = vtCommFor(cyc.key), cp = vtCommPlan(a.sub, a.tenure);
-    row.today = todayFor(row, { daysTotal: wd(start, cyc.to), register: registerOf(a.code, opts.vas, cyc.from, asOf),
+    row.today = todayFor(row, { daysTotal: wd(start, cyc.to), register: registerOf(a.code, opts.vas, cyc.from, asOf), registerAll: registerOf(a.code, opts.vas, cyc.from, cyc.to),
       evals: ((opts.vas && opts.vas.evals) || {})[a.code] || [], targets: (opts.vas && opts.vas.targets) || {}, fitBudget: fb,
       floor: cp && cm.premiumFloor.plans.indexOf(cp) > -1 ? cm.premiumFloor.penaltyUnder : null,
       windowFrom: maxD(cyc.from, start), windowTo: asOf, stale: !!asOf && asOf < cyc.from });
@@ -1504,6 +1504,31 @@ function rating(a, ctx) {
  *
  * Sessions are WORKED days from the attendance register (act > 0), exactly the days the card's last-five windows use;
  * with no register loaded the last session and momentum are null — an unknown, never a run of noughts. */
+/* the four Today tiles that come from the VT uploads (the rest come from the VAS register and QA evaluations) */
+var CASE_TILES = ['targetAch', 'fitted', 'fitRate', 'avgPremium'];
+function shallow(o) { var r = {}; for (var k in o) r[k] = o[k]; return r; }
+/* withPrevious(live, prev) — THE KPIs READ WHILE THE VT UPLOADS ARE BEHIND (owner 2026-12-02: "the kpi need to read on
+   the VT today as well"). When the live business month is stale (its newest upload predates it), its four sales and
+   fitment tiles have nothing in the month to read; each agent then carries the business month JUST CLOSED, exactly as
+   that month published them, with its own dates so the page labels them "<month> (final)". QA and Attendance stay the
+   live month's (they read the register). A month with its own uploads is returned untouched. Pure: the inputs are
+   never changed. The publisher calls it with the two digests it has just built. */
+function withPrevious(live, prev) {
+  if (!live || !live.period || !live.period.stale || !prev || !prev.period || !prev.agents) return live;
+  var byCode = {};
+  prev.agents.forEach(function (a) { if (a && a.code && a.today && a.today.tiles) byCode[a.code] = a; });
+  var out = shallow(live);
+  out.agents = (live.agents || []).map(function (a) {
+    var p = a && byCode[a.code];
+    if (!a || !a.today || !p) return a;
+    var b = shallow(a), t = shallow(a.today);
+    t.prev = { key: prev.period.key, from: prev.period.from, to: prev.period.to, asOf: prev.period.asOf || null,
+      tiles: p.today.tiles.filter(function (x) { return CASE_TILES.indexOf(x.k) > -1; }) };
+    b.today = t;
+    return b;
+  });
+  return out;
+}
 /* 1st, 2nd, 3rd, 4th … 11th, 12th, 13th … 21st (spec 075 — the conversion reason read "the month's 1th working day") */
 function ordinal(n) {
   var v = Math.abs(Math.round(+n)), t = v % 100, u = v % 10;
@@ -1546,10 +1571,17 @@ function todayFor(row, ctx) {
      Average premium (per unit fitted, VAT included, against the commission sheet's floor) for Average sale.
      A tile with no figure says why and shows none; a figure with no target is "shown, not scored". */
   var TG = ctx.targets || {}, tv = function (x) { return typeof x === 'number' && x > 0 ? x : null; };
+  /* QA AND ATTENDANCE READ THE REGISTER TO ITS OWN NEWEST DAY (owner 2026-12-02: "the kpi need to read on the VT
+     today"). They come from the attendance register and the QA evaluations, which VAS loads daily — not from the VT
+     uploads — so a VT case book that is behind must not hide them. `register` stops at the VT case date because the
+     sessions and momentum need that day's SALES; `registerAll` runs to the end of the business month. */
+  var regAll = ctx.registerAll || reg;
   var hasDays = daysDone > 0, fb = ctx.fitBudget != null ? ctx.fitBudget : null, workedOn = {};
-  (worked || []).forEach(function (w) { workedOn[w.d] = 1; });
+  (regAll || []).forEach(function (r) { if (+r.act > 0) workedOn[r.d] = 1; });
   var ev = (ctx.evals || []).filter(function (e) { return e && typeof e.s === 'number' && workedOn[e.d]; });
-  var emp = (reg || []).reduce(function (t, r) { return t + (+r.emp || 0); }, 0), att = (reg || []).reduce(function (t, r) { return t + (+r.act || 0); }, 0);
+  var emp = (regAll || []).reduce(function (t, r) { return t + (+r.emp || 0); }, 0), att = (regAll || []).reduce(function (t, r) { return t + (+r.act || 0); }, 0);
+  var lastSAll = regAll ? regAll.filter(function (r) { return +r.emp > 0; }).slice(-H.ofLast) : [];
+  var regNewest = regAll && regAll.length ? regAll[regAll.length - 1].d : null;
   var noReg = 'no attendance register has reached this month yet';
   var spec = {
     targetAch: { unit: 'pct', v: tgt != null && hasDays && m.toTarget != null ? m.toTarget * 100 : null, t: tv(TG.targetAch) || 100,
@@ -1561,14 +1593,14 @@ function todayFor(row, ctx) {
     avgPremium: { unit: 'rand', v: m.fitDone > 0 ? m.value / m.fitDone : null, t: ctx.floor != null ? ctx.floor : null,
       why: 'no unit is fitted yet this business month', binary: T.binaryFloor.indexOf('avgPremium') > -1 },
     qa: { unit: 'pct', v: ev.length ? ev.reduce(function (t, e) { return t + e.s; }, 0) / ev.length : null, t: tv(TG.qa),
-      why: !reg ? noReg : 'no evaluated call on a worked day yet this business month' },
+      why: !regAll ? noReg : 'no evaluated call on a worked day yet this business month' },
     attendance: { unit: 'pct', v: emp > 0 ? att / emp * 100 : null, t: tv(TG.attendance),
-      why: !reg ? noReg : 'no scheduled shift yet this business month' }
+      why: !regAll ? noReg : 'no scheduled shift yet this business month' }
   };
   /* A STALE MONTH (spec 075 US3): the newest upload predates the business month, so nothing in it has been uploaded.
      What the model still holds is ROLLOVER — sales from earlier months still in play — and painting that as this
      month's Fitment rate put "0 %, FOCUS" on the owner's screen. Every tile is NO DATA with the reason instead. */
-  if (ctx.stale) Object.keys(spec).forEach(function (k) { spec[k].v = null; spec[k].why = 'nothing uploaded for this business month yet'; });
+  if (ctx.stale) CASE_TILES.forEach(function (k) { spec[k].v = null; spec[k].why = 'nothing uploaded for this business month yet'; });   // QA and Attendance are the register's, not the VT uploads'
   var verdict = function (v, t, binary) {
     if (v == null) return 'none';
     if (t == null) return 'shown';
@@ -1583,7 +1615,7 @@ function todayFor(row, ctx) {
       if (salesBelow != null) { below = salesBelow; of = lastW.length; }
       why = below != null && below >= H.sessionsBelow ? { rule: 'sessions', below: below, of: of } : paceHard ? { rule: 'pace' } : null;
     } else if (k === 'attendance') {
-      below = lastS.filter(function (r) { return +r.act < +r.emp; }).length; of = lastS.length;
+      below = lastSAll.filter(function (r) { return +r.act < +r.emp; }).length; of = lastSAll.length;
       why = below >= H.sessionsBelow ? { rule: 'sessions', below: below, of: of } : null;
     } else if (st === 'focus' && (H.alwaysOnFocus.indexOf(k) > -1 || H.onFocus.indexOf(k) > -1)) {
       why = { rule: H.alwaysOnFocus.indexOf(k) > -1 ? k : 'focus' };
@@ -1593,6 +1625,7 @@ function todayFor(row, ctx) {
       below: below, of: of, tlHelp: tl, help: tl ? why : null, topic: T.topics[k] || null, action: attn ? (T.actions[k] || null) : null };
   });
   var winFrom = ctx.windowFrom || null, winTo = ctx.windowTo || null;
+  if (regNewest && (!winTo || regNewest > winTo)) winTo = regNewest;   // the register can run past the VT case date
 
   var last = null, streak = null, best = null;
   if (worked && worked.length && tgt != null) {
@@ -2095,6 +2128,6 @@ return {
   cyclesInBook: cyclesInBook, prevCycleFor: prevCycleFor,
   rates: rates, model: model, dashboard: dashboard, cycleBudgetFor: cycleBudgetFor, channelOf: channelOf, rating: rating, bandOf: bandOf, digest: digest, emptyCyclePayload: emptyCyclePayload, uploadGaps: uploadGaps,
   budgetFor: budgetFor, spdBudget: spdBudget, setCycleTargets: setCycleTargets, cycleTargets: cycleTargets, convTargetFor: convTargetFor, vasOf: vasOf,
-  VT_COMM_RULES: VT_COMM_RULES, vtCommPlan: vtCommPlan, vtCommFor: vtCommFor, todayFor: todayFor, tileStatus: tileStatus, ordinal: ordinal
+  VT_COMM_RULES: VT_COMM_RULES, vtCommPlan: vtCommPlan, vtCommFor: vtCommFor, todayFor: todayFor, tileStatus: tileStatus, ordinal: ordinal, withPrevious: withPrevious
 };
 });
