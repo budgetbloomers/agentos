@@ -484,14 +484,18 @@ var VT_RULES = {
   },
   "today": {
     "tlHelp": {"sessionsBelow": 3, "ofLast": 5, "paceMultiple": 1.5, "alwaysOnFocus": ["qa"], "onFocus": ["fitRate", "conv", "talk"]},
-    "topics": {"fitRate": "Explain what to say", "targetAch": "Review my call", "qa": "Explain my quality result", "conv": "Explain what to say", "talk": "Review my call", "attendance": "Something else"},
+    "tiles": ["targetAch", "fitted", "fitRate", "avgPremium", "qa", "attendance"],
+    "binaryFloor": ["avgPremium"],
+    "topics": {"fitRate": "Explain what to say", "targetAch": "Review my call", "qa": "Explain my quality result", "conv": "Explain what to say", "talk": "Review my call", "attendance": "Something else", "fitted": "Review my call", "avgPremium": "Explain the product"},
     "actions": {
       "fitRate": "Confirm the fitment date and that the customer will be there on every sale before you close — a sale only counts here once the unit is fitted.",
       "targetAch": "Every session at your daily target from here keeps the month on track — plan each shift around that number.",
       "qa": "One clean week of calls moves this — ask for your last evaluated call to be reviewed with you.",
       "conv": "A stronger close on the leads you already reach is what moves this — treat every dialled lead as a sale to win.",
       "talk": "More time talking to customers feeds every other number — keep the dialler moving between calls.",
-      "attendance": "Every day on the floor protects the rest of your card — tell your team leader early if something is keeping you away."
+      "attendance": "Every day on the floor protects the rest of your card — tell your team leader early if something is keeping you away.",
+      "fitted": "A sale only counts here once the unit is fitted — confirm the fitment date and that the customer will be there on every sale you close.",
+      "avgPremium": "Sell the full product on every call — an average premium under the floor takes a fifth off your whole commission, not just one sale."
     }
   }
 };
@@ -1346,7 +1350,10 @@ function model(book, roster, opts) {
     if (mem.length > 1 && !leadAgg[g]) leadAgg[g] = agg(function (f) { return mem.indexOf(f.lead) > -1; }, [], { lead: g, label: R.leadSources.labels[g] || g, members: mem }); });
   var floor = agg(function () { return true; }, agents, {});
   floor.unmatched = { sellers: Object.keys(unmatchedNames).length, cases: Object.keys(unmatchedNames).reduce(function (s, n) { return s + unmatchedNames[n]; }, 0), names: sortedKeys(unmatchedNames) };
-  var period = { key: cyc.key, from: cyc.from, to: cyc.to, asOf: asOf, hrsAsAt: hAsAt };
+  /* STALE (spec 075, FR-017): the newest upload is dated before this business month began, so nothing in the month
+     has been uploaded. Every page says so in words instead of painting the empty month as zeros, and prints no window
+     whose end precedes its start (the owner's screenshot read "26 Nov – 10 Nov"). */
+  var period = { key: cyc.key, from: cyc.from, to: cyc.to, asOf: asOf, hrsAsAt: hAsAt, stale: !!asOf && asOf < cyc.from, newestOn: asOf || null };
   return {
     period: period, gaps: opts.receipts ? uploadGaps(opts.receipts, { period: period }, DO) : null,
     workingDays: wd(cyc.from, cyc.to), workingDaysElapsed: wd(trackFrom, asOf), trackFrom: trackFrom,
@@ -1426,7 +1433,7 @@ function driverInputs(k, a, bud, ctx) {
     if (!L) return { value: null, target: ct ? ct.v : null, evidence: false, window: 'month', why: 'no leads dialled this month' };
     if (ps > L) return { value: null, target: ct ? ct.v : null, evidence: false, window: 'month', why: 'more sales (' + ps + ') than leads dialled (' + L + ') — conversion cannot be read this month' };
     var v = ps / L * 100;
-    if ((ctx.dataDays || 0) < minD) return { value: null, shown: v, target: ct ? ct.v : null, evidence: false, window: 'month', why: 'scored from the month\'s ' + minD + 'th working day, when it means something' };
+    if ((ctx.dataDays || 0) < minD) return { value: null, shown: v, target: ct ? ct.v : null, evidence: false, window: 'month', why: 'scored from the month\'s ' + ordinal(minD) + ' working day, when it means something' };
     if (!ct) return { value: null, shown: v, target: null, evidence: false, window: 'month', why: 'no VT conversion target has been set for this month' };
     return { value: v, target: ct.v, evidence: true, window: 'month', why: null };
   }
@@ -1493,6 +1500,11 @@ function rating(a, ctx) {
  *
  * Sessions are WORKED days from the attendance register (act > 0), exactly the days the card's last-five windows use;
  * with no register loaded the last session and momentum are null — an unknown, never a run of noughts. */
+/* 1st, 2nd, 3rd, 4th … 11th, 12th, 13th … 21st (spec 075 — the conversion reason read "the month's 1th working day") */
+function ordinal(n) {
+  var v = Math.abs(Math.round(+n)), t = v % 100, u = v % 10;
+  return v + (t >= 11 && t <= 13 ? 'th' : u === 1 ? 'st' : u === 2 ? 'nd' : u === 3 ? 'rd' : 'th');
+}
 function tileStatus(p, floor) {
   if (!p || p.value == null || p.target == null || p.att == null) return 'none';
   if (p.onTarget) return 'pass';
@@ -1592,7 +1604,7 @@ function digest(M, opts) {
 }
 function emptyCyclePayload(cycleKey, opts) {
   var c = cycleByKey(cycleKey), bud = budgetFor(cycleKey);
-  return { scorecard: 'vt', version: R.version, rulesVersion: R.version, period: { key: c.key, from: c.from, to: c.to, asOf: null, hrsAsAt: null }, empty: true,
+  return { scorecard: 'vt', version: R.version, rulesVersion: R.version, period: { key: c.key, from: c.from, to: c.to, asOf: null, hrsAsAt: null, stale: true, newestOn: null }, empty: true,
     updatedAt: (opts && opts.updatedAt) || null, workingDays: workingDaysBetween(c.from, c.to), workingDaysElapsed: null, weeks: weeksOf(c), dates: [],
     drivers: driversOnce(), agents: [], notRated: [], tlAgg: [], subAgg: {}, leadAgg: {},
     floor: { mtd: null, weeks: [], days: [], hrsAhead: null, unmatched: null }, trackFrom: null, gaps: null, dayCols: DAY_COLS, minima: { cases: R.rating.minCases, trackedDays: R.rating.minTrackedDays, floor: R.rating.floor },
@@ -2035,6 +2047,6 @@ return {
   cyclesInBook: cyclesInBook, prevCycleFor: prevCycleFor,
   rates: rates, model: model, dashboard: dashboard, cycleBudgetFor: cycleBudgetFor, channelOf: channelOf, rating: rating, bandOf: bandOf, digest: digest, emptyCyclePayload: emptyCyclePayload, uploadGaps: uploadGaps,
   budgetFor: budgetFor, spdBudget: spdBudget, setCycleTargets: setCycleTargets, cycleTargets: cycleTargets, convTargetFor: convTargetFor, vasOf: vasOf,
-  VT_COMM_RULES: VT_COMM_RULES, vtCommPlan: vtCommPlan, vtCommFor: vtCommFor, todayFor: todayFor, tileStatus: tileStatus
+  VT_COMM_RULES: VT_COMM_RULES, vtCommPlan: vtCommPlan, vtCommFor: vtCommFor, todayFor: todayFor, tileStatus: tileStatus, ordinal: ordinal
 };
 });

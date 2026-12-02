@@ -138,6 +138,23 @@ head('F · the rules are the rule book\'s');
   ok('the VAS drill thresholds, carried not retyped in code (3 of 5, 1.5 × pace)', T.tlHelp.sessionsBelow === 3 && T.tlHelp.ofLast === 5 && T.tlHelp.paceMultiple === 1.5);
 }
 
+head('G · freshness and wording (spec 075, T003)');
+{
+  /* the fixture's uploads end on 10 Nov: its November business month (26 Oct – 25 Nov) holds them, its December one
+     (26 Nov – 25 Dec) does not — exactly the live state the owner saw on 2 Dec */
+  const dec = vtDigest('cycle-2026-12'), nov = vtDigest();
+  ok('a business month whose newest upload predates its start is stale', dec.period && dec.period.stale === true, JSON.stringify(dec.period));
+  ok('…and names the date of the newest figures', dec.period && dec.period.newestOn === dec.period.asOf && !!dec.period.newestOn, JSON.stringify(dec.period));
+  ok('a business month with an upload inside it is not stale', nov.period && nov.period.stale === false, JSON.stringify(nov.period));
+  const empty = ENG.emptyCyclePayload('cycle-2026-12', {});
+  ok('an empty cycle payload carries the flag too (nothing uploaded for it)', empty.period && empty.period.stale === true && empty.period.newestOn === null, JSON.stringify(empty.period));
+  const ord = [[1, '1st'], [2, '2nd'], [3, '3rd'], [4, '4th'], [5, '5th'], [11, '11th'], [12, '12th'], [13, '13th'], [21, '21st'], [22, '22nd'], [23, '23rd'], [101, '101st'], [111, '111th']];
+  const bad = ord.filter(([n, w]) => !ENG.ordinal || ENG.ordinal(n) !== w).map(([n, w]) => n + '→' + (ENG.ordinal ? ENG.ordinal(n) : 'no ordinal()') + ' want ' + w);
+  ok('ordinals read correctly (1st, 2nd, 3rd, 11th, 21st …)', !bad.length, bad.join('; '));
+  const src = (await import('node:fs')).readFileSync(new URL('../vt-engine.js', import.meta.url), 'utf8');
+  ok('no reason sentence glues "th" onto a number any more', !/\+\s*'th\b/.test(src));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 failures.forEach((f) => console.log('  · ' + f));
 process.exit(fail ? 1 : 0);
