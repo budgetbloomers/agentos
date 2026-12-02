@@ -455,8 +455,11 @@ console.log('\n9 · the VT calculator (agent/vt-view.js) pays the workbook, thro
     /* the guards that keep the page alive: no sheet, no model, no worked day */
     ok('no plan → null, never a throw and never a zero', V._vtComm(null, VTC2, bare('x', 1), 0, null) === null);
     ok('no model published → null', V._vtComm('VT_PRED_EXP', null, bare('x', 1), 0, null) === null);
-    ok('no worked day → null (nothing to project from, so nothing is claimed)',
-      V._vtComm('VT_PRED_EXP', VTC2, { fitments: 0, completedDays: 0, totalDays: VTC2.dd, referralPct: null, avgPremium: null }, 0, null) === null);
+    /* spec 075 overturned "no worked day → null": that was the owner's "nothing to project from" screenshot. A month
+       with no worked day now answers with its first payout (above); only a month with no working days at all has
+       nothing to project over. */
+    ok('no working days in the month at all → null (nothing to project over, so nothing is claimed)',
+      V._vtComm('VT_PRED_EXP', VTC2, { fitments: 0, completedDays: 0, totalDays: 0, referralPct: null, avgPremium: null }, 0, null) === null);
     /* one extra sale a day adds exactly the sheet's fitment % of a fitment a day — the workbook's own FPD identity */
     {
       const inp = bare('VT_PRED_M1', 21);
@@ -466,6 +469,34 @@ console.log('\n9 · the VT calculator (agent/vt-view.js) pays the workbook, thro
       ok('the what-if adds SPD × fitment % × remaining days of fitments, not sales',
         a && b && Math.abs((b.whatIf.newPremium - a.metrics.premiumProjected) - want) < 1e-9,
         b && (b.whatIf.newPremium - a.metrics.premiumProjected) + ' want ' + want);
+      /* spec 075 T007(c): the VAS what-if is +1 / +2 / +3 sales a day; each adds n × fitment share × remaining days
+         of fitments */
+      const off = [1, 2, 3].filter((n) => {
+        const w = V._vtComm('VT_PRED_M1', VTC2, { ...inp, completedDays: 10 }, n, 1);
+        return !w || Math.abs((w.whatIf.newPremium - w.metrics.premiumProjected) - n * VTC2.fitRate.VT_PRED_M1 * (VTC2.dd - 10)) > 1e-9;
+      });
+      ok('+1 / +2 / +3 sales a day each add n × fitment share × remaining days of fitments', !off.length, off.join(','));
+    }
+    /* spec 075 T007(a): A MONTH WITH NO WORKED DAY STILL ANSWERS — VAS calcRun's baseline (one virtual day with nothing
+       done, over the month's working days + 1), so the hero can name the first payout and what it takes. On every sheet
+       the first rung is the payout, its fitments are the whole gap, and the ask a day is spread over the month. */
+    {
+      const wrong = VT_PLANS.map((p) => {
+        const r = V._vtComm(p, VTC2, { fitments: 0, completedDays: 0, totalDays: VTC2.dd, referralPct: null, avgPremium: null }, 0, null);
+        const b0 = VTC2.brackets[p][0];
+        if (!r) return p + ': null';
+        if (!r.newMonth) return p + ': not flagged newMonth';
+        if (!r.nextMove || Math.abs(r.nextMove.nextComm - b0.comm) > 0.005) return p + ': first payout ' + (r.nextMove && r.nextMove.nextComm) + ' want ' + b0.comm;
+        if (Math.abs(r.nextMove.gap - b0.fitments) > 1e-9) return p + ': gap ' + r.nextMove.gap + ' want ' + b0.fitments;
+        if (r.metrics.remainingDays !== VTC2.dd) return p + ': remaining ' + r.metrics.remainingDays + ' want ' + VTC2.dd;
+        return null;
+      }).filter(Boolean);
+      ok('no worked day: every sheet names its first payout and the full fitments it takes, over the whole month (5 sheets)', !wrong.length, wrong.join('; '));
+      const dg = V._vtComm('VT_DIGITAL_EXP', VTC2, { fitments: 0, completedDays: 0, totalDays: VTC2.dd, referralPct: null, avgPremium: null }, 0, null);
+      ok('…Digital: R2 500 for 85 fitments, about 5 a day over 20 days (85 ÷ 20 rounded up)',
+        dg && dg.nextMove && dg.nextMove.nextComm === 2500 && dg.nextMove.gap === 85 && Math.ceil(dg.nextMove.gap / dg.metrics.remainingDays) === 5,
+        dg && JSON.stringify([dg.nextMove && dg.nextMove.nextComm, dg.nextMove && dg.nextMove.gap, dg.metrics.remainingDays]));
+      ok('…and the projection on a month with nothing done is R0, never a guess', dg && dg.projection === 0, dg && String(dg.projection));
     }
     /* the page renders for a VT agent on every sheet, and says so plainly when there is nothing to price */
     if (V._calcHTML) {
@@ -473,7 +504,7 @@ console.log('\n9 · the VT calculator (agent/vt-view.js) pays the workbook, thro
       const d = { vtComm: VTC2, workingDays: VTC2.dd, period: { key: '2026-12', from: '2026-11-26', to: '2026-12-25' } };
       V._setCalc(null, 0);
       const h = V._calcHTML(d, me);
-      ok('the calculator renders for a VT agent and names the sheet it pays on', /Projected commission/.test(h) && /Referrals/.test(h), h.slice(0, 120));
+      ok('the calculator renders for a VT agent and names the sheet it pays on', /Projected Commission Calculator/.test(h) && /Referrals/.test(h), h.slice(0, 120));
       ok('…shows the brackets in fitments and the modifier table', /Fitments/.test(h) && /Modifier/.test(h));
       ok('…and tells an untyped agent to type the opt-in rather than quietly penalising them', /not applied/.test(h));
       const noPlan = V._calcHTML(d, { ...me, commPlan: null });

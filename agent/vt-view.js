@@ -21,7 +21,7 @@
  */
 (function () {
 'use strict';
-var VT = { team: null, teamAt: 0, busy: false, cycle: '', day: '', week: '', detail: null, optIn: null, referral: null, extra: 0 };
+var VT = { team: null, teamAt: 0, busy: false, cycle: '', day: '', week: '', detail: null, optIn: null, referral: null, extra: 1 };
 var TL_TABS = [['vt_mtd_team', 'VT Month to date', 'mtd'], ['vt_weekly_team', 'VT Weekly', 'weekly'], ['vt_daily_team', 'VT Daily', 'daily']];
 var CM_TABS = [['cm_vt', 'Month to date', 'mtd'], ['cm_vt_weekly', 'Weekly', 'weekly'], ['cm_vt_daily', 'Daily', 'daily']];
 var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -388,6 +388,9 @@ if (typeof document !== 'undefined' && document.addEventListener) document.addEv
   b = t.closest('[data-vthelp]'); if (b) { if (typeof openHelp === 'function') openHelp(); return; }
   /* the Today tiles and their drill-down (2026-12-02). Only on a VT agent's page: the VAS tiles keep wireDrill(). */
   b = t.closest('.vt-tiles .ac-tile[data-drill]'); if (b && isVt(D)) { e.stopPropagation(); openVtDrill(b.getAttribute('data-drill')); return; }
+  /* the what-if pills (spec 075): VAS wires its own with wireWhatIf(); a VT agent's page is drawn by shell() and never
+     runs it, so they are delegated here — only on a VT agent's page */
+  b = t.closest('#wpills .pill'); if (b && isVt(D)) { VT.extra = parseInt(b.getAttribute('data-n'), 10) || 1; render(); return; }
   b = t.closest('[data-vtask]'); if (b) { var ov = document.getElementById('drillOv'); if (ov) ov.remove(); if (typeof openHelp === 'function') openHelp(b.getAttribute('data-vtask')); return; }
   b = t.closest('[data-vtview]'); if (b) { VIEW = b.getAttribute('data-vtview'); render(); return; }
   b = t.closest('[data-vtexport]'); if (b) { exportReport(b.getAttribute('data-vtexport')); return; }
@@ -607,10 +610,10 @@ function commMods(comm, plan, inp, optIn) {
   var out = [];
   out.push({ k: 'optIn', label: (comm.optIn && comm.optIn.label) || 'Ins Opt in', typed: true,
     value: optIn, shown: p1(optIn), adj: optInAdj(comm.optIn, optIn),
-    why: optIn == null ? 'No VT file carries the opt-in share, so type it to see its effect. Left out of the sum until you do.' : 'As you typed it.' });
+    why: optIn == null ? 'An input on your commission sheet — enter it to see its effect. Left out of the sum until you do.' : 'As you entered it.' });
   if (appliesTo(comm.referral, plan)) out.push({ k: 'referral', label: (comm.referral && comm.referral.label) || 'Referral %', typed: true,
     value: inp.referralPct, shown: p1(inp.referralPct), adj: underAdj(comm.referral, inp.referralPct),
-    why: inp.referralPct == null ? 'Not measured: the workbook does not define this share. Type it to see its effect.' : 'As you typed it.' });
+    why: inp.referralPct == null ? 'An input on your commission sheet — enter it to see its effect. Left out of the sum until you do.' : 'As you entered it.' });
   if (appliesTo(comm.premiumFloor, plan)) out.push({ k: 'floor', label: (comm.premiumFloor && comm.premiumFloor.label) || 'Average premium',
     value: inp.avgPremium, shown: moneyR(inp.avgPremium), adj: underAdj(comm.premiumFloor, inp.avgPremium),
     why: inp.avgPremium == null ? 'No unit is fitted yet this month, so there is no average premium to test.' : 'Measured over the units fitted this month, VAT included.' });
@@ -629,13 +632,20 @@ function vtComm(plan, comm, inp, extraSales, optIn) {
      each remaining day adds exactly that many fitments, which is the sheet's own FPD identity. */
   var rules = { saleValue: fitRate, brackets: {} };
   rules.brackets[plan] = comm.brackets[plan].map(function (b) { return { gwp: b.fitments, comm: b.comm }; });
-  var base = commCalc(plan, inp.completedDays, inp.totalDays, inp.fitments, extraSales || 0, rules);
+  /* A MONTH WITH NO WORKED DAY STILL ANSWERS (spec 075 — the owner's screenshot read "nothing to project from").
+     commCalc refuses cDays <= 0, so this is VAS calcRun's own baseline: ONE virtual day with nothing done over the
+     month's working days + 1 — projection 0, remaining days = the whole month, every rung's gap = its full fitments —
+     which lets the hero name the first payout and what it takes, as VAS freshHeroInner does. */
+  var cd = parseFloat(inp.completedDays), td = parseFloat(inp.totalDays), fresh = !(cd > 0);
+  if (fresh && !(td > 0)) return null;                                     // no working days at all: nothing to project over
+  var base = fresh ? commCalc(plan, 1, td + 1, 0, extraSales || 0, rules)
+    : commCalc(plan, cd, td, inp.fitments, extraSales || 0, rules);
   if (!base) return null;
   var mods = commMods(comm, plan, inp, optIn);
   var applied = mods.filter(function (m) { return m.adj != null; });
   var adj = applied.reduce(function (s, m) { return s + m.adj; }, 0);
   var f = 1 + adj, sc = function (v) { return v == null ? null : v * f; };
-  var r = { plan: plan, fitRate: fitRate, mods: mods, adj: adj, factor: f,
+  var r = { plan: plan, fitRate: fitRate, mods: mods, adj: adj, factor: f, newMonth: fresh,
     metrics: base.metrics, gross: base.projection, projection: sc(base.projection),
     nextTarget: base.nextTarget,
     /* a modifier that applies to this sheet but has nothing to measure is the one worth naming; the
@@ -657,84 +667,213 @@ function vtComm(plan, comm, inp, extraSales, optIn) {
 var PLAN_LABELS = { VT_PRED_M1: 'Predictive, month 1', VT_PRED_M2: 'Predictive, month 2', VT_PRED_EXP: 'Predictive, experienced',
   VT_REF_EXP: 'Referrals', VT_DIGITAL_EXP: 'Digital' };
 function planLabel(p) { return PLAN_LABELS[p] || p; }
-function bracketTable(r, comm, plan) {
-  var rows = r ? r.table : (comm.brackets[plan] || []).map(function (b) {
-    return { fitments: b.fitments, comm: b.comm, paid: null, gapTotal: null, gapPerDay: null, status: '' }; });
-  var body = rows.map(function (t, i) {
-    var reached = t.gapTotal != null && t.gapTotal <= 0;
-    return '<tr' + (t.status === 'current' ? ' class="totrow"' : '') + '><td class="l">' + esc(n0(i + 1)) + '</td><td>' + esc(n2(t.fitments)) + '</td>'
-      + '<td>' + esc(moneyR(t.comm)) + '</td><td>' + (t.paid == null ? '—' : esc(moneyR(t.paid))) + '</td>'
-      + '<td>' + (t.gapTotal == null ? '—' : reached ? 'reached' : esc(n2(t.gapTotal))) + '</td>'
-      + '<td>' + (t.gapPerDay == null || reached ? '—' : esc(n2(t.gapPerDay))) + '</td></tr>';
-  }).join('');
-  return '<div class="scroller"><table class="tbl vastbl vt-brackets"><thead><tr><th class="l">#</th><th>Fitments</th><th>Bracket</th>'
-    + '<th>After modifiers</th><th>Fitments to go</th><th>Per remaining day</th></tr></thead><tbody>' + body + '</tbody></table></div>'
-    + '<p class="why tiny2">"Fitments to go" is measured against the fitments you have actually done, not against the projection — it answers how much more you must write.</p>';
+/* ---------------------------------------------------------------- the VAS calculator, mirrored (spec 075) ----
+ * Owner, 2026-12-02: "we need the full projected commission calculator like vas" · "calc must be like how it is in vas,
+ * the same look". Every section of the VAS page (agent/index.html comsPage — the inventory is
+ * specs/075-vt-agent-pages-like-vas/vas-sections.md) in the same order, with the VAS page's own classes and sentence
+ * patterns; only the unit changes, because VT commission is paid on FITMENTS. It is mirrored rather than shared
+ * because the VAS functions read VAS-only state (calcMonth, D.comm, premium money) and the VAS page must not move by a
+ * byte (verify-vt-vas-golden). The arithmetic is NOT mirrored: vtComm() runs the VAS commCalc().
+ *
+ * As on VAS, the agent's figures are READ-ONLY (Nick, 2026-09-03: "why are we giving them options to change figures");
+ * the lever is the +1 / +2 / +3 what-if. The opt-in % and Referral % are the commission workbook's own inputs, so they
+ * are entered here — and an empty one is left out of the sum, never counted as 0 %. */
+var CHIP = { beat: ['beat', 'Beat'], current: ['here', 'You are here'], next_target: ['next', 'Next up'], not_reached: ['togo', 'To go'] };
+function fitWord(n) { return n === 1 ? 'fitment' : 'fitments'; }
+function vtAvatar(me) {
+  var h = typeof hue === 'function' ? hue(me.code || '') : 0, ini = typeof initials === 'function' ? initials(me.name || '') : '';
+  return '<div class="coms-av" style="background:hsl(' + h + ',58%,42%)">' + esc(ini) + '</div>';
 }
-
-function calcHTML(d, me) {
-  var comm = d.vtComm, plan = me.commPlan, inp = commInputs(d, me), mon = monthOf(d.period && d.period.key);
-  inp.referralPct = VT.referral;   // typed, never measured — see commInputs
-  var head = '<div class="card vt-calc"><h2>Projected commission</h2>';
-  if (!plan) return head + '<p class="why">Your sub-campaign has no commission sheet in the ' + esc(mon)
-    + ' workbook, so there is nothing to project here. Your team leader can tell you how your campaign is paid.</p></div>';
-  if (!comm || !comm.brackets || !comm.brackets[plan]) return head + '<p class="why">The commission model for '
-    + esc(mon) + ' has not been published yet, so this page has nothing to work from.</p></div>';
-  var r = vtComm(plan, comm, inp, VT.extra || 0, VT.optIn);
-  var sheet = '<p class="why tiny2">Your sheet is ' + esc(planLabel(plan)) + ', paid on FITMENTS, not on premium: '
-    + p1((comm.fitRate || {})[plan]) + ' of your sales are expected to fit, so one more sale a day adds '
-    + esc(n2((comm.fitRate || {})[plan])) + ' fitments a day. Model ' + esc(comm.version || '') + ', read from the month\'s own workbook.</p>';
-  if (!r) return head + '<p class="why">You have no worked day in this business month yet, so there is nothing to project from. '
-    + 'The brackets your sheet pays on are below.</p>' + sheet + bracketTable(null, comm, plan) + '</div>';
-
-  /* the VAS page's own hero classes (.coms-hero .lab .amt .line) — the suite wears one skin, and an agent who moves
-     between the two campaigns should not have to learn a second layout for the same question */
-  var hero = '<div class="coms-hero vt-hero"><div class="lab">Projected commission, after modifiers</div><div class="amt">'
-    + esc(moneyR(r.projection)) + '</div><div class="line">At ' + esc(n1(r.metrics.premiumProjected)) + ' fitments by the end of the month — '
-    + esc(n0(inp.fitments)) + ' done over ' + esc(n0(inp.completedDays)) + ' worked day' + (inp.completedDays === 1 ? '' : 's')
-    + ' of ' + esc(n0(inp.totalDays)) + '.</div></div>';
-  /* the modifiers scale a commission; on a nought there is nothing for them to scale, so "take off 10 % of R0" would be
-     noise beside the below-the-first-bracket line that actually tells the agent what to do */
-  var adjLine = !(r.gross > 0) ? ''
-    : r.adj === 0 && !r.unmeasured ? '<p class="why">No modifier moves your commission this month.</p>'
-    : '<p class="why">Before modifiers ' + esc(moneyR(r.gross)) + '; the modifiers below '
-      + (r.adj === 0 ? 'cancel out' : (r.adj > 0 ? 'add ' : 'take off ') + p1(Math.abs(r.adj)))
-      + ', giving ' + esc(moneyR(r.projection)) + '.'
-      + (r.unmeasured ? ' A modifier with nothing to measure is left out of that sum rather than counted as nothing.' : '') + '</p>';
-  var next = r.nextTarget && r.nextTarget.kind === 'next'
-    ? '<p class="why">Next bracket pays ' + esc(moneyR(r.nextMove && r.nextMove.nextComm)) + '.'
-      + (r.nextMove && r.nextMove.neededPerDay != null ? ' That is ' + esc(n2(r.nextMove.neededPerDay))
-        + ' more fitments a day for the rest of the month, worth ' + esc(moneyR(r.nextMove.extraComm)) + ' more.' : '') + '</p>'
-    : r.nextTarget && r.nextTarget.kind === 'top' ? '<p class="why">You are projected into the top bracket on your sheet.</p>'
-    /* below the first bracket the sheet pays nothing, so the R0 above is true — but a bare nought with no way out is
-       the least useful thing this page could say. Name the first bracket and the daily ask to reach it. */
-    : r.nextTarget && r.nextTarget.kind === 'none' && r.table[0] ? '<p class="why vt-below">You are projected below your first bracket, which pays '
-      + esc(moneyR(r.table[0].paid)) + ' at ' + esc(n2(r.table[0].fitments)) + ' fitments.'
-      + (r.nextTarget.perDay != null && r.nextTarget.perDay > 0 ? ' That is ' + esc(n2(r.nextTarget.perDay))
-        + ' more fitments a day for the rest of the month to reach it.' : '') + '</p>' : '';
+/* 1 · the identity bar (VAS comsTop) */
+function vtComsTop(d, me, plan, inp) {
+  return '<div class="coms-top">' + vtAvatar(me) + '<div><h1>Projected Commission Calculator</h1>'
+    + '<div class="meta"><span>' + esc(me.name || '') + '</span>' + (me.code ? '<span>' + esc(me.code) + '</span>' : '')
+    + '<span>Vehicle Tracking · ' + esc(planLabel(plan)) + '</span>'
+    + '<span>' + esc(monthOf(d.period && d.period.key)) + ' — ' + num(inp.totalDays) + ' working days</span></div></div></div>';
+}
+/* 2 · the new-month notice (VAS freshNoticeHTML) */
+function vtFreshNotice(r, mon, inp) {
+  if (!r || !r.newMonth) return '';
+  return '<div class="card vt-fresh"><h2>Projected commission — ' + esc(mon) + '</h2>'
+    + '<p class="why">' + esc(mon) + ' has just started. No ' + esc(mon) + ' fitments are in yet, so this page projects ' + esc(mon)
+    + ' from the start, on ' + esc(mon) + '’s commission sheet and its ' + num(inp.totalDays) + ' working days. '
+    + 'The figures update as ' + esc(mon) + '’s uploads land.</p></div>';
+}
+/* 3 · what this page is, and is not (VAS comsExplain) */
+function vtComsExplain() {
+  return '<div class="card vt-explain" style="border-style:dashed">'
+    + '<h2>Two different things, both called commission</h2>'
+    + '<p class="why" style="margin-top:8px"><b>Today</b> shows how your business month is tracking against your target, and your rating.</p>'
+    + '<p class="why" style="margin-top:8px">This page is your commission sheet. It works on the <b>fitments</b> you complete over the whole business month — a sale only counts here once its unit is fitted. Nothing on this page is earned yet.</p>'
+    + '<div class="tiny2"><b>A fitment</b> is a sold unit that has been installed. <b>Fitments</b> is all of them added up for the month. '
+    + '<b>A bracket</b> is a step — each step you reach pays a better rate on every fitment you have done.</div>'
+    + '</div>';
+}
+/* 4 · the hero (VAS comsHeroInner / freshHeroInner) */
+function vtClimb(r, from) {
+  var t = r.table || [];
+  if (!(from >= 0) || from >= t.length) return '';
+  var up = t[Math.min(from + 2, t.length - 1)];
+  if (!up || up.comm <= t[from].comm) return '';
+  var more = up.fitments - t[from].fitments;
+  if (!(more > 0)) return '';
+  return '<div class="climb">Then it climbs fast — <b>' + esc(n1(more)) + ' more fitments</b> after that takes you to <b>' + esc(moneyR(up.paid)) + '</b>. The first one is the hard one.</div>';
+}
+function vtHeroInner(r, inp, mon) {
+  if (r.newMonth) {
+    var lab = '<div class="lab">Projected commission — ' + esc(mon) + '</div>';
+    var started = '<div class="s" style="font-size:12px;color:#9FB2CE;margin-top:8px">' + esc(mon) + ' has just started — no ' + esc(mon) + ' fitments are in yet. This updates as ' + esc(mon) + '’s uploads land.</div>';
+    if (!r.nextMove) return lab + '<div class="amt">—</div><div class="line">No bracket table is on file for your sheet under the ' + esc(mon) + ' model yet.</div>' + started;
+    var gap = Math.max(0, r.nextMove.gap), rem = Math.max(0, r.metrics.remainingDays), aDay = rem > 0 ? Math.ceil(gap / rem) : null;
+    var sales = r.fitRate > 0 ? Math.ceil(gap / r.fitRate) : null;
+    return lab + '<div class="amt num">' + esc(moneyR(r.nextMove.nextComm)) + '<small>your first payout in ' + esc(mon) + '</small></div>'
+      + '<div class="line">It needs <b>' + esc(n0(gap)) + ' ' + fitWord(gap) + '</b>'
+      + (aDay != null ? ' — about <b>' + esc(n0(aDay)) + ' a day</b> across the ' + esc(n0(rem)) + ' working days of ' + esc(mon) : '')
+      + (sales != null ? ' (about ' + esc(n0(sales)) + ' sales at your sheet’s ' + p1(r.fitRate) + ' fitment rate)' : '') + '.</div>'
+      + vtClimb(r, 0) + started;
+  }
+  var cur = -1; (r.table || []).forEach(function (t, i) { if (t.status === 'current') cur = i; });
+  var nbIdx = -1; (r.table || []).some(function (t, i) { if (r.metrics.premiumProjected < t.fitments) { nbIdx = i; return true; } return false; });
+  var nb = nbIdx >= 0 ? r.table[nbIdx] : null;
+  var tag = cur >= 0 ? 'bracket ' + (cur + 1) + ' · projected, not earned' : 'below the first bracket';
+  var line = nb ? 'Projected ' + esc(n1(r.metrics.premiumProjected)) + ' fitments over ' + esc(n0(inp.totalDays)) + ' working days. Bracket ' + (nbIdx + 1) + ' pays ' + esc(moneyR(nb.paid)) + '.'
+    : 'Projected ' + esc(n1(r.metrics.premiumProjected)) + ' fitments. You are on the top bracket for your sheet — hold it to month end.';
+  if (r.adj) line += ' Modifiers ' + (r.adj > 0 ? 'add ' : 'take off ') + p1(Math.abs(r.adj)) + ' (see your figures below).';
+  var gapCell, gapSub;
+  if (!r.nextMove) { gapCell = '—'; gapSub = 'Nothing above you to close.'; }
+  else if (r.nextMove.gap <= 0) { gapCell = '0 fitments'; gapSub = 'You have already done past it — hold this pace to month end.'; }
+  else {
+    gapCell = esc(n1(r.nextMove.gap)) + ' ' + fitWord(r.nextMove.gap);
+    gapSub = r.nextMove.neededPerDay != null && r.metrics.remainingDays > 0 ? 'Get ' + esc(n1(r.nextMove.neededPerDay)) + ' more fitments per remaining day' : 'No working days left to spread it over.';
+  }
+  var meter = nb && nb.fitments > 0 ? Math.min(100, Math.max(0, (inp.fitments || 0) / nb.fitments * 100)) : 100;
+  return '<div class="lab">Bracket you are on pace for</div>'
+    + '<div class="amt num">' + esc(moneyR(r.projection)) + '<small>' + tag + '</small></div>'
+    + '<div class="line">' + line + '</div>'
+    + '<div class="coms-split">'
+    + '<div><div class="k">Gap to the next bracket</div><div class="v num">' + gapCell + '</div><div class="s">' + gapSub + '</div></div>'
+    + '<div><div class="k">What the next bracket adds</div><div class="v num">' + (r.nextMove ? '+' + esc(moneyR(Math.max(0, r.nextMove.extraComm))) : '—') + '</div>'
+    + '<div class="coms-meter"><i style="width:' + meter.toFixed(1) + '%"></i></div>'
+    + '<div class="s">' + esc(n0(inp.completedDays)) + ' of ' + esc(n0(inp.totalDays)) + ' working days complete</div></div>'
+    + '</div>';
+}
+/* 5 · the agent's figures, READ-ONLY, with the workbook's two entries (VAS comsFigures / figRowsInner) */
+function vtComsFigures(r, inp, comm, plan, mon) {
+  var fresh = r && r.newMonth, w = fresh ? 0 : (inp.completedDays || 0), done = r && !(r.metrics.remainingDays > 0);
+  var pct = inp.totalDays > 0 ? Math.min(100, w / inp.totalDays * 100) : 0;
   var pctBox = function (k, label, v) {
     return '<label>' + esc(label) + '<input class="ctrl" type="number" min="0" max="100" step="1" data-vtcalc="' + k + '" value="'
-      + (v == null ? '' : esc(String(Math.round(v * 100)))) + '" placeholder="type %"></label>';
+      + (v == null ? '' : esc(String(Math.round(v * 100)))) + '" placeholder="enter %"></label>';
   };
-  /* the referral box appears only on a sheet that carries the referral rule — a Predictive agent is never asked for a
-     figure that cannot change what they are paid */
-  var typed = '<div class="vt-calc-in">' + pctBox('optIn', 'Insurance opt-in %', VT.optIn)
-    + (appliesTo(comm.referral, plan) ? pctBox('referral', 'Referral %', VT.referral) : '')
-    + '<label>Extra sales a day<input class="ctrl" type="number" min="0" max="9" step="1" data-vtcalc="extra" value="'
-    + esc(String(VT.extra || 0)) + '"></label></div>';
-  var wi = r.whatIf && (VT.extra || 0) > 0 ? '<p class="why">' + esc(String(VT.extra)) + ' more sale'
-    + ((VT.extra || 0) === 1 ? '' : 's') + ' a day for the rest of the month projects ' + esc(moneyR(r.whatIf.newComm))
-    + ' — ' + esc(moneyR(r.whatIf.extraVsCurrent)) + ' more than you are on now.</p>' : '';
-  var mods = r.mods.map(function (m) {
-    return '<tr><td class="l">' + esc(m.label) + (m.typed ? ' <span class="tiny2">(you type this)</span>' : '') + '</td><td>'
+  var mods = r ? r.mods.map(function (m) {
+    return '<tr><td class="l">' + esc(m.label) + (m.typed ? ' <span class="tiny2">(you enter this)</span>' : '') + '</td><td>'
       + esc(m.shown) + '</td><td>' + (m.adj == null ? '<span class="tiny2">not applied</span>' : (m.adj > 0 ? '+' : '') + p1(m.adj))
       + '</td><td class="l tiny2">' + esc(m.why) + '</td></tr>';
-  }).join('');
-
-  return head + hero + adjLine + next + typed + wi + sheet
-    + '<h2>Modifiers</h2><div class="scroller"><table class="tbl vastbl vt-mods"><thead><tr><th class="l">Modifier</th><th>Yours</th>'
-    + '<th>Effect</th><th class="l">How it is read</th></tr></thead><tbody>' + mods + '</tbody></table></div>'
-    + '<h2>Your brackets</h2>' + bracketTable(r, comm, plan) + '</div>';
+  }).join('') : '';
+  return '<div class="card figures"><h2>Your figures for ' + esc(mon) + '</h2>'
+    + '<p class="why">' + (fresh
+      ? 'Nothing is counted yet — ' + esc(mon) + ' has just started, so no days are worked and no fitments are done. This is what the calculator works from, and it fills in as ' + esc(mon) + '’s uploads land.'
+      : 'Your real figures from Agent OS — this is what the calculator works from.')
+    + (done ? ' ' + esc(mon) + '’s working days are counted, so there are no remaining days left to add sales to.' : '') + '</p>'
+    + '<div class="coms-rows">'
+    + '<div><span>Sheet</span><b>' + esc(planLabel(plan)) + '</b></div>'
+    + '<div><span>Working days worked (days whose files have landed)</span><b class="num">' + esc(n0(w)) + '</b></div>'
+    + '<div><span>Working days in ' + esc(mon) + '</span><b class="num">' + esc(n0(inp.totalDays)) + '</b></div>'
+    + '<div><span>Fitments done</span><b class="num">' + esc(n0(fresh ? 0 : inp.fitments)) + '</b></div>'
+    + '</div>'
+    + (r ? '<div class="coms-rows">'
+      + '<div><span>Average fitments a day</span><b class="num">' + esc(n2(fresh ? 0 : r.metrics.averageGWP)) + '</b></div>'
+      + '<div><span>Fitments projected</span><b class="num">' + esc(n1(r.metrics.premiumProjected)) + '</b></div>'
+      + '<div><span>Remaining days</span><b class="num">' + esc(n0(Math.max(0, r.metrics.remainingDays))) + '</b></div>'
+      + '</div>' : '')
+    + '<div class="pace"><i style="width:' + pct.toFixed(1) + '%"></i></div>'
+    + '<div class="tiny2">Working day pace — ' + esc(n0(w)) + ' of ' + esc(n0(inp.totalDays)) + ' days complete'
+    + (fresh ? '. ' + esc(mon) + ' has just started; its figures start from zero.' : ' (' + Math.round(pct) + '% of the business month). Figures come from your current business month in Agent OS.') + '</div>'
+    + '<h3 style="margin-top:16px">Your commission sheet’s modifiers</h3>'
+    + '<p class="why">Your sheet adjusts the whole commission by these, all added together. The opt-in share' + (appliesTo(comm.referral, plan) ? ' and the referral share are' : ' is')
+    + ' entered by you, as on the commission sheet; until you enter one it is left out, not counted as 0 %.</p>'
+    + '<div class="vt-calc-in">' + pctBox('optIn', 'Insurance opt-in %', VT.optIn) + (appliesTo(comm.referral, plan) ? pctBox('referral', 'Referral %', VT.referral) : '') + '</div>'
+    + (mods ? '<div class="scroller"><table class="tbl vastbl vt-mods"><thead><tr><th class="l">Modifier</th><th>Yours</th><th>Effect</th><th class="l">How it is read</th></tr></thead><tbody>' + mods + '</tbody></table></div>' : '')
+    + '</div>';
+}
+/* 6 · what if you improve (VAS whatIfHTML / whatIfBody) */
+function vtWhatIf(r) {
+  if (!r || !(r.metrics.remainingDays > 0)) return '';
+  var ex = VT.extra || 1;
+  return '<div class="card vt-whatif"><h2>What if you improve</h2><div class="seg" id="wpills">'
+    + [1, 2, 3].map(function (n) { return '<button class="pill' + (n === ex ? ' on' : '') + '" data-n="' + n + '">+' + n + ' sale' + (n > 1 ? 's' : '') + ' a day</button>'; }).join('')
+    + '</div><div id="wout">' + vtWhatIfBody(r) + '</div></div>';
+}
+function vtWhatIfBody(r) {
+  if (!r || !r.whatIf) return '';
+  var rem = Math.max(0, r.metrics.remainingDays), reached = null;
+  (r.table || []).forEach(function (t) { if (r.whatIf.newPremium >= t.fitments) reached = t; });
+  var rows = '<div class="coms-rows">'
+    + '<div><span>Fitments you would do</span><b class="num">' + esc(n1(r.whatIf.newPremium)) + '</b></div>'
+    + '<div><span>That is more than now by</span><b class="num" style="color:var(--green)">+' + esc(n1(Math.max(0, r.whatIf.newPremium - r.metrics.premiumProjected))) + ' fitments</b></div>'
+    + '<div><span>Bracket it reaches</span><b class="num">' + (reached ? esc(moneyR(reached.paid)) : 'still below the first bracket') + '</b></div>'
+    + '</div>';
+  var d = r.whatIf.extraVsCurrent, line;
+  if (d > 0) line = 'That is enough to move your commission: it adds <b>' + esc(moneyR(d)) + '</b>, taking you to <b>' + esc(moneyR(r.whatIf.newComm)) + '</b> for the month.';
+  else if (r.nextTarget && r.nextTarget.kind === 'top') line = 'You are already at the top of your sheet — more fitments keep it there.';
+  else if (r.nextMove && rem <= 0) line = 'Your working days for this month are done — this is your total. Next month the counter resets.';
+  else if (r.nextMove && r.nextMove.gap <= 0) line = 'You have already done past the next bracket. Hold this pace and <b>' + esc(moneyR(r.nextMove.nextComm)) + '</b> is yours.';
+  else if (r.nextMove) {
+    var short = 0; (r.table || []).some(function (t) { if (r.whatIf.newPremium < t.fitments) { short = t.fitments - r.whatIf.newPremium; return true; } return false; });
+    line = short > 0 ? 'That is still <b>' + esc(n1(short)) + ' fitments</b> short of the ' + (r.projection > 0 ? 'next' : 'first') + ' bracket, so the bracket commission does not change yet. The fitments themselves still count.'
+      : 'Every fitment still counts toward <b>' + esc(moneyR(r.nextMove.nextComm)) + '</b>.';
+  } else line = 'Every fitment from here lifts your total.';
+  return rows + '<p class="why" style="margin-top:12px">' + line + '</p>'
+    + '<div class="tiny2">Bracket commission moves in steps, so doing more does not always move it straight away. Based on ' + esc(n2(r.fitRate))
+    + ' of a fitment for each extra sale (your sheet’s fitment rate) across your ' + esc(n0(rem)) + ' remaining day' + (rem === 1 ? '' : 's') + '. A projection, not a guarantee.</div>';
+}
+/* 7 · top performers on the agent's own sheet (VAS topHTML; the Worker builds vtTop) */
+function vtTopHTML(d, plan) {
+  var T = d.vtTop; if (!T || !(T.floor && T.floor.length)) return '';
+  return '<div class="card vt-top"><h2>Top performers — ' + esc(planLabel(plan)) + '</h2>'
+    + '<p class="why">' + esc(planLabel(plan)) + '’s top ' + n0(T.floor.length) + ' by fitments done'
+    + (T.myPos ? ' — you are <b>#' + n0(T.myPos) + ' of ' + n0(T.n) + '</b>' : '') + '.</p>'
+    + '<div class="scroller"><table class="tbl"><thead><tr><th>#</th><th class="l">Agent</th><th class="l">Sub-campaign</th><th>Fitments</th><th>Sales</th></tr></thead><tbody>'
+    + T.floor.map(function (x) {
+      return '<tr' + (x.me ? ' style="background:var(--green-soft);font-weight:800"' : '') + '><td class="num">' + n0(x.pos) + '</td>'
+        + '<td class="l">' + esc(x.name) + (x.me ? ' <span style="color:var(--green)">(you)</span>' : '') + '</td>'
+        + '<td class="l">' + esc(subLabel(x.sub)) + '</td><td class="num">' + n0(x.fitments) + '</td><td class="num">' + n0(x.sales) + '</td></tr>';
+    }).join('') + '</tbody></table></div></div>';
+}
+/* 8 · the bracket gap analysis (VAS comsTableCard / toolBody) */
+function vtComsTable(r, comm, plan) {
+  var rows = r ? r.table : (comm.brackets[plan] || []).map(function (b) { return { fitments: b.fitments, comm: b.comm, paid: null, gapTotal: null, gapPerDay: null, status: 'not_reached' }; });
+  return '<div class="card vt-ladder"><h2>Bracket gap analysis</h2>'
+    + '<p class="why">Fitments needed per remaining day to reach each bracket. The gap counts from the fitments you have actually done — exactly how many more you must complete, not an estimate.</p>'
+    + '<div id="toolOut"><div class="scroller"><table class="tbl" style="min-width:620px"><thead><tr>'
+    + '<th>#</th><th>Bracket fitments</th><th>Bracket commission</th><th>After modifiers</th><th>Fitment gap total</th><th>Fitment gap a remaining day</th><th>Status</th>'
+    + '</tr></thead><tbody>'
+    + rows.map(function (t, i) {
+      var ch = CHIP[t.status] || CHIP.not_reached, reached = t.gapTotal != null && t.gapTotal <= 0;
+      return '<tr class="' + esc(t.status) + '"><td class="num">' + (i + 1) + '</td>'
+        + '<td class="num">' + esc(n2(t.fitments)) + '</td>'
+        + '<td class="num" style="color:var(--ink);font-weight:700">' + esc(moneyR(t.comm)) + '</td>'
+        + '<td class="num">' + (t.paid == null ? '—' : esc(moneyR(t.paid))) + '</td>'
+        + '<td class="num">' + (t.gapTotal == null || reached ? '—' : esc(n2(t.gapTotal))) + '</td>'
+        + '<td class="num">' + (t.gapPerDay == null || reached ? '—' : esc(n2(t.gapPerDay))) + '</td>'
+        + '<td><span class="chip2 ' + ch[0] + '"><i></i>' + ch[1] + '</span></td></tr>';
+    }).join('')
+    + '</tbody></table></div>'
+    + '<div class="tiny2">Bracket table for ' + esc(planLabel(plan)) + ' — the official one from the month’s commission workbook. If it looks out of date, tell your team leader.</div></div></div>';
+}
+/* the page, in the VAS order */
+function calcHTML(d, me) {
+  var comm = d.vtComm, plan = me.commPlan, inp = commInputs(d, me), mon = monthOf(d.period && d.period.key);
+  inp.referralPct = VT.referral;   // entered, never measured — see commInputs
+  if (!plan) return '<div class="card vt-calc"><h2>Projected commission</h2><p class="why">Your sub-campaign has no commission sheet in the ' + esc(mon)
+    + ' workbook, so there is nothing to project here. Your team leader can tell you how your campaign is paid.</p></div>';
+  if (!comm || !comm.brackets || !comm.brackets[plan]) return '<div class="card vt-calc"><h2>Projected commission</h2><p class="why">The commission model for '
+    + esc(mon) + ' has not been published yet, so this page has nothing to work from.</p></div>';
+  var r = vtComm(plan, comm, inp, VT.extra || 1, VT.optIn);
+  return '<div class="vt-calc">' + vtComsTop(d, me, plan, inp) + vtFreshNotice(r, mon, inp) + vtComsExplain()
+    + '<div class="coms-hero" id="comsHero">' + (r ? vtHeroInner(r, inp, mon)
+      : '<div class="lab">Bracket you are on pace for</div><div class="amt">—</div><div class="line">This business month has no working days to project over.</div>') + '</div>'
+    + vtComsFigures(r, inp, comm, plan, mon) + vtWhatIf(r) + vtTopHTML(d, plan) + vtComsTable(r, comm, plan) + '</div>';
 }
 
 window.VTView = {

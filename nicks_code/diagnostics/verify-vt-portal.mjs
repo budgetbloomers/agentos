@@ -85,6 +85,25 @@ ok(r.status === 200 && r.j.scorecard === 'vt' && r.j.me && r.j.me.code === 'CB91
 ok(r.j.me && !r.j.me.checks && !r.j.me.drill && !('comm' in r.j) && !('nba' in r.j) && !('top' in r.j), 'no VAS checks, drill-down, commission, NBA or top performers on a VT answer');
 /* the VT commission model travels under its OWN key (2026-12-01). It is keyed on fitments, where the VAS model `comm`
    is keyed on premium, so sharing a name would let VAS code read a VT bracket's missing .gwp as undefined. */
+/* spec 075 T008 — TOP PERFORMERS, built like the VAS list (portal.mjs topPerformers): the agent's own commission
+   sheet only, fitments > 0, ranked by fitments then sales, at most ten, named, no team list. */
+{
+  const T = r.j.vtTop, plan = r.j.me && r.j.me.commPlan, byName = {};
+  (VT.agents || []).forEach((a) => { byName[a.name || a.code] = a; });
+  const fit = (a) => ((a && a.mtd) || {}).fitDone || 0, sal = (a) => ((a && a.mtd) || {}).current || 0;
+  const pool = (VT.agents || []).filter((a) => a.commPlan === plan && fit(a) > 0)
+    .sort((x, y) => fit(y) - fit(x) || sal(y) - sal(x));
+  ok(!!T && T.plan === plan && Array.isArray(T.floor), 'the VT answer carries top performers for the agent\'s own sheet', JSON.stringify(T && { plan: T.plan, n: T.n }));
+  if (T && T.floor) {
+    ok(T.floor.length <= 10 && T.floor.every((x, i) => x.pos === i + 1), 'at most ten, numbered 1…n', T.floor.length);
+    ok(T.floor.every((x) => byName[x.name] && byName[x.name].commPlan === plan && x.fitments > 0), 'every row is on the same sheet with fitments done (like for like)',
+      T.floor.map((x) => x.name + ':' + (byName[x.name] || {}).commPlan).join(', '));
+    ok(JSON.stringify(T.floor.map((x) => x.fitments)) === JSON.stringify(pool.slice(0, 10).map(fit)), 'ranked by fitments done, then sales', T.floor.map((x) => x.fitments).join(','));
+    const mine = pool.findIndex((a) => a.code === 'CB9101');
+    ok(T.n === pool.length && T.myPos === (mine >= 0 ? mine + 1 : null), 'n and the agent\'s own position', JSON.stringify([T.n, T.myPos, pool.length, mine]));
+    ok(!('team' in T) && !/leader/i.test(JSON.stringify(T)) && /fitments/i.test(T.basis || ''), 'no team list, no leader name, basis named', T.basis);
+  }
+}
 ok(r.j.vtComm && r.j.vtComm.brackets && r.j.me && r.j.me.commPlan && r.j.vtComm.brackets[r.j.me.commPlan],
   'the VT answer carries its own commission model (vtComm) and the agent\'s plan, never under the VAS key', JSON.stringify([!!r.j.vtComm, r.j.me && r.j.me.commPlan]));
 ok(JSON.stringify(codesIn(r.t)) === '["CB9101","CB9190"]', 'the answer names nobody else (only their own CB and their leader\'s)', JSON.stringify(codesIn(r.t)));
@@ -453,57 +472,89 @@ publish();
   ok(nav.some((x) => /Today/.test(x)) && nav.some((x) => /My month/.test(x)) && nav.some((x) => /Projected Commission/.test(x))
     && !nav.some((x) => /Links|My Progress/.test(x)), 'nav: Today + Projected Commission + My month; Links and My Progress are hidden', nav.join(','));
 
-  /* B3b · PROJECTED COMMISSION, in the real browser (2026-12-01). The figures are checked against the published model
-     recomputed here, so a page that paints a number the model did not produce fails. Paid on FITMENTS, which is the
-     one thing an agent must not misread off this screen. */
-  head('B3b · the VT agent\'s Projected Commission');
+  /* B3b · PROJECTED COMMISSION IS THE VAS CALCULATOR (spec 075, T009/T010; owner 2026-12-02: "we need the full
+     projected commission calculator like vas" · "calc must be like how it is in vas, the same look"). Every section of
+     specs/075-vt-agent-pages-like-vas/vas-sections.md must be on the page, in the VAS order, with the VAS classes; the
+     maths is proven in verify-comm-model §9 (38/38 rungs), so this checks the page and what the agent can do on it. */
+  head('B3b · the VT agent\'s Projected Commission — the VAS calculator, on fitments');
   await page.evaluate(() => { const n = [...document.querySelectorAll('.nav-item')].find((x) => /Projected Commission/.test(x.textContent)); if (n) n.click(); });
   await settle(page);
   {
-    const calc = await txt(page);
     const plan = (VT.agents.find((a) => a.code === 'CB9101') || {}).commPlan;
     const model = VT.vtComm || {};
     ok(!!plan && !!model.brackets && !!model.brackets[plan], 'the digest carried the model and this agent\'s plan to the page', plan + ' / ' + model.version);
-    ok(/Projected commission/.test(calc), 'the page renders');
-    ok(/paid on FITMENTS, not on premium/.test(calc), 'it says plainly that the sheet pays on fitments, not premium');
-    ok(new RegExp('Model ' + (model.version || '')).test(calc), 'it names the model version it priced from', model.version);
-    /* every bracket on the agent's own sheet is on screen, in fitments */
-    const miss = (model.brackets[plan] || []).filter((b) => !calc.includes(nf(b.fitments, 2)));
-    ok(!miss.length, 'every bracket on the agent\'s sheet is shown, in fitments', miss.map((b) => b.fitments).join(', '));
-    /* the opt-in box starts EMPTY and the modifier reads "not applied" — never a silent −20 % */
-    const box = await page.evaluate(() => { const i = document.querySelector('[data-vtcalc="optIn"]'); return i ? i.value : null; });
-    ok(box === '', 'the opt-in box starts empty — the agent types it, it is in no VT file', JSON.stringify(box));
-    ok(/not applied/.test(calc), 'and an untyped opt-in reads "not applied", never a quiet penalty');
-    /* typing it moves the money, and by the model's own band */
-    const before = await page.evaluate(() => { const b = document.querySelector('.vt-hero .big'); return b ? b.textContent : ''; });
-    await page.evaluate(() => { const i = document.querySelector('[data-vtcalc="optIn"]'); i.value = '100'; i.dispatchEvent(new Event('change', { bubbles: true })); });
-    await settle(page);
-    const after = await page.evaluate(() => { const b = document.querySelector('.vt-hero .big'); return b ? b.textContent : ''; });
-    const top = (model.optIn && model.optIn.bands || []).slice(-1)[0];
-    /* the modifier row moves from "not applied" to the model's top band — true whatever the money is */
-    /* the opt-in row ON ITS OWN: txt() collapses whitespace, so a pattern across the table would find "not applied" on a
-       later row (an unmeasured floor) and blame the opt-in for it */
-    const optRow = await page.evaluate(() => { const r = document.querySelector('.vt-mods tbody tr'); return r ? r.innerText.replace(/\s+/g, ' ') : ''; });
-    ok(!!top && /Ins Opt in/.test(optRow) && optRow.includes('+' + nf(top.adj * 100, 1) + '%') && !/not applied/.test(optRow),
-      'typing a full opt-in applies the model\'s top band on the opt-in row', optRow);
-    /* the money: R-figures carry en-ZA thousands spaces and no cents, so compare the digits */
-    const rands = (s) => parseFloat(String(s).replace(/[^0-9]/g, '')) || 0;
-    const gross = rands(before), net = rands(after);
-    if (gross > 0) {
-      ok(before !== after, 'typing the opt-in share changes the projection', before + ' → ' + after);
-      ok(Math.abs(net - gross * (1 + top.adj)) <= 1, 'a full opt-in adds exactly the model\'s top band, no more',
-        gross + ' × ' + (1 + top.adj) + ' = ' + net);
-    } else {
-      /* below the first bracket the sheet pays nothing whatever the modifiers say, so the R0 is right — but the page
-         must say why and give the way out, never leave a bare nought on screen */
-      const now = await txt(page);
-      ok(/below your first bracket/.test(now) && /more fitments a day/.test(now),
-        'below the first bracket: the page names that bracket and the daily ask — never a bare R0', now.slice(0, 300));
-      ok(net === 0, 'and no modifier can lift a nought (a modifier scales commission, it never creates it)', String(net));
+    const ui = await page.evaluate(() => {
+      const root = document.querySelector('#root');
+      const heads = [...root.querySelectorAll('h1, h2, .coms-hero')];
+      const at = (re) => heads.findIndex((h) => !h.classList.contains('coms-hero') && re.test(h.textContent.trim()));
+      const card = (re) => { const h = [...root.querySelectorAll('h2')].find((x) => re.test(x.textContent.trim())); return h ? h.closest('.card') : null; };
+      const fig = root.querySelector('.card.figures'), wi = card(/^What if you improve/), top = card(/^Top performers/), lad = card(/^Bracket gap analysis/);
+      return {
+        order: [at(/^Projected Commission Calculator$/), at(/^Two different things, both called commission$/), heads.indexOf(root.querySelector('.coms-hero')),
+          at(/^Your figures for/), at(/^What if you improve$/), at(/^Top performers/), at(/^Bracket gap analysis$/)],
+        top: !!root.querySelector('.coms-top .coms-av') && !!root.querySelector('.coms-top .meta'),
+        hero: ['.coms-hero .lab', '.coms-hero .amt', '.coms-hero .line'].every((s) => !!root.querySelector(s)),
+        heroLab: (root.querySelector('.coms-hero .lab') || {}).textContent || '', heroAmt: (root.querySelector('.coms-hero .amt') || {}).textContent || '',
+        figRows: fig ? fig.querySelectorAll('.coms-rows > div').length : 0, pace: !!(fig && fig.querySelector('.pace i')),
+        figInputs: fig ? [...fig.querySelectorAll('input')].map((i) => i.getAttribute('data-vtcalc') || i.id || 'unnamed') : null,
+        pills: wi ? [...wi.querySelectorAll('#wpills .pill')].map((b) => b.textContent.trim() + (b.classList.contains('on') ? '*' : '')) : null,
+        wout: wi ? (wi.querySelector('#wout') || {}).innerText || '' : '',
+        topRows: top ? top.querySelectorAll('table.tbl tbody tr').length : null,
+        ladRows: lad ? lad.querySelectorAll('table.tbl tbody tr').length : 0,
+        chips: lad ? [...lad.querySelectorAll('span.chip2')].map((c) => c.className.replace('chip2', '').trim()) : [],
+        text: root.innerText.replace(/\s+/g, ' ') };
+    });
+    ok(ui.order.every((i) => i >= 0) && ui.order.every((v, i, a) => i === 0 || v > a[i - 1]),
+      'every VAS section is on the page, in the VAS order (header → explanation → hero → figures → what-if → top → ladder)', JSON.stringify(ui.order));
+    ok(ui.top, 'the header is the VAS identity bar (coms-top, avatar, meta)');
+    ok(ui.hero && /Bracket you are on pace for|Projected commission/.test(ui.heroLab) && /R/.test(ui.heroAmt), 'the hero is the VAS hero (lab · amount · line)', ui.heroLab + ' | ' + ui.heroAmt);
+    ok(ui.figRows >= 4 && ui.pace, 'the figures card shows the real figures and the working-day pace bar', String(ui.figRows));
+    const allowed = ['optIn', 'referral'];
+    ok(Array.isArray(ui.figInputs) && ui.figInputs.every((k) => allowed.includes(k)),
+      'the figures are READ-ONLY, as on VAS — the only entries are the workbook\'s own opt-in % and Referral %', JSON.stringify(ui.figInputs));
+    ok(!!ui.figInputs && ui.figInputs.includes('optIn') && ui.figInputs.includes('referral') === !!(model.referral && model.referral.plans.includes(plan)),
+      'opt-in % always; Referral % only on a sheet that carries the referral rule', JSON.stringify(ui.figInputs));
+    ok(!/data-vtcalc="extra"/.test(await page.content()), 'the old "extra sales a day" number box is gone');
+    ok(JSON.stringify(ui.pills) === JSON.stringify(['+1 sale a day*', '+2 sales a day', '+3 sales a day']), 'the what-if is the VAS +1 / +2 / +3 pills, +1 chosen', JSON.stringify(ui.pills));
+    if (ui.pills) {
+      await page.click('#wpills .pill[data-n="3"]'); await settle(page);
+      const w3 = await page.evaluate(() => { const on = document.querySelector('#wpills .pill.on'); return { t: (document.querySelector('#wout') || {}).innerText || '', on: on ? on.getAttribute('data-n') : null }; });
+      ok(w3.on === '3' && w3.t !== ui.wout && /fitments/i.test(w3.t), 'picking +3 moves the what-if, in fitments', JSON.stringify([w3.on, w3.t.slice(0, 80)]));
+      await page.click('#wpills .pill[data-n="1"]'); await settle(page);
     }
-    await page.screenshot({ path: path.join(SHOTS, 'vt-agent-calc.png'), fullPage: true });
-    await page.evaluate(() => { const i = document.querySelector('[data-vtcalc="optIn"]'); i.value = ''; i.dispatchEvent(new Event('change', { bubbles: true })); });
+    ok(ui.topRows === null || (ui.topRows > 0 && ui.topRows <= 10), 'top performers: up to ten rows from the agent\'s sheet', String(ui.topRows));
+    ok(ui.ladRows === model.brackets[plan].length, 'the bracket gap analysis has one row per rung on the sheet', ui.ladRows + ' vs ' + model.brackets[plan].length);
+    ok(ui.chips.length === ui.ladRows && ui.chips.every((c) => ['beat', 'here', 'next', 'togo'].includes(c)), 'each rung carries the VAS status chip', ui.chips.join(','));
+    const miss = (model.brackets[plan] || []).filter((b) => !ui.text.includes(nf(b.fitments, 2)));
+    ok(!miss.length, 'every rung on the agent\'s sheet is shown, in fitments', miss.map((b) => b.fitments).join(', '));
+    ok(/fitments/i.test(ui.text) && !/nothing to project from/i.test(ui.text), 'it speaks in fitments and never says "nothing to project from"');
+    /* the entered opt-in moves the money by the model's own band (the workbook's input, empty until entered) */
+    const box = await page.evaluate(() => { const i = document.querySelector('[data-vtcalc="optIn"]'); return i ? i.value : null; });
+    ok(box === '', 'the opt-in box starts empty — the agent enters it, it is in no VT file', JSON.stringify(box));
+    await page.evaluate(() => { const i = document.querySelector('[data-vtcalc="optIn"]'); if (i) { i.value = '100'; i.dispatchEvent(new Event('change', { bubbles: true })); } });
     await settle(page);
+    const topBand = (model.optIn && model.optIn.bands || []).slice(-1)[0];
+    const optRow = await page.evaluate(() => { const r = document.querySelector('.vt-mods tbody tr'); return r ? r.innerText.replace(/\s+/g, ' ') : ''; });
+    ok(!!topBand && /Ins Opt in/.test(optRow) && optRow.includes('+' + nf(topBand.adj * 100, 1) + '%') && !/not applied/.test(optRow),
+      'entering a full opt-in applies the model\'s top band on the opt-in row', optRow);
+    await page.screenshot({ path: path.join(SHOTS, 'vt-agent-calc.png'), fullPage: true });
+    await page.evaluate(() => { const i = document.querySelector('[data-vtcalc="optIn"]'); if (i) { i.value = ''; i.dispatchEvent(new Event('change', { bubbles: true })); } });
+    await settle(page);
+
+    /* T010 · A MONTH WITH NO WORKED DAY (the owner's screenshot): the page paints whatever payload it gets, so the
+       agent's row is given no worked day and nothing done, and the hero must name the first payout instead of
+       "nothing to project from". */
+    const b0 = model.brackets[plan][0];
+    const fresh = await page.evaluate(() => {
+      const keep = JSON.stringify(D.me.mtd); D.me.mtd.workingDays = 0; D.me.mtd.fitDone = 0; D.me.mtd.current = 0; render();
+      const t = document.querySelector('#root').innerText.replace(/\s+/g, ' '), amt = (document.querySelector('.coms-hero .amt') || {}).textContent || '';
+      D.me.mtd = JSON.parse(keep); render();
+      return { t, amt, days: D.workingDays };
+    });
+    ok(/your first payout/i.test(fresh.amt) && fresh.amt.replace(/[^0-9]/g, '').startsWith(String(b0.comm)), 'no worked day: the hero is the first payout on the sheet (' + b0.comm + ')', fresh.amt);
+    ok(fresh.t.includes(nf(b0.fitments, 0) + ' fitments') && fresh.t.includes('about ' + nf(Math.ceil(b0.fitments / fresh.days), 0) + ' a day'),
+      '…the fitments it takes and about how many a day over the month', fresh.t.slice(0, 400));
+    ok(!/nothing to project from/i.test(fresh.t) && /has just started/.test(fresh.t), '…with the VAS "has just started" notice, never "nothing to project from"');
   }
   await page.evaluate(() => { const n = [...document.querySelectorAll('.nav-item')].find((x) => /Today/.test(x.textContent)); if (n) n.click(); });
   await settle(page);
