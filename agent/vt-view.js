@@ -453,16 +453,25 @@ function vtHead(d, me) {
     + '<div class="ac-box"><div class="v">' + esc(n0(n.sales)) + '</div><div class="k">SALES THIS MONTH</div></div>'
     + '</div>';
 }
+/* the six month-to-date tiles (spec 075): the VAS tile set with its money tiles swapped for VT's */
+var TILE_LABELS = { targetAch: 'Target achieved', fitted: 'Fitments done', fitRate: 'Fitment rate', avgPremium: 'Average premium', qa: 'QA score', attendance: 'Attendance' };
+function tileLabel(k) { return TILE_LABELS[k] || k; }
+function tileFmt(t, v) { return v == null ? null : t.unit === 'pct' ? num(v, 1) + '%' : t.unit === 'rand' ? moneyR(v) : n0(v); }
 function vtTiles(d, me) {
-  var tiles = ((me.today || {}).tiles) || [];
+  var td = me.today || {}, tiles = td.tiles || [], w = td.window;
   if (!tiles.length || typeof acTile !== 'function') return '';
-  return '<div class="ac-tiles vt-tiles">' + tiles.map(function (t) {
-    var p = partOf(me, t.k), val = fmtIn(t.k, t.value), win = WIN_WORDS[t.window] || '';
-    var sub = t.status === 'none'
-      ? 'No figure yet — ' + ((p && p.why) || (t.target == null ? 'no target set' : 'nothing to measure'))
-      : 'Target ' + (fmtIn(t.k, t.target) || '—') + (win ? ' · ' + win : '');
-    return acTile(drvLabel(d, t.k).toUpperCase(), esc(val == null ? '—' : val), sub, t.status, t.k);
-  }).join('') + '</div>';
+  /* the two windows, said out loud (FR-014): these tiles are the month so far; the rating card keeps its own */
+  return '<p class="why vt-window">' + (w ? 'These tiles are your business month to date (' + esc(day(w.from)) + ' – ' + esc(day(w.to))
+      + '). Your rating further down uses its own windows, named on the card.' : 'Nothing is counted for this business month yet.') + '</p>'
+    + '<div class="ac-tiles vt-tiles">' + tiles.map(function (t) {
+      var val = tileFmt(t, t.value);
+      var sub = t.status === 'none' ? 'No figure yet — ' + (t.why || 'nothing to measure')
+        : t.status === 'shown' ? 'Shown, not scored — ' + (t.k === 'avgPremium' ? 'your commission sheet carries no premium floor' : 'no target is set')
+        : 'Target ' + tileFmt(t, t.target) + ' · business month to date';
+      var h = acTile(tileLabel(t.k).toUpperCase(), esc(val == null ? '—' : val), sub, t.status === 'shown' ? 'none' : t.status, t.k);
+      /* acTile knows four pills; a figure with no target must not wear NO DATA (a figure and "no figure" never share a tile) */
+      return t.status === 'shown' ? h.replace('>NO DATA<', '>NOT SCORED<') : h;
+    }).join('') + '</div>';
 }
 /* "Your number for today" — the VAS card's own sentences, on the engine's number */
 function vtNumberHTML(d, me) {
@@ -522,21 +531,21 @@ function vtDrillHTML(k) {
   var tl = me.tl ? firstName(me.tl) : 'your team leader', back = !!d.__back, your = back ? 'their' : 'your';
   var drivers = [];
   if (t.below > 0 && t.of) drivers.push((k === 'attendance' ? 'Absent on ' : 'Below target in ') + n0(t.below) + ' of ' + your + ' last ' + n0(t.of) + (k === 'attendance' ? ' scheduled shift' : ' worked session') + (t.of === 1 ? '' : 's') + '.');
-  if (t.why && t.why.rule === 'pace') drivers.push('Closing the gap needs well above ' + your + ' current daily pace.');
-  if (t.why && t.why.rule === 'qa') drivers.push((back ? 'Their' : 'Your') + ' QA average is in the lowest band.');
-  if (t.status === 'focus' && (!t.why || t.why.rule === 'focus')) drivers.push('Below the point where this KPI starts earning points on ' + your + ' card.');
+  if (t.help && t.help.rule === 'pace') drivers.push('Closing the gap needs well above ' + your + ' current daily pace.');
+  if (t.help && t.help.rule === 'qa') drivers.push((back ? 'Their' : 'Your') + ' QA average is in the lowest band.');
+  if (t.status === 'focus' && (!t.help || t.help.rule === 'focus')) drivers.push('Below the point where this KPI starts earning points on ' + your + ' card.');
   if (!drivers.length) drivers.push('Below target for ' + (WIN_WORDS[t.window] || 'this window') + '.');
   var ask = back ? '' : '<button class="btn2 ' + (t.tlHelp ? 'primary' : '') + '" data-vtask="' + esc(t.topic || 'Something else') + '">'
     + (t.tlHelp ? 'Ask ' + esc(tl) + ' for help with this' : 'Ask ' + esc(tl) + ' anyway') + '</button>';
-  return '<div class="help-box drill-box vt-drill"><div class="help-h"><b>' + esc(drvLabel(d, k)) + ' — ' + (t.status === 'focus' ? 'below target' : 'needs watching') + '</b><button class="help-x" id="drillX">✕</button></div>'
-    + '<div class="drill-row"><span>' + (back ? 'Result' : 'Your result') + '</span><b>' + esc(fmtIn(k, t.value) || '—') + '</b></div>'
-    + '<div class="drill-row"><span>Target</span><b>' + esc(fmtIn(k, t.target) || '—') + '</b></div>'
+  return '<div class="help-box drill-box vt-drill"><div class="help-h"><b>' + esc(tileLabel(k)) + ' — ' + (t.status === 'focus' ? 'below target' : 'needs watching') + '</b><button class="help-x" id="drillX">✕</button></div>'
+    + '<div class="drill-row"><span>' + (back ? 'Result' : 'Your result') + '</span><b>' + esc(tileFmt(t, t.value) || '—') + '</b></div>'
+    + '<div class="drill-row"><span>Target</span><b>' + esc(tileFmt(t, t.target) || '—') + '</b></div>'
     + '<div class="drill-sec"><div class="t">What is driving it</div>' + drivers.map(function (x) { return '<p>' + esc(x) + '</p>'; }).join('') + '</div>'
     + (t.action ? '<div class="drill-sec"><div class="t">What to do</div><p>' + esc(t.action) + '</p></div>' : '')
     + '<div class="drill-sec"><div class="t">Team leader help: ' + (t.tlHelp ? 'recommended' : 'not needed yet') + '</div><p>'
-    + (t.tlHelp ? (t.why && t.why.rule === 'sessions' ? 'It has been below target in most of ' + your + ' recent sessions — a conversation will move it faster.'
-        : t.why && t.why.rule === 'pace' ? 'The gap is bigger than ' + your + ' current pace can close on its own.'
-        : t.why && t.why.rule === 'qa' ? 'Quality this low is best fixed with a call review together.'
+    + (t.tlHelp ? (t.help && t.help.rule === 'sessions' ? 'It has been below target in most of ' + your + ' recent sessions — a conversation will move it faster.'
+        : t.help && t.help.rule === 'pace' ? 'The gap is bigger than ' + your + ' current pace can close on its own.'
+        : t.help && t.help.rule === 'qa' ? 'Quality this low is best fixed with a call review together.'
         : 'This KPI is earning nothing on ' + your + ' card yet — a conversation will move it faster.')
       : 'Try the step above first; you can still ask at any time.') + '</p><div class="help-foot">' + ask + '</div></div></div>';
 }

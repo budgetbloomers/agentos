@@ -1321,7 +1321,11 @@ function model(book, roster, opts) {
     row.rated = row.rating.rated;
     /* the Today page (owner 2026-12-02), decided here beside the card it is read off. daysTotal is the agent's own
        working days from their start to the cycle's end — the same count the daily target is multiplied out over. */
-    row.today = todayFor(row, { daysTotal: wd(start, cyc.to), register: registerOf(a.code, opts.vas, cyc.from, asOf) });
+    var cm = vtCommFor(cyc.key), cp = vtCommPlan(a.sub, a.tenure);
+    row.today = todayFor(row, { daysTotal: wd(start, cyc.to), register: registerOf(a.code, opts.vas, cyc.from, asOf),
+      evals: ((opts.vas && opts.vas.evals) || {})[a.code] || [], targets: (opts.vas && opts.vas.targets) || {}, fitBudget: fb,
+      floor: cp && cm.premiumFloor.plans.indexOf(cp) > -1 ? cm.premiumFloor.penaltyUnder : null,
+      windowFrom: maxD(cyc.from, start), windowTo: asOf });
     return row;
   });
   /* aggregates: sums of counts, rates = ratios of sums; % to target = Σ current of targeted agents ÷ Σ (target × their working days) */
@@ -1534,22 +1538,57 @@ function todayFor(row, ctx) {
   var need = monthTarget != null ? Math.max(0, round(monthTarget - sales, 1)) : null;
   var perDay = need != null && need > 0 && daysLeft > 0 ? Math.ceil(need / daysLeft) : null;
 
-  var tiles = ((row.rating && row.rating.parts) || []).map(function (p) {
-    var st = tileStatus(p, F), attn = st === 'watch' || st === 'focus', why = null, below = null, of = null;
-    if (p.k === 'targetAch') {
-      if (tgt != null) { below = lastW.filter(function (x) { return x.s < tgt; }).length; of = lastW.length; }
-      var paceHard = perDay != null && (m.spd > 0 ? perDay > H.paceMultiple * m.spd : true);
+  /* TILES v2 — MONTH TO DATE, LIKE VAS TODAY (spec 075; owner 2026-12-02: "today is not showing the kpi and today needs
+     to be like vas"). The 2 Dec build read each tile off the rating card, whose Target Achievement, QA and Talk windows
+     are the last five worked days — so on a month's first days five of six tiles were dashes. VAS Today's tiles are the
+     month so far and carry a value from day one; the rating card keeps its own windows (CLAUDE.md NN12: two windows,
+     both true). The set is the VAS set with its money tiles swapped for VT's: Fitments done for Premium written,
+     Average premium (per unit fitted, VAT included, against the commission sheet's floor) for Average sale.
+     A tile with no figure says why and shows none; a figure with no target is "shown, not scored". */
+  var TG = ctx.targets || {}, tv = function (x) { return typeof x === 'number' && x > 0 ? x : null; };
+  var hasDays = daysDone > 0, fb = ctx.fitBudget != null ? ctx.fitBudget : null, workedOn = {};
+  (worked || []).forEach(function (w) { workedOn[w.d] = 1; });
+  var ev = (ctx.evals || []).filter(function (e) { return e && typeof e.s === 'number' && workedOn[e.d]; });
+  var emp = (reg || []).reduce(function (t, r) { return t + (+r.emp || 0); }, 0), att = (reg || []).reduce(function (t, r) { return t + (+r.act || 0); }, 0);
+  var noReg = 'no attendance register has reached this month yet';
+  var spec = {
+    targetAch: { unit: 'pct', v: tgt != null && hasDays && m.toTarget != null ? m.toTarget * 100 : null, t: tv(TG.targetAch) || 100,
+      why: tgt == null ? 'no daily target on the Agent List' : !hasDays ? 'no working day is counted yet this business month' : 'no sales a day yet' },
+    fitted: { unit: 'count', v: hasDays ? (m.fitDone || 0) : null, t: tgt != null && hasDays && fb != null ? round(tgt * daysDone * fb, 1) : null,
+      why: 'no working day is counted yet this business month' },
+    fitRate: { unit: 'pct', v: m.sales > 0 && m.fitRate != null ? m.fitRate * 100 : null, t: fb != null ? fb * 100 : null,
+      why: 'no sale is in play yet this business month' },
+    avgPremium: { unit: 'rand', v: m.fitDone > 0 ? m.value / m.fitDone : null, t: ctx.floor != null ? ctx.floor : null,
+      why: 'no unit is fitted yet this business month', binary: T.binaryFloor.indexOf('avgPremium') > -1 },
+    qa: { unit: 'pct', v: ev.length ? ev.reduce(function (t, e) { return t + e.s; }, 0) / ev.length : null, t: tv(TG.qa),
+      why: !reg ? noReg : 'no evaluated call on a worked day yet this business month' },
+    attendance: { unit: 'pct', v: emp > 0 ? att / emp * 100 : null, t: tv(TG.attendance),
+      why: !reg ? noReg : 'no scheduled shift yet this business month' }
+  };
+  var verdict = function (v, t, binary) {
+    if (v == null) return 'none';
+    if (t == null) return 'shown';
+    if (v >= t) return 'pass';
+    return binary ? 'focus' : (t > 0 && v / t >= F ? 'watch' : 'focus');
+  };
+  var salesBelow = tgt != null ? lastW.filter(function (x) { return x.s < tgt; }).length : null;
+  var paceHard = perDay != null && (m.spd > 0 ? perDay > H.paceMultiple * m.spd : true);
+  var tiles = T.tiles.map(function (k) {
+    var s = spec[k], st = verdict(s.v, s.t, s.binary), attn = st === 'watch' || st === 'focus', why = null, below = null, of = null;
+    if (k === 'targetAch' || k === 'fitted') {
+      if (salesBelow != null) { below = salesBelow; of = lastW.length; }
       why = below != null && below >= H.sessionsBelow ? { rule: 'sessions', below: below, of: of } : paceHard ? { rule: 'pace' } : null;
-    } else if (p.k === 'attendance') {
+    } else if (k === 'attendance') {
       below = lastS.filter(function (r) { return +r.act < +r.emp; }).length; of = lastS.length;
       why = below >= H.sessionsBelow ? { rule: 'sessions', below: below, of: of } : null;
-    } else if (st === 'focus' && (H.alwaysOnFocus.indexOf(p.k) > -1 || H.onFocus.indexOf(p.k) > -1)) {
-      why = { rule: H.alwaysOnFocus.indexOf(p.k) > -1 ? p.k : 'focus' };
+    } else if (st === 'focus' && (H.alwaysOnFocus.indexOf(k) > -1 || H.onFocus.indexOf(k) > -1)) {
+      why = { rule: H.alwaysOnFocus.indexOf(k) > -1 ? k : 'focus' };
     }
     var tl = attn && !!why;
-    return { k: p.k, status: st, value: p.value, target: p.target, window: p.window, below: below, of: of,
-      tlHelp: tl, why: tl ? why : null, topic: T.topics[p.k] || null, action: attn ? (T.actions[p.k] || null) : null };
+    return { k: k, unit: s.unit, status: st, value: s.v, target: s.t, why: st === 'none' ? s.why : null,
+      below: below, of: of, tlHelp: tl, help: tl ? why : null, topic: T.topics[k] || null, action: attn ? (T.actions[k] || null) : null };
   });
+  var winFrom = ctx.windowFrom || null, winTo = ctx.windowTo || null;
 
   var last = null, streak = null, best = null;
   if (worked && worked.length && tgt != null) {
@@ -1559,6 +1598,9 @@ function todayFor(row, ctx) {
   (row.days || []).forEach(function (r) { if (r && (r.sales || 0) > 0 && (!best || r.sales > best.sales)) best = { d: r.d, sales: r.sales }; });
   return {
     tiles: tiles,
+    /* the days the tiles cover — the business month so far; null when there is none, so no page prints a window whose
+       end precedes its start (the owner's screenshot read "26 Nov – 10 Nov") */
+    window: winFrom && winTo && winFrom <= winTo ? { from: winFrom, to: winTo } : null,
     number: { target: monthTarget, perDayTarget: tgt, sales: sales, daysDone: daysDone, daysTotal: daysTotal, daysLeft: daysLeft,
       need: need, perDay: perDay, reached: need === 0 },
     /* the tracking strip's verdict uses the SAME floor as the tiles, so its words ("over target", "nearly there",

@@ -10,7 +10,7 @@
  *   F  the rule section is the rule book's (VT_RULES.today), and the digest carries `today` on every agent row.
  * Fictional people only (CB91xx, vt-digest-fixture.mjs). Run: node verify-vt-today.mjs
  */
-import { ENG, vtDigest } from './vt-digest-fixture.mjs';
+import { ENG, vtDigest, VAS_FX } from './vt-digest-fixture.mjs';
 
 let pass = 0, fail = 0; const failures = [];
 const ok = (n, c, d = '') => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; failures.push(n + (d ? ' — ' + d : '')); console.log('  FAIL ' + n + (d ? ' — ' + d : '')); } };
@@ -24,24 +24,49 @@ const part = (k, value, target, extra = {}) => {
 };
 const rowOf = (parts, o = {}) => ({ target: 2, workingDays: 10, mtd: { sales: 15, spd: 1.5, toTarget: 0.75 }, days: [], rating: { parts }, ...o });
 
-head('A · every tile is the card beneath it (the fictional floor, through the real engine)');
+head('A · six month-to-date tiles, like VAS Today (spec 075 — the fictional floor, through the real engine)');
 {
-  const d = vtDigest();
-  const rated = (d.agents || []).filter((a) => a.rating && a.rating.parts && a.rating.parts.length);
-  ok('the digest has agents with a rating card to read off', rated.length > 0, String(rated.length));
-  ok('every agent row carries today', (d.agents || []).every((a) => a.today && Array.isArray(a.today.tiles)), (d.agents || []).filter((a) => !a.today).map((a) => a.code).join(','));
+  /* SPEC 075 REPLACED "every tile is the card beneath it". The owner: "today is not showing the kpi and today needs to
+     be like vas". VAS Today's tiles are month-to-date and carry a value from the first day; the rating card keeps its
+     own windows (CLAUDE.md NN12: two windows, both true). So each tile is checked against the agent's own month here. */
+  const d = vtDigest(), V = VAS_FX, C = ENG.VT_COMM_RULES;
+  const agents = d.agents || [];
+  ok('every agent row carries today', agents.every((a) => a.today && Array.isArray(a.today.tiles)), agents.filter((a) => !a.today).map((a) => a.code).join(','));
+  ok('six tiles, in the rule book\'s order', agents.every((a) => JSON.stringify(a.today.tiles.map((t) => t.k)) === JSON.stringify(T.tiles)), JSON.stringify(T.tiles));
+  const near = (x, y) => (x == null && y == null) || (x != null && y != null && Math.abs(x - y) < 1e-3);   // the digest keeps six decimals
   const off = [];
-  rated.forEach((a) => a.rating.parts.forEach((p, i) => {
-    const t = a.today.tiles[i];
-    if (!t || t.k !== p.k) off.push(a.code + ' ' + p.k + ': no tile');
-    else if (t.status !== ENG.tileStatus(p, F)) off.push(a.code + ' ' + p.k + ': tile ' + t.status + ' vs card ' + ENG.tileStatus(p, F));
-    else if (t.value !== p.value || t.target !== p.target) off.push(a.code + ' ' + p.k + ': tile shows ' + t.value + '/' + t.target + ', card ' + p.value + '/' + p.target);
+  agents.forEach((a) => {
+    const m = a.mtd || {}, tile = (k) => a.today.tiles.find((t) => t.k === k), wd = m.workingDays || 0, tgt = a.target > 0 ? a.target : null;
+    const ta = tile('targetAch'), fi = tile('fitted'), fr = tile('fitRate'), ap = tile('avgPremium'), qa = tile('qa'), at = tile('attendance');
+    if (!near(ta.value, tgt && wd > 0 && m.toTarget != null ? m.toTarget * 100 : null)) off.push(a.code + ' targetAch ' + ta.value);
+    if (!near(fi.value, wd > 0 ? (m.fitDone || 0) : null)) off.push(a.code + ' fitted ' + fi.value);
+    if (!near(fi.target, tgt && wd > 0 && m.fitBudget != null ? Math.round(tgt * wd * m.fitBudget * 10) / 10 : null)) off.push(a.code + ' fitted target ' + fi.target);
+    if (!near(fr.value, m.sales > 0 && m.fitRate != null ? m.fitRate * 100 : null)) off.push(a.code + ' fitRate ' + fr.value);
+    if (!near(ap.value, m.fitDone > 0 ? m.value / m.fitDone : null)) off.push(a.code + ' avgPremium ' + ap.value);
+    const floored = a.commPlan && C.premiumFloor.plans.indexOf(a.commPlan) > -1;
+    if (!near(ap.target, floored ? C.premiumFloor.penaltyUnder : null)) off.push(a.code + ' avgPremium target ' + ap.target);
+    const reg = (V.days[a.code] || []).filter((r) => r.d >= d.period.from && r.d <= d.period.asOf), worked = {};
+    reg.forEach((r) => { if (+r.act > 0) worked[r.d] = 1; });
+    const ev = ((V.evals || {})[a.code] || []).filter((e) => worked[e.d]);
+    if (!near(qa.value, ev.length ? ev.reduce((s, e) => s + e.s, 0) / ev.length : null)) off.push(a.code + ' qa ' + qa.value);
+    const emp = reg.reduce((s, r) => s + (+r.emp || 0), 0), act = reg.reduce((s, r) => s + (+r.act || 0), 0);
+    if (!near(at.value, emp > 0 ? act / emp * 100 : null)) off.push(a.code + ' attendance ' + at.value);
+  });
+  ok('each tile is the agent\'s own month to date: sales a day ÷ target, fitments done (vs target × days × fitment budget), fitment rate, average premium per unit fitted (vs the sheet\'s floor), QA on worked days, attended ÷ scheduled',
+    !off.length, off.slice(0, 5).join('; '));
+  /* data-model.md: status 'none' ⇒ value === null; status 'shown' ⇒ value !== null && target === null */
+  const bad = [];
+  agents.forEach((a) => a.today.tiles.forEach((t) => {
+    if (t.status === 'none' && t.value !== null) bad.push(a.code + ' ' + t.k + ' none with a value');
+    if (t.status === 'shown' && !(t.value !== null && t.target === null)) bad.push(a.code + ' ' + t.k + ' shown wrongly');
+    if (t.status === 'none' && !t.why) bad.push(a.code + ' ' + t.k + ' none without a reason');
   }));
-  ok('one tile per driver, in the card\'s order, with the card\'s own value, target and verdict', !off.length, off.slice(0, 4).join('; '));
-  const passOnTarget = rated.every((a) => a.rating.parts.every((p, i) => a.today.tiles[i].status !== 'pass' || p.onTarget === true));
-  ok('no tile says ON TRACK over a driver the card has short of target', passOnTarget);
-  const noPoints = rated.every((a) => a.rating.parts.every((p, i) => a.today.tiles[i].status !== 'focus' || (p.att != null && p.att < F)));
-  ok('FOCUS only where the card gives the driver no points (under rating.floor)', noPoints);
+  ok('NO DATA carries no figure and says why; "shown, not scored" carries a figure and no target', !bad.length, bad.slice(0, 4).join('; '));
+  const me = agents.find((a) => a.code === 'CB9101');
+  ok('an agent with month data has a figure on every tile whose KPI has data (CB9101: all six)', me && me.today.tiles.every((t) => t.value !== null), me && JSON.stringify(me.today.tiles.map((t) => [t.k, t.value])));
+  ok('a Digital agent\'s average premium is "shown, not scored" — the Digital sheet has no premium floor', me && me.commPlan === 'VT_DIGITAL_EXP' && me.today.tiles.find((t) => t.k === 'avgPremium').status === 'shown');
+  const w = me && me.today.window;
+  ok('the tiles name their window: the business month so far, from ≤ to', !!w && w.from <= w.to && w.to === d.period.asOf, JSON.stringify(w));
 }
 
 head('B · the bands, at their edges');
@@ -86,29 +111,41 @@ head('C · your number for today');
     trs(1) === 'pass' && trs(F) === 'watch' && trs(F - 0.01) === 'focus' && trs(null) === 'none', [trs(1), trs(F), trs(F - 0.01), trs(null)].join(','));
 }
 
-head('D · team-leader help mirrors the VAS drill rules');
+head('D · team-leader help mirrors the VAS drill rules (on the month-to-date tiles)');
 {
-  const reg = (sales, opts = {}) => sales.map((s, i) => ({ d: '2026-11-0' + (i + 1), act: opts.act ? opts.act[i] : 1, emp: 1 }));
+  /* rows as the v2 engine reads them: the month's figures and the register / evaluations, never the card's parts */
+  const TG = { targetAch: 100, qa: 90, attendance: 95 };
+  const reg = (n, act) => Array.from({ length: n }, (_, i) => ({ d: '2026-11-0' + (i + 1), act: act ? act[i] : 1, emp: 1 }));
   const days = (sales) => sales.map((s, i) => ({ d: '2026-11-0' + (i + 1), sales: s }));
-  const ta = (sales, o = {}) => ENG.todayFor(rowOf([part('targetAch', 70, 100)], { days: days(sales), ...o }), { daysTotal: 20, register: reg(sales) }).tiles[0];
+  const ctx = (o = {}) => ({ daysTotal: 20, register: reg(5), evals: [], targets: TG, fitBudget: 0.85, floor: null, ...o });
+  const tileOf = (row, c, k) => ENG.todayFor(row, c).tiles.find((t) => t.k === k);
+  const ta = (sales, mtd) => tileOf(rowOf([], { days: days(sales), workingDays: 5, mtd: { sales: 15, current: 7.5, spd: 1.5, toTarget: 0.75, ...mtd } }), ctx(), 'targetAch');
   const t3 = ta([1, 1, 1, 3, 3]);
-  ok('Target Achievement below target in 3 of the last 5 worked sessions → help recommended', t3.tlHelp && t3.why.rule === 'sessions' && t3.below === 3 && t3.of === 5, JSON.stringify(t3.why));
-  const t2 = ta([1, 1, 3, 3, 3], { mtd: { sales: 15, spd: 3, toTarget: 0.75 } });
-  ok('only 2 of 5 below and a pace that can close it → not yet', !t2.tlHelp && t2.why === null, JSON.stringify(t2));
-  const tp = ta([2, 2, 2, 2, 2], { mtd: { sales: 15, spd: 1 } });
-  ok('a daily ask over 1.5 × the agent\'s pace → help recommended (pace)', tp.tlHelp && tp.why.rule === 'pace', JSON.stringify(tp.why));
+  ok('Target achieved below target in 3 of the last 5 worked sessions → help recommended', t3.status === 'watch' && t3.tlHelp && t3.help.rule === 'sessions' && t3.below === 3 && t3.of === 5, JSON.stringify(t3));
+  const t2 = ta([1, 1, 3, 3, 3], { spd: 3 });
+  ok('only 2 of 5 below and a pace that can close it → not yet', !t2.tlHelp && t2.help === null, JSON.stringify(t2));
+  const tp = ta([2, 2, 2, 2, 2], { spd: 1 });
+  ok('a daily ask over 1.5 × the agent\'s pace → help recommended (pace)', tp.tlHelp && tp.help.rule === 'pace', JSON.stringify(tp.help));
   ok('a tile needing attention carries its action and its Help Center topic', t3.action === T.actions.targetAch && t3.topic === T.topics.targetAch);
+  const fi = tileOf(rowOf([], { days: days([1, 1, 1, 3, 3]), workingDays: 5, mtd: { sales: 15, current: 7.5, spd: 1.5, toTarget: 0.75, fitDone: 4 } }), ctx(), 'fitted');
+  ok('Fitments done: target 2 × 5 days × 0.85 = 8.5; 4 done is under half → FOCUS, and it shares Target achieved\'s sessions rule (3 of 5 below → help)',
+    fi.target === 8.5 && fi.value === 4 && fi.status === 'focus' && fi.tlHelp && fi.help && fi.help.rule === 'sessions', JSON.stringify(fi));
 
-  const qa = (v) => ENG.todayFor(rowOf([part('qa', v, 90)]), { daysTotal: 20 }).tiles[0];
-  ok('QA in FOCUS → help always recommended', qa(40).status === 'focus' && qa(40).tlHelp && qa(40).why.rule === 'qa');
+  const qa = (s) => tileOf(rowOf([], { workingDays: 5 }), ctx({ evals: [{ d: '2026-11-01', s }] }), 'qa');
+  ok('QA in FOCUS → help always recommended', qa(40).status === 'focus' && qa(40).tlHelp && qa(40).help.rule === 'qa', JSON.stringify(qa(40)));
   ok('QA in WATCH → not yet', qa(80).status === 'watch' && !qa(80).tlHelp);
-  const fr = (v) => ENG.todayFor(rowOf([part('fitRate', v, 0.85)]), { daysTotal: 20 }).tiles[0];
-  ok('Fitment Rate in FOCUS → help recommended (no per-session evidence in VT, so FOCUS decides)', fr(0.3).tlHelp && fr(0.3).why.rule === 'focus');
-  ok('Fitment Rate in WATCH → not yet, but the action shows', !fr(0.7).tlHelp && fr(0.7).action === T.actions.fitRate);
-  const att = ENG.todayFor(rowOf([part('attendance', 60, 95)]), { daysTotal: 20, register: reg([1, 1, 1, 1, 1], { act: [0, 0, 1, 0, 1] }) }).tiles[0];
-  ok('Attendance absent on 3 of the last 5 scheduled shifts → help recommended', att.tlHelp && att.why.rule === 'sessions' && att.below === 3, JSON.stringify(att));
-  const good = ENG.todayFor(rowOf([part('qa', 95, 90)]), { daysTotal: 20 }).tiles[0];
-  ok('a driver ON TRACK carries no action and no help', good.status === 'pass' && good.action === null && !good.tlHelp && good.why === null);
+  const fr = (r) => tileOf(rowOf([], { workingDays: 5, mtd: { sales: 10, current: 10, spd: 2, toTarget: 1, fitRate: r } }), ctx(), 'fitRate');
+  ok('Fitment rate in FOCUS → help recommended (no per-session evidence in VT, so FOCUS decides)', fr(0.3).status === 'focus' && fr(0.3).tlHelp && fr(0.3).help.rule === 'focus', JSON.stringify(fr(0.3)));
+  ok('Fitment rate in WATCH → not yet, but the action shows', fr(0.7).status === 'watch' && !fr(0.7).tlHelp && fr(0.7).action === T.actions.fitRate);
+  const at = tileOf(rowOf([], { workingDays: 5 }), ctx({ register: reg(5, [0, 0, 1, 0, 1]) }), 'attendance');
+  ok('Attendance absent on 3 of the last 5 scheduled shifts → help recommended', at.status === 'focus' && at.tlHelp && at.help.rule === 'sessions' && at.below === 3, JSON.stringify(at));
+  const good = qa(95);
+  ok('a tile ON TRACK carries no action and no help', good.status === 'pass' && good.action === null && !good.tlHelp && good.help === null);
+  /* the average premium is BINARY: the workbook's floor either costs 20 % or nothing */
+  const ap = (v, floor) => tileOf(rowOf([], { workingDays: 5, mtd: { sales: 10, current: 10, fitDone: 10, value: v * 10, spd: 2, toTarget: 1 } }), ctx({ floor }), 'avgPremium');
+  ok('average premium at or over the floor → ON TRACK; under it → FOCUS (never WATCH: under the floor costs a fifth)',
+    ap(189, 189).status === 'pass' && ap(188, 189).status === 'focus' && ap(100, 189).status === 'focus', [ap(189, 189).status, ap(188, 189).status].join(','));
+  ok('on a sheet with no floor it is "shown, not scored"', ap(150, null).status === 'shown' && ap(150, null).value === 150);
 }
 
 head('E · last session, momentum, best day — worked days only');

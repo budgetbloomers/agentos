@@ -399,7 +399,8 @@ publish();
      against the engine's own me.today — the page decides nothing, so a pill or a sentence the engine did not send fails. */
   head('B1b · the VT agent\'s Today — tiles, drill-down, number for today, tracking');
   {
-    const TD = me.today || {}, PILL = { pass: 'ON TRACK', watch: 'WATCH', focus: 'FOCUS', none: 'NO DATA' };
+    const TD = me.today || {}, PILL = { pass: 'ON TRACK', watch: 'WATCH', focus: 'FOCUS', none: 'NO DATA', shown: 'NOT SCORED' };
+    const LAB = { targetAch: 'TARGET ACHIEVED', fitted: 'FITMENTS DONE', fitRate: 'FITMENT RATE', avgPremium: 'AVERAGE PREMIUM', qa: 'QA SCORE', attendance: 'ATTENDANCE' };
     ok(!!TD.tiles && TD.tiles.length === rt.parts.length, 'the digest carried today, one tile per driver', JSON.stringify(TD.tiles && TD.tiles.length));
     const ui = await page.evaluate(() => {
       const root = document.querySelector('.vt-today'); if (!root) return null;
@@ -415,8 +416,15 @@ publish();
       ok(ui.head.includes('Alpha Test') && ui.head.includes('CB9101') && /Vehicle Tracking/.test(ui.head), 'the head: name, code, Vehicle Tracking', ui.head.slice(0, 160));
       const pills = ui.tiles.map((t) => t.pill), want = TD.tiles.map((t) => PILL[t.status]);
       ok(JSON.stringify(pills) === JSON.stringify(want), 'every tile\'s pill is the engine\'s verdict, in the card\'s order', pills.join(',') + ' vs ' + want.join(','));
-      const lab = ui.tiles.map((t) => t.lab), wantLab = TD.tiles.map((t) => VT.drivers.find((x) => x.k === t.k).label.toUpperCase());
-      ok(JSON.stringify(lab) === JSON.stringify(wantLab), 'tiles are labelled with the card\'s own driver names', lab.join(' | '));
+      const lab = ui.tiles.map((t) => t.lab), wantLab = TD.tiles.map((t) => LAB[t.k]);
+      ok(JSON.stringify(lab) === JSON.stringify(wantLab), 'tiles carry the VAS-style month-to-date labels (spec 075)', lab.join(' | '));
+      /* spec 075 T022 — "today is not showing the kpi": every tile whose KPI has data shows its figure, a NO DATA tile shows
+         none, a figure with no target says NOT SCORED (never NO DATA), and the tiles name the days they cover */
+      const big = await page.evaluate(() => [...document.querySelectorAll('.vt-tiles .ac-tile .ac-big')].map((b) => b.textContent.trim()));
+      ok(TD.tiles.every((t, i) => (t.value != null) === (big[i] !== '—')), 'a figure on every tile whose KPI has data, a dash only where there is none', big.join(' | '));
+      ok(TD.tiles.every((t, i) => t.status !== 'shown' || ui.tiles[i].pill === 'NOT SCORED'), 'a figure with no target reads NOT SCORED, never NO DATA', JSON.stringify(ui.tiles.map((t) => t.pill)));
+      const winLine = await page.evaluate(() => (document.querySelector('.vt-window') || {}).textContent || '');
+      ok(!!TD.window && /business month to date/.test(winLine) && /own windows/.test(winLine), 'the tiles say they are the business month to date, and that the rating has its own windows', winLine);
       const tappable = ui.tiles.filter((t) => t.drill).map((t) => t.drill), wantTap = TD.tiles.filter((t) => t.status === 'watch' || t.status === 'focus').map((t) => t.k);
       ok(JSON.stringify(tappable) === JSON.stringify(wantTap), 'only WATCH and FOCUS tiles open a drill-down (as on VAS)', tappable.join(',') + ' vs ' + wantTap.join(','));
       const N = TD.number || {};
@@ -442,7 +450,7 @@ publish();
       if (first) {
         await page.click('.vt-tiles .ac-tile[data-drill="' + first.k + '"]'); await settle(page);
         const dr = await txt(page, '#drillOv');
-        ok(dr.includes(VT.drivers.find((x) => x.k === first.k).label) && dr.includes(first.status === 'focus' ? 'below target' : 'needs watching'), 'the drill-down names the KPI and its state', dr.slice(0, 120));
+        ok(dr.toUpperCase().includes(LAB[first.k]) && dr.includes(first.status === 'focus' ? 'below target' : 'needs watching'), 'the drill-down names the KPI and its state', dr.slice(0, 120));
         ok(!first.action || dr.includes(first.action), 'it shows the rule book\'s action for that KPI', first.action);
         ok(dr.toLowerCase().includes('team leader help: ' + (first.tlHelp ? 'recommended' : 'not needed yet')), 'team-leader help is the engine\'s verdict', String(first.tlHelp));
         ok(/Ask .* (for help with this|anyway)/.test(dr), 'and offers to ask the team leader');
