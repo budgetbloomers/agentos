@@ -549,6 +549,32 @@ publish();
     await page.evaluate(() => { const i = document.querySelector('[data-vtcalc="optIn"]'); if (i) { i.value = ''; i.dispatchEvent(new Event('change', { bubbles: true })); } });
     await settle(page);
 
+    /* INTERACTIVE LIKE VAS (owner 2026-12-02: "VT calc must be interative like vas"). VAS wires its controls with
+       wireTool/refreshTool: a keystroke or a click redraws the hero, the what-if and the ladder IN PLACE — the page does
+       not re-render, does not jump, and the box being typed in keeps its focus. Proven here with real key presses. */
+    const live = await page.evaluate(() => { const top = document.querySelector('.coms-top'); if (top) top.setAttribute('data-mark', 'kept');
+      window.scrollTo(0, 500); return window.scrollY; });
+    const heroBefore = await page.evaluate(() => (document.querySelector('#comsHero') || {}).innerText || '');
+    await page.click('[data-vtcalc="optIn"]', { clickCount: 3 }); await page.keyboard.press('Backspace');
+    await page.keyboard.type('100', { delay: 30 });
+    const typed = await page.evaluate(() => { const a = document.activeElement, top = document.querySelector('.coms-top');
+      return { focus: !!a && a.getAttribute && a.getAttribute('data-vtcalc'), val: a && a.value, kept: !!top && top.getAttribute('data-mark') === 'kept',
+        y: window.scrollY, hero: (document.querySelector('#comsHero') || {}).innerText || '',
+        opt: ((document.querySelector('.vt-mods tbody tr') || {}).innerText || '').replace(/\s+/g, ' ') }; });
+    ok(typed.focus === 'optIn' && typed.val === '100', 'typing in the opt-in box keeps the box focused, key after key (no re-render under the cursor)', JSON.stringify([typed.focus, typed.val]));
+    ok(typed.kept && Math.abs(typed.y - live) < 2, 'the page updates in place — no full re-render, no jump to the top', JSON.stringify([typed.kept, live, typed.y]));
+    ok(/\+10,0%/.test(typed.opt) && typed.hero !== heroBefore, 'the modifier table and the hero move as you type, before you leave the box', typed.opt + ' | ' + typed.hero.slice(0, 120));
+    /* the pill is clicked from inside the page: Playwright's page.click() first scrolls the button into view, which would
+       measure the test tool, not the page */
+    const w0 = await page.evaluate(() => ({ w: (document.querySelector('#wout') || {}).innerText || '', y: window.scrollY }));
+    const piled = await page.evaluate(() => { document.querySelector('#wpills .pill[data-n="2"]').click();
+      const top = document.querySelector('.coms-top'), on = document.querySelector('#wpills .pill.on');
+      return { kept: !!top && top.getAttribute('data-mark') === 'kept', y: window.scrollY, on: on && on.getAttribute('data-n'), w: (document.querySelector('#wout') || {}).innerText || '' }; });
+    ok(piled.kept && piled.on === '2' && piled.w !== w0.w && Math.abs(piled.y - w0.y) < 2, 'a what-if pill updates the what-if in place, like VAS (no re-render, no jump)', JSON.stringify([piled.kept, piled.on, w0.y, piled.y]));
+    await page.click('#wpills .pill[data-n="1"]');
+    await page.evaluate(() => { const i = document.querySelector('[data-vtcalc="optIn"]'); if (i) { i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); } window.scrollTo(0, 0); });
+    await settle(page);
+
     /* T010 · A MONTH WITH NO WORKED DAY (the owner's screenshot): the page paints whatever payload it gets, so the
        agent's row is given no worked day and nothing done, and the hero must name the first payout instead of
        "nothing to project from". */

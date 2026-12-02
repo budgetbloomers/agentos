@@ -391,7 +391,7 @@ if (typeof document !== 'undefined' && document.addEventListener) document.addEv
   b = t.closest('.vt-tiles .ac-tile[data-drill]'); if (b && isVt(D)) { e.stopPropagation(); openVtDrill(b.getAttribute('data-drill')); return; }
   /* the what-if pills (spec 075): VAS wires its own with wireWhatIf(); a VT agent's page is drawn by shell() and never
      runs it, so they are delegated here — only on a VT agent's page */
-  b = t.closest('#wpills .pill'); if (b && isVt(D)) { VT.extra = parseInt(b.getAttribute('data-n'), 10) || 1; render(); return; }
+  b = t.closest('#wpills .pill'); if (b && isVt(D)) { VT.extra = parseInt(b.getAttribute('data-n'), 10) || 1; vtCalcRefresh(); return; }
   b = t.closest('[data-vtask]'); if (b) { var ov = document.getElementById('drillOv'); if (ov) ov.remove(); if (typeof openHelp === 'function') openHelp(b.getAttribute('data-vtask')); return; }
   b = t.closest('[data-vtview]'); if (b) { VIEW = b.getAttribute('data-vtview'); render(); return; }
   b = t.closest('[data-vtexport]'); if (b) { exportReport(b.getAttribute('data-vtexport')); return; }
@@ -407,8 +407,12 @@ function setCalc(el) {
   var k = el.getAttribute('data-vtcalc'), raw = String(el.value).trim();
   if (k === 'optIn' || k === 'referral') VT[k] = raw === '' || isNaN(+raw) ? null : Math.max(0, +raw) / 100;
   else VT.extra = raw === '' || isNaN(+raw) ? 0 : Math.max(0, Math.round(+raw));
-  render();
+  vtCalcRefresh();   // in place, like VAS — never a full re-render under the agent's cursor
 }
+/* live as the agent types, as VAS wireTool listens on 'input' — not only when the box is left ('change' below) */
+if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('input', function (e) {
+  var t = e.target; if (t && t.getAttribute && t.getAttribute('data-vtcalc')) setCalc(t);
+}, true);
 /* a tile is a button for the keyboard too, as on the VAS page (Enter or Space opens the drill-down) */
 if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('keydown', function (e) {
   var t = e.target; if (!t || !t.closest || (e.key !== 'Enter' && e.key !== ' ')) return;
@@ -797,11 +801,6 @@ function vtComsFigures(r, inp, comm, plan, mon) {
     return '<label>' + esc(label) + '<input class="ctrl" type="number" min="0" max="100" step="1" data-vtcalc="' + k + '" value="'
       + (v == null ? '' : esc(String(Math.round(v * 100)))) + '" placeholder="enter %"></label>';
   };
-  var mods = r ? r.mods.map(function (m) {
-    return '<tr><td class="l">' + esc(m.label) + (m.typed ? ' <span class="tiny2">(you enter this)</span>' : '') + '</td><td>'
-      + esc(m.shown) + '</td><td>' + (m.adj == null ? '<span class="tiny2">not applied</span>' : (m.adj > 0 ? '+' : '') + p1(m.adj))
-      + '</td><td class="l tiny2">' + esc(m.why) + '</td></tr>';
-  }).join('') : '';
   return '<div class="card figures"><h2>Your figures for ' + esc(mon) + '</h2>'
     + '<p class="why">' + (fresh
       ? 'Nothing is counted yet — ' + esc(mon) + ' has just started, so no days are worked and no fitments are done. This is what the calculator works from, and it fills in as ' + esc(mon) + '’s uploads land.'
@@ -825,8 +824,18 @@ function vtComsFigures(r, inp, comm, plan, mon) {
     + '<p class="why">Your sheet adjusts the whole commission by these, all added together. The opt-in share' + (appliesTo(comm.referral, plan) ? ' and the referral share are' : ' is')
     + ' entered by you, as on the commission sheet; until you enter one it is left out, not counted as 0 %.</p>'
     + '<div class="vt-calc-in">' + pctBox('optIn', 'Insurance opt-in %', VT.optIn) + (appliesTo(comm.referral, plan) ? pctBox('referral', 'Referral %', VT.referral) : '') + '</div>'
-    + (mods ? '<div class="scroller"><table class="tbl vastbl vt-mods"><thead><tr><th class="l">Modifier</th><th>Yours</th><th>Effect</th><th class="l">How it is read</th></tr></thead><tbody>' + mods + '</tbody></table></div>' : '')
+    + '<div id="vtMods">' + vtModsInner(r) + '</div>'
     + '</div>';
+}
+/* the modifier table on its own, so a keystroke in the opt-in or referral box redraws it in place (see vtCalcRefresh) */
+function vtModsInner(r) {
+  if (!r) return '';
+  return '<div class="scroller"><table class="tbl vastbl vt-mods"><thead><tr><th class="l">Modifier</th><th>Yours</th><th>Effect</th><th class="l">How it is read</th></tr></thead><tbody>'
+    + r.mods.map(function (m) {
+      return '<tr><td class="l">' + esc(m.label) + (m.typed ? ' <span class="tiny2">(you enter this)</span>' : '') + '</td><td>'
+        + esc(m.shown) + '</td><td>' + (m.adj == null ? '<span class="tiny2">not applied</span>' : (m.adj > 0 ? '+' : '') + p1(m.adj))
+        + '</td><td class="l tiny2">' + esc(m.why) + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
 }
 /* 6 · what if you improve (VAS whatIfHTML / whatIfBody) */
 function vtWhatIf(r) {
@@ -874,10 +883,14 @@ function vtTopHTML(d, plan) {
 }
 /* 8 · the bracket gap analysis (VAS comsTableCard / toolBody) */
 function vtComsTable(r, comm, plan) {
-  var rows = r ? r.table : (comm.brackets[plan] || []).map(function (b) { return { fitments: b.fitments, comm: b.comm, paid: null, gapTotal: null, gapPerDay: null, status: 'not_reached' }; });
   return '<div class="card vt-ladder"><h2>Bracket gap analysis</h2>'
     + '<p class="why">Fitments needed per remaining day to reach each bracket. The gap counts from the fitments you have actually done — exactly how many more you must complete, not an estimate.</p>'
-    + '<div id="toolOut"><div class="scroller"><table class="tbl" style="min-width:620px"><thead><tr>'
+    + '<div id="toolOut">' + vtLadderInner(r, comm, plan) + '</div></div>';
+}
+/* the ladder on its own (VAS toolBody), so the opt-in and referral boxes redraw its "after modifiers" column in place */
+function vtLadderInner(r, comm, plan) {
+  var rows = r ? r.table : (comm.brackets[plan] || []).map(function (b) { return { fitments: b.fitments, comm: b.comm, paid: null, gapTotal: null, gapPerDay: null, status: 'not_reached' }; });
+  return '<div class="scroller"><table class="tbl" style="min-width:620px"><thead><tr>'
     + '<th>#</th><th>Bracket fitments</th><th>Bracket commission</th><th>After modifiers</th><th>Fitment gap total</th><th>Fitment gap a remaining day</th><th>Status</th>'
     + '</tr></thead><tbody>'
     + rows.map(function (t, i) {
@@ -891,7 +904,29 @@ function vtComsTable(r, comm, plan) {
         + '<td><span class="chip2 ' + ch[0] + '"><i></i>' + ch[1] + '</span></td></tr>';
     }).join('')
     + '</tbody></table></div>'
-    + '<div class="tiny2">Bracket table for ' + esc(planLabel(plan)) + ' — the official one from the month’s commission workbook. If it looks out of date, tell your team leader.</div></div></div>';
+    + '<div class="tiny2">Bracket table for ' + esc(planLabel(plan)) + ' — the official one from the month’s commission workbook. If it looks out of date, tell your team leader.</div>';
+}
+/* INTERACTIVE LIKE VAS (owner 2026-12-02: "VT calc must be interative like vas"). VAS wires its controls with
+   wireTool/refreshTool: an input or a pill redraws the hero, the what-if and the ladder IN PLACE. The first VT build
+   re-rendered the whole page on every change instead — the page jumped back to the top, the box being typed in lost
+   its focus, and the opt-in box only took effect when you left it. This is the VAS way: read the state once, redraw
+   only the parts that move, leave the inputs and the scroll position alone. */
+function vtCalcState() {
+  var d = D, me = (d && d.me) || {}, comm = d && d.vtComm, plan = me.commPlan, inp = commInputs(d, me), mon = monthOf(d && d.period && d.period.key);
+  inp.referralPct = VT.referral;   // entered, never measured — see commInputs
+  var r = plan && comm && comm.brackets && comm.brackets[plan] ? vtComm(plan, comm, inp, VT.extra || 1, VT.optIn) : null;
+  return { comm: comm, plan: plan, inp: inp, mon: mon, r: r };
+}
+function vtCalcRefresh() {
+  var s = vtCalcState(), set = function (id, h) { var el = document.getElementById(id); if (el) el.innerHTML = h; };
+  if (!s.r || !document.getElementById('comsHero')) { render(); return; }
+  set('comsHero', vtHeroInner(s.r, s.inp, s.mon));
+  set('vtMods', vtModsInner(s.r));
+  set('wout', vtWhatIfBody(s.r));
+  set('toolOut', vtLadderInner(s.r, s.comm, s.plan));
+  Array.prototype.forEach.call(document.querySelectorAll('#wpills .pill'), function (b) {
+    if (+b.getAttribute('data-n') === (VT.extra || 1)) b.classList.add('on'); else b.classList.remove('on');
+  });
 }
 /* the page, in the VAS order */
 function calcHTML(d, me) {
