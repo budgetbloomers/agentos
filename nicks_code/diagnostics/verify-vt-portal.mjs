@@ -650,6 +650,20 @@ publish();
   await page.click('button[data-vtcb="CB9101"]'); await settle(page);
   const ov = await txt(page, '#vtOv');
   ok(/Agent rating/.test(ov) && ov.includes(nf(VT.agents.find((a) => a.code === 'CB9101').rating.adj, 1)) && !/Ask Leader/.test(ov), 'Open VT card: the agent\'s VT card (no "Ask" button on a leader\'s view)', ov.slice(0, 120));
+  /* spec 075 US4 (T031): the leader sees the agent's Today block too — the same figures and verdicts the agent sees,
+     worded about the agent, with no ask button, no drill-down tap and no commission link (those are the agent's) */
+  {
+    const L = await page.evaluate(() => { const o = document.getElementById('vtOv'); if (!o) return null;
+      return { today: !!o.querySelector('.vt-today'), pills: [...o.querySelectorAll('.vt-tiles .ac-tile .pill')].map((x) => x.textContent.trim()),
+        ask: o.querySelectorAll('[data-vtask], [data-vthelp]').length, tap: o.querySelectorAll('.vt-tiles .ac-tile[data-drill]').length,
+        ptr: !!o.querySelector('[data-vtview="calc"]'), t: o.innerText.replace(/\s+/g, ' ') }; });
+    const want = (VT.agents.find((a) => a.code === 'CB9101').today.tiles || []).map((t) => ({ pass: 'ON TRACK', watch: 'WATCH', focus: 'FOCUS', none: 'NO DATA', shown: 'NOT SCORED' })[t.status]);
+    ok(!!L && L.today, 'the leader\'s view of a VT agent shows the agent\'s Today block above the card');
+    ok(!!L && JSON.stringify(L.pills) === JSON.stringify(want), '…with the agent\'s own verdicts, tile for tile', L && L.pills.join(','));
+    ok(!!L && L.ask === 0 && L.tap === 0 && !L.ptr, '…and no ask button, no drill-down tap, no commission link (they are the agent\'s)', L && JSON.stringify([L.ask, L.tap, L.ptr]));
+    ok(!!L && !/you need about|Your last session|your daily target/.test(L.t) && /they need about|their daily target|Their last session/.test(L.t),
+      '…worded about the agent ("they" / "their"), never "you"', L && L.t.slice(0, 260));
+  }
   await page.evaluate(() => document.getElementById('vtOv').remove());
   const navs = await page.evaluate(() => { VIEW = 'mtd_team'; render(); return [...document.querySelectorAll('[data-report]')].map((b) => b.textContent); });
   ok(['VT Month to date', 'VT Weekly', 'VT Daily'].every((x) => navs.includes(x)) && navs.includes('Month to date'), 'Reports: the VAS tabs AND VT Month to date / VT Weekly / VT Daily', navs.join(','));

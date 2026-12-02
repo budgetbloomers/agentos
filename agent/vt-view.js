@@ -371,7 +371,7 @@ function openAgent(cb) {
     var box = ov.querySelector('.help-box');
     if (!r.ok) { box.insertAdjacentHTML('beforeend', '<p class="why">' + esc((r.json && r.json.error) || 'This card could not be read.') + '</p>'); return; }
     VT.detail = r.json;
-    box.innerHTML = box.firstChild.outerHTML + '<h3>' + esc(r.json.me && r.json.me.name) + ' <span class="sub2">' + esc(r.json.me && r.json.me.code) + ' · ' + esc(subLabel(r.json.me && r.json.me.sub)) + '</span></h3>' + cardHTML(r.json, r.json.me, true);
+    box.innerHTML = box.firstChild.outerHTML + '<h3>' + esc(r.json.me && r.json.me.name) + ' <span class="sub2">' + esc(r.json.me && r.json.me.code) + ' · ' + esc(subLabel(r.json.me && r.json.me.sub)) + '</span></h3>' + todayTopHTML(r.json, r.json.me, true) + cardHTML(r.json, r.json.me, true);
     box.querySelector('#vtOvX').onclick = function () { ov.remove(); };
   });
 }
@@ -458,46 +458,48 @@ function vtHead(d, me) {
 var TILE_LABELS = { targetAch: 'Target achieved', fitted: 'Fitments done', fitRate: 'Fitment rate', avgPremium: 'Average premium', qa: 'QA score', attendance: 'Attendance' };
 function tileLabel(k) { return TILE_LABELS[k] || k; }
 function tileFmt(t, v) { return v == null ? null : t.unit === 'pct' ? num(v, 1) + '%' : t.unit === 'rand' ? moneyR(v) : n0(v); }
-function vtTiles(d, me) {
-  var td = me.today || {}, tiles = td.tiles || [], w = td.window;
+/* a leader's view of an agent (back) reads about the agent: "they / their", never "you" (spec 075 FR-019) */
+function who(back) { return back ? { you: 'they', You: 'They', your: 'their', Your: 'Their', them: 'them' } : { you: 'you', You: 'You', your: 'your', Your: 'Your', them: 'you' }; }
+function vtTiles(d, me, back) {
+  var td = me.today || {}, tiles = td.tiles || [], w = td.window, P = who(back);
   if (!tiles.length || typeof acTile !== 'function') return '';
   /* the two windows, said out loud (FR-014): these tiles are the month so far; the rating card keeps its own */
-  return '<p class="why vt-window">' + (w ? 'These tiles are your business month to date (' + esc(day(w.from)) + ' – ' + esc(day(w.to))
-      + '). Your rating further down uses its own windows, named on the card.' : 'Nothing is counted for this business month yet.') + '</p>'
+  return '<p class="why vt-window">' + (w ? 'These tiles are ' + P.your + ' business month to date (' + esc(day(w.from)) + ' – ' + esc(day(w.to))
+      + '). ' + P.Your + ' rating further down uses its own windows, named on the card.' : 'Nothing is counted for this business month yet.') + '</p>'
     + '<div class="ac-tiles vt-tiles">' + tiles.map(function (t) {
       var val = tileFmt(t, t.value);
       var sub = t.status === 'none' ? 'No figure yet — ' + (t.why || 'nothing to measure')
         : t.status === 'shown' ? 'Shown, not scored — ' + (t.k === 'avgPremium' ? 'your commission sheet carries no premium floor' : 'no target is set')
         : 'Target ' + tileFmt(t, t.target) + ' · business month to date';
-      var h = acTile(tileLabel(t.k).toUpperCase(), esc(val == null ? '—' : val), sub, t.status === 'shown' ? 'none' : t.status, t.k);
+      var h = acTile(tileLabel(t.k).toUpperCase(), esc(val == null ? '—' : val), sub, t.status === 'shown' ? 'none' : t.status, back ? null : t.k);
       /* acTile knows four pills; a figure with no target must not wear NO DATA (a figure and "no figure" never share a tile) */
       return t.status === 'shown' ? h.replace('>NO DATA<', '>NOT SCORED<') : h;
     }).join('') + '</div>';
 }
 /* "Your number for today" — the VAS card's own sentences, on the engine's number */
-function vtNumberHTML(d, me) {
-  var t = me.today || {}, n = t.number || {}, mon = monthOf(d.period && d.period.key);
-  var h = '<div class="card"><h2>Your number for today</h2>';
-  if (n.target == null) h += '<p class="why">We need a target on file before we can work out your number. Ask your team leader.</p>';
+function vtNumberHTML(d, me, back) {
+  var t = me.today || {}, n = t.number || {}, mon = monthOf(d.period && d.period.key), P = who(back);
+  var h = '<div class="card"><h2>' + P.Your + ' number for today</h2>';
+  if (n.target == null) h += '<p class="why">We need a target on file before we can work out ' + P.your + ' number.' + (back ? '' : ' Ask your team leader.') + '</p>';
   else if (!(n.daysLeft > 0)) h += '<p class="why">' + esc(mon) + '\'s working days are counted — <b>' + n0(n.sales) + ' of ' + n0(n.target) + ' sales</b>. A fresh number arrives with the new business month.</p>';
   else if (n.reached) h += '<p class="why"><b>Target reached</b> — ' + n0(n.sales) + ' of ' + n0(n.target) + ' sales for ' + esc(mon) + ', with '
     + n0(n.daysLeft) + ' working day' + (n.daysLeft === 1 ? '' : 's') + ' still to go. Every sale from here is upside.</p>';
-  else h += '<p class="why">To reach your ' + esc(mon) + ' target of <b>' + n0(n.target) + ' sales</b> you need about <b>' + n0(n.perDay) + ' a day</b> over the <b>'
-    + n0(n.daysLeft) + ' working day' + (n.daysLeft === 1 ? '' : 's') + ' left</b>. You have <b>' + n0(n.sales) + '</b> so far from ' + n0(n.daysDone)
-    + ' day' + (n.daysDone === 1 ? '' : 's') + ' — your daily target is ' + n1(n.perDayTarget) + '.</p>';
+  else h += '<p class="why">To reach ' + P.your + ' ' + esc(mon) + ' target of <b>' + n0(n.target) + ' sales</b> ' + P.you + ' need about <b>' + n0(n.perDay) + ' a day</b> over the <b>'
+    + n0(n.daysLeft) + ' working day' + (n.daysLeft === 1 ? '' : 's') + ' left</b>. ' + P.You + ' have <b>' + n0(n.sales) + '</b> so far from ' + n0(n.daysDone)
+    + ' day' + (n.daysDone === 1 ? '' : 's') + ' — ' + P.your + ' daily target is ' + n1(n.perDayTarget) + '.</p>';
   h += '</div>';
   var cells = [];
   if (t.last) {
-    cells.push('<div class="pg-card"><div class="t">Your last session · ' + esc(day(t.last.d)) + '</div>' + n0(t.last.sales) + ' sale' + (t.last.sales === 1 ? '' : 's') + ' '
+    cells.push('<div class="pg-card"><div class="t">' + P.Your + ' last session · ' + esc(day(t.last.d)) + '</div>' + n0(t.last.sales) + ' sale' + (t.last.sales === 1 ? '' : 's') + ' '
       + (t.last.hit ? '<span class="chip2 beat"><i></i>Target hit</span>' : '<span class="chip2 next"><i></i>Short of target</span>') + '</div>');
     var s = t.streak || 0;
-    cells.push('<div class="pg-card"><div class="t">' + (s >= 2 ? 'You are on a run' : 'Momentum') + '</div>'
+    cells.push('<div class="pg-card"><div class="t">' + (s >= 2 ? P.You + ' are on a run' : 'Momentum') + '</div>'
       + (s >= 2 ? n0(s) + ' sessions in a row on target — one more today keeps it alive.'
-        : s === 1 ? 'Your last session (' + esc(day(t.last.d)) + ') hit target — make it two in a row today.'
-        : 'Your last session (' + esc(day(t.last.d)) + ') was short of target — one on-target session today starts a new run.')
+        : s === 1 ? P.Your + ' last session (' + esc(day(t.last.d)) + ') hit target — make it two in a row today.'
+        : P.Your + ' last session (' + esc(day(t.last.d)) + ') was short of target — one on-target session today starts a new run.')
       + (t.best ? '<div class="tiny2">Best day this month: ' + n0(t.best.sales) + ' sales (' + esc(day(t.best.d)) + ') — a good day to beat it.</div>' : '') + '</div>');
   } else if (t.register === false && t.best) {
-    cells.push('<div class="pg-card"><div class="t">Momentum</div>Your sessions are read from the attendance register, which has not reached this page yet.'
+    cells.push('<div class="pg-card"><div class="t">Momentum</div>' + P.Your + ' sessions are read from the attendance register, which has not reached this page yet.'
       + '<div class="tiny2">Best day this month: ' + n0(t.best.sales) + ' sales (' + esc(day(t.best.d)) + ').</div></div>');
   }
   return h + (cells.length ? '<div class="pg-cards vt-momentum" style="margin-top:0;margin-bottom:16px">' + cells.join('') + '</div>' : '');
@@ -514,17 +516,17 @@ function staleNoticeHTML(d) {
       : 'No Vehicle Tracking upload has reached your business month (from ' + esc(day(p.from)) + ') yet. ')
     + 'Nothing for this business month has been uploaded yet, so the figures below start from the beginning and fill in as the uploads land.</p></div>';
 }
-function vtTrackHTML(d, me) {
-  var td = me.today || {}, tr = td.track || {}, w = td.window, p = tr.pct, bar = Math.max(0, Math.min(100, (p || 0) * 100)), short = Math.max(0, Math.ceil((tr.target || 0) - (tr.sales || 0)));
+function vtTrackHTML(d, me, back) {
+  var P = who(back), td = me.today || {}, tr = td.track || {}, w = td.window, p = tr.pct, bar = Math.max(0, Math.min(100, (p || 0) * 100)), short = Math.max(0, Math.ceil((tr.target || 0) - (tr.sales || 0)));
   var mt = (td.number || {}).target;
-  var words = { none: ['We need a target on file before we can track this.', 'go'], pass: ['You are over target. Everything from here is upside.', 'good'],
-    notStarted: ['No working day is counted yet this business month' + (mt != null ? ' — your target for the month is ' + n0(mt) + ' sales.' : '.'), 'go'],
-    watch: ['Nearly there — ' + n0(short) + ' more sales gets you to target.', 'mid'], focus: ['Room to push — ' + n0(short) + ' more sales gets you to target.', 'go'] }[tr.status || 'none'];
+  var words = { none: ['We need a target on file before we can track this.', 'go'], pass: [P.You + ' are over target. Everything from here is upside.', 'good'],
+    notStarted: ['No working day is counted yet this business month' + (mt != null ? ' — ' + P.your + ' target for the month is ' + n0(mt) + ' sales.' : '.'), 'go'],
+    watch: ['Nearly there — ' + n0(short) + ' more sales gets ' + P.them + ' to target.', 'mid'], focus: ['Room to push — ' + n0(short) + ' more sales gets ' + P.them + ' to target.', 'go'] }[tr.status || 'none'];
   /* the window is the ENGINE's (today.window): it is null when nothing in the month is counted, so this page can no longer
      print a window that ends before it starts — the owner's screenshot read "26 Nov – 10 Nov" */
   return '<div class="card vt-track"><h2>How you are tracking — ' + esc(monthOf(d.period && d.period.key)) + ' to date</h2>'
-    + '<p class="why">' + (w ? 'Your target for the days worked so far (' + esc(day(w.from)) + ' – ' + esc(day(w.to)) + '), and how close you are to it. Today\'s sales are not in yet.'
-      : 'Nothing in this business month is counted yet, so there is nothing to track against your target so far.') + '</p>'
+    + '<p class="why">' + (w ? P.Your + ' target for the days worked so far (' + esc(day(w.from)) + ' – ' + esc(day(w.to)) + '), and how close you are to it. Today\'s sales are not in yet.'
+      : 'Nothing in this business month is counted yet, so there is nothing to track against ' + P.your + ' target so far.') + '</p>'
     /* with nothing counted there is no strip to draw — "0 of 0,0 sales" above "your target for the month is 130" was one
        card contradicting itself, so a not-started card is its sentence alone */
     + (!w || tr.status === 'notStarted'
@@ -541,9 +543,9 @@ function vtCommPointer(d, me) {
     + '<span class="why" style="margin:0">Your projected commission for ' + esc(monthOf(d.period && d.period.key)) + ' — and what would change it — is on the Projected Commission tab.</span>'
     + '<button class="btn2 primary" data-vtview="calc">Open Projected Commission</button></div>';
 }
-function todayTopHTML(d, me) {
+function todayTopHTML(d, me, back) {
   if (!me.today) return '';
-  return '<div class="vt-today">' + vtHead(d, me) + vtTiles(d, me) + vtNumberHTML(d, me) + vtTrackHTML(d, me) + vtCommPointer(d, me) + '</div>';
+  return '<div class="vt-today">' + vtHead(d, me) + vtTiles(d, me, back) + vtNumberHTML(d, me, back) + vtTrackHTML(d, me, back) + (back ? '' : vtCommPointer(d, me)) + '</div>';
 }
 /* the drill-down: the VAS overlay's own markup, worded from the engine's tile */
 function vtDrillHTML(k) {
