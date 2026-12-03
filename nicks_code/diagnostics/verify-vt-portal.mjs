@@ -20,7 +20,9 @@
  *   B2  honest states: not rated yet (no score), scheduler (message + team scheduling speed), driver not measured
  *       (renormalised, said in words), the missing day's upload, the month that began before the first upload (opening
  *       book), the empty month with "<Month> (final)" and back
- *   B3  the VT agent's nav: Today + My month; no Projected Commission, no Links; My month = weeks and days
+ *   B3  the VT agent's nav = the VAS four tabs (spec 076): Today · Projected Commission · My Progress · Links; the score,
+ *       help requests, week/day tables and coaching on My Progress; B3d coaching + Links, also on a "(final)" month
+ *   S8  (spec 076) the VT agent overview carries links + the agent's OWN coaching; the history route does not
  *   B4  the VT team leader: Team Results rows paint VT figures (not "Not reported"), the VT card opens, the three VT
  *       report tabs equal the digest, export = the screen (file name TL VT <report> - <team> - <period>.xlsx)
  *   B5  the campaign manager: the Vehicle Tracking tab (floor, sub-campaigns, lead sources, agents), no unmatched names
@@ -67,11 +69,22 @@ const U = {
   wimpy: userRow({ username: 'cb9101', role: 'agent', cb: 'CB9101', scope: 'wimpy' }),
   refs: userRow({ username: 'boss', role: 'admin', scope: 'referrals' }),
 };
+/* spec 076 fixtures: the Links list and a Coaching Hub copy, both fictional. CB9101 has one coded session, CB9102 one —
+   CB9101's own answer must carry its own and never CB9102's. A plain object is served as {data: JSON} (the Hub snapshot's
+   shape); the links row is read as value.items, so it goes in raw. */
+const LINKS = { items: [{ title: 'Fixture link', sub: 'A fictional system', url: 'https://example.test/', shot: '' }] };
+const coachSes = (id, date, cb, name) => ({ id, type: 'Formal Coaching', typeLabel: 'Formal Coaching', date, cb, agentName: name, hubTeamLeader: 'Leader One', hubTeamLeaderId: 'hub-one',
+  clusters: [{ clusterKey: 'gap.customer_verification', family: 'gap' }], supportProvided: 'Fixture support note' });
+const COACH = { fetchedAt: '2026-11-10T06:00:00.000Z', hub: 'x', leaders: [], errors: [], by: 'test',
+  sessions: [coachSes('c1', '2026-11-05', 'CB9101', 'Alpha Test'), coachSes('c2', '2026-11-06', 'CB9102', 'Other Fixture')] };
 const ASSIGN_VT = { dalwin: { name: 'Fictional Manager', campaigns: ['courtesy', 'cuddle', 'nesting'] }, ryan: { name: 'Other Manager', campaigns: ['courtesy'] }, preshen: { name: 'Third', campaigns: ['vt'] } };
 function publish(o = {}) {
   W.rules = { 'kv:agent-digest': vasDigest() };
   if (o.vt !== false) { W.rules['kv:vt-digest'] = o.live || VT; W.rules['kv:vt-digest-cycle-2026-11'] = VT; W.rules['kv:vt-digest-cycle-2026-10'] = VTOCT; }
   if (o.assign) W.rules['cm:assignments'] = o.assign;
+  W.rules['kv:agent-links'] = { __raw: LINKS };
+  if (o.coaching !== false) W.rules['kv:coaching'] = COACH;
+  globalThis.__coachCache = null;
   W.tables = { active_campaigns: [{ key: 'courtesy', label: 'Courtesy' }, { key: 'VT', label: 'VT' }] };
   globalThis.__digestCaches = {}; globalThis.__vtDigestCaches = {}; globalThis.__vtPointerCache = null; globalThis.__vtCycles = null; globalThis.__cmCtx = null;
 }
@@ -288,6 +301,27 @@ ok(!CAMP.effectiveCamps(ctxA, 'dalwin').includes('vt'), 'effectiveCamps still dr
   }
 }
 
+/* S8 · SPEC 076 — the VT agent's answer carries the Links list and the agent's OWN coaching, exactly as the VAS agent's
+   answer does (portal.mjs overview(), agent branch); the history route is unchanged. */
+head('S8 · a VT agent\'s overview carries links and coaching (spec 076)');
+{
+  publish();
+  const v = await get(U.vtAgent, '/api/portal/overview'), a = await get(U.vasAgent, '/api/portal/overview');
+  ok(v.status === 200 && v.j.scorecard === 'vt' && Array.isArray(v.j.links) && JSON.stringify(v.j.links) === JSON.stringify(a.j.links) && v.j.links.length === 1,
+    'links: the same list a VAS agent gets', JSON.stringify([v.j.links, a.j.links && a.j.links.length]).slice(0, 200));
+  const co = v.j.coaching || {}, rows = co.agents || [];
+  ok(rows.length === 1 && rows[0].code === 'CB9101' && rows[0].count === 1 && (rows[0].sessions || []).length === 1 && rows[0].sessions[0].id === 'c1',
+    'coaching: one row, the agent\'s own, with their own session', JSON.stringify(rows.map((r) => [r.code, r.count])));
+  ok(!/c2|Other Fixture|CB9102/.test(JSON.stringify(co)), 'coaching: nothing of a colleague\'s session');
+  publish({ coaching: false });
+  const f = await get(U.vtAgent, '/api/portal/overview');
+  ok(f.status === 200 && f.j.scorecard === 'vt' && f.j.coaching && f.j.coaching.error && f.j.me && f.j.vtComm, 'with no Hub copy: 200, coaching.error said, the card and the model still there',
+    String(JSON.stringify(f.j.coaching)).slice(0, 160));
+  publish();
+  const h = await get(U.vtAgent, '/api/portal/vt/overview?cycle=cycle-2026-10');
+  ok(h.status === 200 && h.j.scorecard === 'vt' && !('links' in h.j) && !('coaching' in h.j), 'the history route is unchanged (no links, no coaching)', Object.keys(h.j || {}).join(','));
+}
+
 if (process.argv.includes('--worker-only')) { say(`\n==== ${pass} passed, ${fail} failed ====`); process.exit(fail ? 1 : 0); }
 
 /* ============================== PAGE HALF ============================== */
@@ -349,6 +383,18 @@ head('B1 · the VT agent card (CB9101)');
 publish();
 { const { page, errs } = await pageAs('vtAgent');
   const me = VT.agents.find((a) => a.code === 'CB9101'), rt = me.rating;
+  /* SPEC 076 — the score lives on My Progress, as on VAS (owner 2026-12-02: "VT agent analytics tabs must be the same as
+     vas agent analytics tabs, because right now the score (my progress is with today)"). Today holds the Today block only. */
+  const goTab = async (re) => { await page.evaluate((s) => { const n = [...document.querySelectorAll('.nav-item')].find((x) => new RegExp(s).test(x.textContent.trim())); if (n) n.click(); }, re); await settle(page); };
+  await goTab('Today$');
+  ok(await page.evaluate(() => !!document.querySelector('.vt-today') && !document.querySelector('[data-vt="card"]')), 'spec 076: Today has the Today block and NO rating card');
+  ok(!/Your help requests/.test(await txt(page)), 'spec 076: no help requests on Today (they are on My Progress, as on VAS)');
+  await goTab('My Progress');
+  { const order = await page.evaluate(() => {
+      const t = document.getElementById('root').innerText;
+      return ['CB9101', 'Agent rating', 'Your help requests', 'Your session brief — week by week', 'Day by day', 'Your support and coaching'].map((s) => t.indexOf(s)); });
+    ok(order.every((i) => i >= 0) && order.every((i, k) => !k || i > order[k - 1]), 'spec 076: My Progress = who you are · Agent rating · help requests · week by week · day by day · support and coaching, in that order', JSON.stringify(order));
+    ok(!/Next best action/.test(await txt(page)) && await page.evaluate(() => !document.querySelector('.vt-today')), 'spec 076: no Next best action (FR-004) and no Today block on My Progress'); }
   const card = await page.evaluate(() => { const c = document.querySelector('[data-vt="card"]'); if (!c) return null;
     return { score: (c.querySelector('.pg-score b') || {}).textContent, verdict: (c.querySelector('.pg-verdict') || {}).textContent, why: (c.querySelector('.why') || {}).textContent,
       rows: [...c.querySelectorAll('.pg-row')].map((r) => ({ k: r.dataset.k, t: r.innerText.replace(/\s+/g, ' '), solid: !!r.querySelector('i.solid'), pale: !!r.querySelector('i.pale'), ok: r.querySelector('.pg-bar2') && r.querySelector('.pg-bar2').className })),
@@ -398,6 +444,7 @@ publish();
   /* B1b · TODAY, LIKE THE VAS TODAY (owner 2026-12-02: "yes build it out like the vas today"). Everything below is checked
      against the engine's own me.today — the page decides nothing, so a pill or a sentence the engine did not send fails. */
   head('B1b · the VT agent\'s Today — tiles, drill-down, number for today, tracking');
+  await goTab('Today$');
   {
     const TD = me.today || {}, PILL = { pass: 'ON TRACK', watch: 'WATCH', focus: 'FOCUS', none: 'NO DATA', shown: 'NOT SCORED' };
     const LAB = { targetAch: 'TARGET ACHIEVED', fitted: 'FITMENTS DONE', fitRate: 'FITMENT RATE', avgPremium: 'AVERAGE PREMIUM', qa: 'QA SCORE', attendance: 'ATTENDANCE' };
@@ -410,9 +457,9 @@ publish();
         ptr: !!root.querySelector('[data-vtview="calc"]'),
         order: [...document.querySelectorAll('#root .vt-today, #root [data-vt="card"]')].map((n) => n.className.includes('vt-today') ? 'today' : 'card') };
     });
-    ok(!!ui, 'Today renders the VAS-style block above the rating card');
+    ok(!!ui, 'Today renders the VAS-style block');
     if (ui) {
-      ok(JSON.stringify(ui.order) === '["today","card"]', 'order: Today first, the rating card underneath (kept, not replaced)', JSON.stringify(ui.order));
+      ok(JSON.stringify(ui.order) === '["today"]', 'spec 076: Today is the Today block alone — the rating card is on My Progress', JSON.stringify(ui.order));
       ok(ui.head.includes('Alpha Test') && ui.head.includes('CB9101') && /Vehicle Tracking/.test(ui.head), 'the head: name, code, Vehicle Tracking', ui.head.slice(0, 160));
       const pills = ui.tiles.map((t) => t.pill), want = TD.tiles.map((t) => PILL[t.status]);
       ok(JSON.stringify(pills) === JSON.stringify(want), 'every tile\'s pill is the engine\'s verdict, in the card\'s order', pills.join(',') + ' vs ' + want.join(','));
@@ -461,6 +508,13 @@ publish();
       await page.screenshot({ path: path.join(SHOTS, 'vt-agent-today.png'), fullPage: true });
     }
   }
+  await goTab('My Progress');
+  /* "Open my session brief" (spec 076): the brief is on the same page now — the button keeps My Progress and brings the
+     week-by-week table into view */
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.evaluate(() => { const b = [...document.querySelectorAll('[data-vt="card"] .pg-btns button')].find((x) => /session brief/.test(x.textContent)); if (b) b.click(); }); await settle(page);
+  { const s = await page.evaluate(() => { const w = document.querySelector('.vt-weeks'); const r = w && w.getBoundingClientRect(); return { view: VIEW, top: r ? r.top : null, h: innerHeight }; });
+    ok(s.view === 'progress' && s.top != null && s.top >= -5 && s.top < s.h, '"Open my session brief" stays on My Progress and scrolls the week-by-week table into view', JSON.stringify(s)); }
   await page.click('[data-vthow]'); await settle(page);
   const how = await txt(page, '#vtOv');
   ok(VT.drivers.every((d) => how.includes(d.label + ' — ' + d.w + ' points')) && /half of the target/.test(how) && /never ranked/.test(how) && how.includes('at least ' + VT.minima.cases + ' sales'), '"How the score works" explains the VT score in words, from the payload', how.slice(0, 200));
@@ -472,13 +526,17 @@ publish();
   ok(await page.evaluate(() => !!document.getElementById('helpOv') && /Send to Leader/.test(document.getElementById('helpOv').textContent)), 'Ask the team leader opens the Help Center form addressed to their leader');
   await page.evaluate(() => document.getElementById('helpOv').remove());
 
-  head('B3 · the VT agent\'s nav and My month');
-  const nav = await page.evaluate(() => [...document.querySelectorAll('.nav-item')].map((n) => n.textContent.trim()));
-  /* Projected Commission was HIDDEN here until 2026-12-01, for the one good reason that VT had no commission model to
-     show. The December workbook gave it one (VT_COMM_RULES, paid on FITMENTS), so the tab is now part of a VT agent's
-     nav. Links and My Progress are still VAS-only and stay hidden. */
-  ok(nav.some((x) => /Today/.test(x)) && nav.some((x) => /My month/.test(x)) && nav.some((x) => /Projected Commission/.test(x))
-    && !nav.some((x) => /Links|My Progress/.test(x)), 'nav: Today + Projected Commission + My month; Links and My Progress are hidden', nav.join(','));
+  head('B3 · the VT agent\'s nav — the VAS four tabs (spec 076)');
+  /* SPEC 076: the VT agent's tabs ARE the VAS agent's tabs — same labels, same order. "My month" is gone (its tables are on
+     My Progress). Compared with a VAS agent's real page, not with a list typed here. The icon is stripped off each label. */
+  const navOf = (p) => p.evaluate(() => [...document.querySelectorAll('.nav-item')].map((n) => n.textContent.replace(/^[^A-Za-z]+/, '').trim()));
+  const nav = await navOf(page);
+  { const vp = await pageAs('vasAgent'); const vasNav = await navOf(vp.page);
+    allErrs.push(...vp.errs); await vp.page.close();
+    ok(JSON.stringify(nav) === JSON.stringify(['Today', 'Projected Commission', 'My Progress', 'Links']) && JSON.stringify(nav) === JSON.stringify(vasNav),
+      'nav: Today · Projected Commission · My Progress · Links — identical to a VAS agent\'s', nav.join(',') + ' vs VAS ' + vasNav.join(',')); }
+  await page.evaluate(() => { VIEW = 'brief'; render(); }); await settle(page);
+  ok(await page.evaluate(() => VIEW === 'month' && !!document.querySelector('.vt-tiles')), 'a stored "My month" view (brief) opens Today');
 
   /* B3b · PROJECTED COMMISSION IS THE VAS CALCULATOR (spec 075, T009/T010; owner 2026-12-02: "we need the full
      projected commission calculator like vas" · "calc must be like how it is in vas, the same look"). Every section of
@@ -637,27 +695,53 @@ publish();
     await page.evaluate(() => { D = window.__keepD; delete window.__keepD; VIEW = 'month'; render(); });
     await settle(page);
   }
-  await page.evaluate(() => { const n = [...document.querySelectorAll('.nav-item')].find((x) => /Today/.test(x.textContent)); if (n) n.click(); });
-  await settle(page);
-  await page.click('[data-vtview="brief"]'); await settle(page);
+  await goTab('My Progress');
   const wk1 = await page.evaluate(() => [...document.querySelectorAll('.vt-weeks tbody tr')].map((r) => r.innerText.replace(/\s+/g, ' ')));
   const weeksWant = me.weeks.filter((w) => w.from <= VT.period.asOf);
-  ok(wk1.length === weeksWant.length && wk1[0].includes(nf(weeksWant[weeksWant.length - 1].sales, 0)), 'My month: one row per week so far, newest first, the engine\'s weekly figures', wk1.join(' / '));
+  ok(wk1.length === weeksWant.length && wk1[0].includes(nf(weeksWant[weeksWant.length - 1].sales, 0)), 'My Progress sessions: one row per week so far, newest first, the engine\'s weekly figures', wk1.join(' / '));
   const dy = await page.evaluate(() => document.querySelectorAll('.vt-days tbody tr').length);
-  ok(dy === me.days.length, 'My month: one row per day of the business month so far', dy + ' vs ' + me.days.length);
+  ok(dy === me.days.length, 'My Progress sessions: one row per day of the business month so far', dy + ' vs ' + me.days.length);
+
+  /* B3d · SPEC 076 — My Progress carries the agent's own coaching and Links is the VAS Links page; both survive a
+     "(final)" business month (the history answer carries neither — the page keeps the live copies). */
+  head('B3d · My Progress coaching and Links (spec 076)');
+  const coachCard = () => page.evaluate(() => { const h = [...document.querySelectorAll('#root h2')].find((x) => /Your support and coaching/.test(x.textContent)); return h ? h.parentElement.innerText.replace(/\s+/g, ' ') : ''; });
+  const linksOf = () => page.evaluate(() => [...document.querySelectorAll('#root .links .lk')].map((a) => ({ href: a.getAttribute('href'), target: a.getAttribute('target'), t: a.innerText.replace(/\s+/g, ' ') })));
+  { const c = await coachCard();
+    ok(/1 session in the last 90 days/.test(c) && !/Other Fixture|Fixture support note/.test(c), '"Your support and coaching": the agent\'s own session, nothing of a colleague\'s (VAS wording)', c.slice(0, 200)); }
+  await goTab('Links');
+  { const L = await linksOf();
+    ok(L.length === LINKS.items.length && L[0].href === 'https://example.test/' && L[0].target === '_blank' && /Fixture link/.test(L[0].t), 'Links: the VAS Links page, the same items, each opening in a new tab', JSON.stringify(L)); }
+  /* the page's own "(final)" path: a [data-vtcycle] click goes through askCycle (vt-view.js's delegated handler) */
+  const pickCycle = (k) => page.evaluate((key) => { const b = document.createElement('button'); b.setAttribute('data-vtcycle', key); document.body.appendChild(b); b.click(); b.remove(); }, k);
+  await pickCycle('cycle-2026-10');
+  await page.waitForFunction(() => D && D.period && D.period.key === 'cycle-2026-10', null, { timeout: 15000 }).catch(() => {});
+  await settle(page);
+  { const nav2 = await navOf(page);
+    const L = await linksOf();
+    ok(await page.evaluate(() => D.period.key) === 'cycle-2026-10' && JSON.stringify(nav2) === JSON.stringify(['Today', 'Projected Commission', 'My Progress', 'Links']) && L.length === LINKS.items.length,
+      'an earlier business month ("(final)"): the same four tabs, and Links still lists the links', JSON.stringify([nav2, L.length])); }
+  await goTab('My Progress');
+  ok(/1 session in the last 90 days/.test(await coachCard()), 'an earlier business month: My Progress still shows the agent\'s coaching');
+  await pickCycle(''); await settle(page);
   allErrs.push(...errs); await page.close(); }
 
 head('B2 · honest states');
+const toProgress = async (p) => { await p.evaluate(() => { VIEW = 'progress'; render(); }); await settle(p); };
 { const { page, errs } = await pageAs('vtSched');
+  await toProgress(page);   // spec 076: the score is on My Progress
   const t = await txt(page);
   ok(/Scheduling agents are not rated yet: the uploads do not say which scheduler handled a sale/.test(t) && !(await page.$('.pg-score')), 'a scheduler: the reason in words, no score');
   ok(await page.$('.vt-hrs') !== null && /Leader Two — open Scheduled/i.test(t), '…and the team\'s scheduling speed (Hrs Ahead) as context');
   allErrs.push(...errs); await page.close(); }
 { const { page, errs } = await pageAs('vtNone');
+  await toProgress(page);   // spec 076: the score is on My Progress
   const t = await txt(page);
   ok(/Not rated yet/.test(t) && !(await page.$('.pg-score')) && !/0,0 out of 100|\b0 out of 100/.test(t), 'no in-play sales: "Not rated yet" — never a 0 score');
+  ok(/0 sessions in the last 90 days/.test(t), 'spec 076: an agent with no coaching recorded — the VAS card says so in words (0 sessions in the last 90 days)', t.slice(-300));
   allErrs.push(...errs); await page.close(); }
 { const { page, errs } = await pageAs('vtNew');
+  await toProgress(page);   // spec 076: the score is on My Progress
   const a = VT.agents.find((x) => x.code === 'CB9107');
   const t = await txt(page);
   ok(a.rating.unmeasured.length === 5 && /Target Achievement is not measured yet \(fewer than 5 tracked working days\)/.test(t) && /QA Score is not measured yet \(no worked session yet this month\)/.test(t) && /your other driver carries its weight/.test(t),
@@ -668,13 +752,18 @@ head('B2 · honest states');
   allErrs.push(...errs); await page.close(); }
 { publish({ live: { ...VT, trackFrom: '2026-11-02' } });
   const { page, errs } = await pageAs('vtAgent');
+  await toProgress(page);   // spec 076: the score is on My Progress
   ok(/This business month's figures start on Mon 2 Nov, the day after the first upload/.test(await txt(page)), 'the month began before the first upload (no opening book): the note says what it means');
   allErrs.push(...errs); await page.close(); }
 { const DEC = ENG.digest(ENG.model(ENG.emptyBook(), ROSTER, { cycleKey: 'cycle-2026-12', asOf: '2026-11-27' }), { updatedAt: '2026-11-26T06:00:00Z' });
   publish({ live: DEC });
   const { page, errs } = await pageAs('vtAgent');
+  await toProgress(page);   // spec 076: the score is on My Progress
   const t = await txt(page);
   ok(DEC.empty === true && /No December 2026 figures yet/.test(t) && !(await page.$('.pg-score')), 'the empty month: "No December 2026 figures yet", no score', t.slice(0, 200));
+  /* spec 076 review: on the first days of a business month My Progress still carries what VAS always shows there — who
+     you are, your help requests (an open one must still be closable) and your coaching */
+  ok(/CB9101/.test(t) && /Your help requests/.test(t) && /Your support and coaching/.test(t), 'spec 076: an empty month\'s My Progress still shows who you are, your help requests and your coaching', t.slice(0, 300));
   const fin = await page.$('[data-vtcycle="cycle-2026-11"]');
   ok(!!fin && /November 2026 \(final\)/.test(await fin.innerText()), '…with a "November 2026 (final)" link');
   if (fin) { await fin.click(); await settle(page); }
@@ -693,6 +782,10 @@ publish();
   await page.click('button[data-vtcb="CB9101"]'); await settle(page);
   const ov = await txt(page, '#vtOv');
   ok(/Agent rating/.test(ov) && ov.includes(nf(VT.agents.find((a) => a.code === 'CB9101').rating.adj, 1)) && !/Ask Leader/.test(ov), 'Open VT card: the agent\'s VT card (no "Ask" button on a leader\'s view)', ov.slice(0, 120));
+  /* spec 076 US4: moving the agent's score to My Progress leaves the leader's view as it was — Today block + score in one
+     overlay, no help button, not the agent's help requests */
+  ok(await page.evaluate(() => { const o = document.getElementById('vtOv'); return !!o && !!o.querySelector('.vt-tiles') && !!o.querySelector('[data-vt="card"]') && !o.querySelector('[data-vthelp]'); })
+    && !/Your help requests/.test(ov), 'spec 076: the leader\'s overlay still holds the Today tiles and the score, with no help button and no help requests');
   /* spec 075 US4 (T031): the leader sees the agent's Today block too — the same figures and verdicts the agent sees,
      worded about the agent, with no ask button, no drill-down tap and no commission link (those are the agent's) */
   {
@@ -745,6 +838,12 @@ head('B5 · the campaign manager');
   ok(/Unmatched sellers \(1\)/.test(t) && !/nobody on the list/i.test(t), 'unmatched sellers: the count, never the names');
   const rows = await page.evaluate(() => document.querySelectorAll('table.vt-rep tbody tr').length);
   ok(rows === VT.agents.length + VT.tlAgg.length + 2, 'every VT agent, each team total, unmatched and the floor total', rows);
+  /* spec 076 US4: the manager opening a VT agent gets the same overlay a leader does */
+  await page.evaluate(() => { const b = document.querySelector('table.vt-rep button[data-vtcb="CB9101"]'); if (b) b.click(); });
+  await page.waitForFunction(() => { const o = document.getElementById('vtOv'); return o && o.querySelector('[data-vt="card"]'); }, null, { timeout: 15000 }).catch(() => {});
+  { const m = await page.evaluate(() => { const o = document.getElementById('vtOv'); return o ? { tiles: !!o.querySelector('.vt-tiles'), card: !!o.querySelector('[data-vt="card"]'), ask: !!o.querySelector('[data-vthelp]'), help: /Your help requests/.test(o.innerText) } : null; });
+    ok(m && m.tiles && m.card && !m.ask && !m.help, 'spec 076: the manager\'s overlay for a VT agent — Today tiles and the score, no help button, no help requests', JSON.stringify(m)); }
+  await page.evaluate(() => { const o = document.getElementById('vtOv'); if (o) o.remove(); });
   await page.screenshot({ path: path.join(SHOTS, 'vt-cm-view.png'), fullPage: true });
   await page.evaluate(() => { VIEW = 'cm_vt_weekly'; render(); }); await settle(page);
   ok(await page.$('table.vt-rep[data-vtrep="weekly"]') !== null, 'the Weekly sub-tab renders');

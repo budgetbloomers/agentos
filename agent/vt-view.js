@@ -146,7 +146,7 @@ function infoHTML(x) {
 }
 function helpBtns(d, me, back, wk) {
   return '<div class="pg-btns"><button class="btn2 jbtn" data-vthow="1">★ How the score works</button>'
-    + (back ? '' : '<button class="btn2" data-vtview="brief">Open my session brief</button>'
+    + (back ? '' : '<button class="btn2" data-vtview="progress" data-vtscroll="vtSessions">Open my session brief</button>'
       + '<button class="btn2 primary" data-vthelp="1">Ask ' + esc(firstName((me && me.tl) || '') || 'your team leader') + (wk ? ' to help with ' + esc(drv(d, wk.k).label.toLowerCase()) : ' for help') + '</button>') + '</div>';
 }
 function hrsHTML(d) {
@@ -169,7 +169,20 @@ function emptyHTML(d) {
 }
 
 /* ---------------------------------------------------------------- the agent's own page ---- */
-function agentNav() { return [['month', 'Today', ICON.month], ['calc', 'Projected Commission', ICON.calc], ['brief', 'My month', ICON.mtd]]; }
+/* THE VAS AGENT'S TABS (Spec Kit 076, 2026-12-03 — owner: "VT agent analytics tabs must be the same as vas agent analytics
+   tabs, because right now the score (my progress is with today)"): the labels and icons of agent/index.html's agent nav. */
+var AGENT_VIEWS = ['month', 'calc', 'progress', 'links'];
+function agentNav() { return [['month', 'Today', ICON.month], ['calc', 'Projected Commission', ICON.calc], ['progress', 'My Progress', ICON.prog], ['links', 'Links', ICON.links]]; }
+/* My Progress, in the VAS card order (agent/index.html progressPage): who you are · the score · your help requests · your
+   sessions · your support and coaching. pgHead / pgMyHelp / pgCoaching are the VAS cards themselves (they read ME, MYHELP and
+   D.coaching, nothing VAS-only). The VT score and the VT session tables stand where the VAS ones stand; there is no Next best
+   action — no VT ladder exists, and the score's "points available" boxes already name where the points are (FR-004). */
+function progressHTML(d, me) {
+  return notesHTML(d) + (typeof pgHead === 'function' ? pgHead() : '') + cardHTML(d, me, false) + (typeof pgMyHelp === 'function' ? pgMyHelp() : '')
+    + '<div class="card" id="vtSessions"><h2>Your session brief — week by week</h2><p class="why">Sales are counted on the day a case first appears in the uploads; statuses are as at the latest upload.</p>' + weekTable(d, me) + '</div>'
+    + '<div class="card"><h2>Day by day</h2>' + dayTable(d, me) + '</div>'
+    + (typeof pgCoaching === 'function' ? pgCoaching() : '');
+}
 function weekTable(d, me) {
   var cols = [['Week', function (w) { return esc(w.label || (day(w.from) + ' – ' + day(w.to))); }], ['Sales', 'sales'], ['Fitted', 'fitted'], ['Scheduled', 'scheduled'], ['Missed', 'missed'],
     ['Cancelled', 'cancelled'], ['Fitted %', 'fitRate', p1], ['Missed %', 'missRate', p1], ['Cancelled %', 'canRate', p1], ['Fitments done', 'fitDone'], ['Working days', 'wd'], ['SPD', 'spd', n2], ['Target SPD', 'target', n2], ['% to target', 'toTarget', p1]];
@@ -190,7 +203,7 @@ function cell(c, r) { if (typeof c[1] === 'function') return c[1](r); var v = r 
 function agentPage() {
   var d = D, me = d.me || {};
   ME = { code: me.code, name: me.name, tl: me.tl, campaign: 'Vehicle Tracking', tenure: me.tenure };   // the Help Center reads ME
-  if (['month', 'calc', 'brief'].indexOf(VIEW) < 0) VIEW = 'month';
+  if (AGENT_VIEWS.indexOf(VIEW) < 0) VIEW = 'month';   // a stored "My month" (brief) opens Today
   if (typeof MYHELP !== 'undefined' && !MYHELP && !d.__back && typeof myHelpLoad === 'function') myHelpLoad();
   var sub = d.empty ? 'Vehicle Tracking · ' + esc(monthOf(d.period && d.period.key)) + ' — no figures yet.'
     : 'Vehicle Tracking · your business month ' + esc(day(d.period && d.period.from)) + ' – ' + esc(day(d.period && d.period.to))
@@ -200,12 +213,21 @@ function agentPage() {
   var body;
   /* the calculator works on an empty month too: the brackets and the sheet are the thing an agent
      wants to see on the 1st, and emptyCyclePayload publishes the model precisely so it can. */
-  if (VIEW === 'calc') body = staleNoticeHTML(d) + calcHTML(d, me);
+  if (VIEW === 'links') { sub = 'The systems you use every day — each opens in a new tab.'; body = typeof linksPage === 'function' ? linksPage() : ''; }
+  else if (VIEW === 'calc') body = staleNoticeHTML(d) + calcHTML(d, me);
+  /* My Progress on an empty month still carries what VAS always shows there — who you are, your help requests (an open one
+     must stay closable on the 26th) and your coaching; only the figures wait (spec 076 review) */
+  else if (VIEW === 'progress') body = staleNoticeHTML(d) + (d.empty
+    ? (typeof pgHead === 'function' ? pgHead() : '') + emptyHTML(d) + (typeof pgMyHelp === 'function' ? pgMyHelp() : '') + (typeof pgCoaching === 'function' ? pgCoaching() : '')
+    : progressHTML(d, me));
   else if (d.empty) body = emptyHTML(d);
-  else if (VIEW === 'brief') body = notesHTML(d) + '<div class="card"><h2>Your session brief — week by week</h2><p class="why">Sales are counted on the day a case first appears in the uploads; statuses are as at the latest upload.</p>' + weekTable(d, me) + '</div>'
-    + '<div class="card"><h2>Day by day</h2>' + dayTable(d, me) + '</div>';
-  else body = staleNoticeHTML(d) + notesHTML(d) + todayTopHTML(d, me) + cardHTML(d, me, false) + (typeof pgMyHelp === 'function' ? pgMyHelp() : '');
+  else body = staleNoticeHTML(d) + notesHTML(d) + todayTopHTML(d, me);   // Today = the Today block only, as on VAS (spec 076)
   shell(esc(greeting()) + ', ' + esc(firstName(d.name || me.name)), sub, back + body, VIEW);
+  /* the help-request buttons are wired by the VAS page only on its own render, which a VT page never reaches — the same
+     three lines here (agent/index.html, VIEW==="progress") */
+  if (VIEW === 'progress' && !d.__back && typeof MYHELP !== 'undefined' && typeof wireMyHelp === 'function') {
+    if (MYHELP) { wireMyHelp(); if (Date.now() - MYHELP_AT > 45000) myHelpLoad(); }
+  }
 }
 
 /* ---------------------------------------------------------------- the leader's and manager's figures ---- */
@@ -393,7 +415,8 @@ if (typeof document !== 'undefined' && document.addEventListener) document.addEv
      runs it, so they are delegated here — only on a VT agent's page */
   b = t.closest('#wpills .pill'); if (b && isVt(D)) { VT.extra = parseInt(b.getAttribute('data-n'), 10) || 1; vtCalcRefresh(); return; }
   b = t.closest('[data-vtask]'); if (b) { var ov = document.getElementById('drillOv'); if (ov) ov.remove(); if (typeof openHelp === 'function') openHelp(b.getAttribute('data-vtask')); return; }
-  b = t.closest('[data-vtview]'); if (b) { VIEW = b.getAttribute('data-vtview'); render(); return; }
+  b = t.closest('[data-vtview]'); if (b) { VIEW = b.getAttribute('data-vtview'); render();
+    var sc = b.getAttribute('data-vtscroll'), el = sc && document.getElementById(sc); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' }); return; }
   b = t.closest('[data-vtexport]'); if (b) { exportReport(b.getAttribute('data-vtexport')); return; }
   b = t.closest('[data-vtcycle]'); if (b) { askCycle(b.getAttribute('data-vtcycle')); return; }
   b = t.closest('button[data-vtcb]'); if (b) { e.stopPropagation(); openAgent(b.getAttribute('data-vtcb')); }
@@ -429,7 +452,11 @@ function askCycle(key) {
   if (!key) { if (VT.liveD) { D = VT.liveD; VT.liveD = null; VT.back = ''; } render(); return; }
   api('/api/portal/vt/overview?cycle=' + encodeURIComponent(key)).then(function (r) {
     if (!r.ok || !r.json || r.json.scorecard !== 'vt') { toast((r.json && r.json.error) || 'Those figures are not published.'); return; }
-    VT.liveD = live; VT.back = live.period && live.period.key; D = r.json; VIEW = 'month'; render();
+    /* spec 076: the history answer carries no Links and no coaching (coaching is a 90-day window, not a month figure) —
+       the live copies stay on the page, so My Progress and Links read the same on a "(final)" month */
+    if (live.links && !r.json.links) r.json.links = live.links;
+    if (live.coaching && !r.json.coaching) r.json.coaching = live.coaching;
+    VT.liveD = live; VT.back = live.period && live.period.key; D = r.json; if (AGENT_VIEWS.indexOf(VIEW) < 0) VIEW = 'month'; render();
   });
 }
 
