@@ -270,6 +270,7 @@ var VT_RULES = {
     "score": "round(min(100, sum(points) / sum(measured w) * 100), 1)",
     "scoredBy": "CompositeCore.score (nicks_code/composite-core.js) - the very function the VAS agent card scores through",
     "vasInputs": "targets (targetAch, qa, talk, attendance) and convMinDataDays come from specs/composite_rules.json through PULSE (opts.vas), never copied here; without them those drivers are unmeasured",
+    "vasWindowEnd": "QA, Talk Time and Attendance read the VAS register / dialler / QA files up to the newest day those files cover inside the business month (PULSE vtVasInputs.through), never cut at the newest VT upload; Target Achievement counts only worked sessions on days the VT files cover; Fitment Rate, Target Achievement and Conversion say they are waiting for the Vehicle Tracking uploads when those files have not reached the business month",
     "workedSession": "a cycle day the agent was employed and actually worked: the dialler rule an unnamed campaign follows (act = talk > 0; HDCA 0.5; terminated 0), Saturdays and public holidays never a shift (dataOnlyDay), excused leave out of Employed (excusedShare) - PULSE's own helpers on S.att + S.calls",
     "targetAchFallback": "no worked session known (no dialler or register rows for the agent) - sales per working day this month / target, from minTrackedDays tracked days, as vt-1.4",
     "penalties": 0,
@@ -1316,8 +1317,13 @@ function model(book, roster, opts) {
       var LW = windows(lf, le, function (x, y) { return wd(maxD(x, start), y); }); leadWeeks[l] = LW.weeks.map(finishRow); leadDays[l] = LW.days; });
     var row = { code: a.code, name: a.name, tl: a.tl, tlCode: a.tlCode, sub: a.sub, tenure: a.tenure, role: a.role, target: a.target, startDate: a.startDate || null,
       workingDays: wdays, trackedDays: wdays, mtd: W.mtd, weeks: W.weeks, days: W.days, leads: leads, leadWeeks: leadWeeks, leadDays: leadDays };
-    row.rating = rating(row, { cycleKey: cyc.key, asOf: asOf, vas: opts.vas || null, vasRow: vasOf(a.code, opts.vas, cyc.from, asOf, W.days),
-      conv: convFor, dataDays: wd(cyc.from, asOf) });
+    /* spec 077: the VAS-fed drivers run to the VAS files' own end (vtVasInputs.through, capped at the month's end); without
+       it, the pre-077 cut at the newest VT upload — byte for byte */
+    /* (review 2026-12-03) the two-window fields — vasTo and the stale "waiting" reasons — exist ONLY when PULSE sent
+       through; without it the rating is the pre-077 one, byte for byte */
+    var hasThrough = !!(opts.vas && opts.vas.through), vasTo = hasThrough ? minD(opts.vas.through, cyc.to) : asOf;
+    row.rating = rating(row, { cycleKey: cyc.key, asOf: asOf, vas: opts.vas || null, vasRow: vasOf(a.code, opts.vas, cyc.from, vasTo, W.days, asOf),
+      conv: convFor, dataDays: wd(cyc.from, asOf), vasTo: hasThrough ? vasTo : null, stale: hasThrough && !!asOf && asOf < cyc.from, newestOn: asOf || null });
     row.rated = row.rating.rated;
     /* the Today page (owner 2026-12-02), decided here beside the card it is read off. daysTotal is the agent's own
        working days from their start to the cycle's end — the same count the daily target is multiplied out over. */
@@ -1395,17 +1401,23 @@ function bandOf(score) { if (score == null) return null; var B = R.rating.bands;
      targets {targetAch, qa, talk, attendance}, convMinDataDays   — the VAS rule book's own, passed in, never copied
    Worked sessions = the agent's last windowSessions days with act > 0 in the cycle; scheduled shifts = the last
    windowSessions days with emp > 0 (the VAS rule: attendance over worked days is 100 % by definition). */
-function vasOf(code, V, from, asOf, days) {
+/* SPEC 077 (owner 2026-12-03: "talk time, qa and attendance whats uploaded for vas … the fitment you will get from the vt
+   uploads"): `asOf` here is the end of the VAS rows (model() passes the VAS files' own end, vtVasInputs.through); `vtTo` is
+   the end of the VT files (default `asOf`, the pre-077 call). `ta` = the worked sessions on days the VT files cover — the
+   only sessions whose sales were uploaded, so Target Achievement never divides by sessions with no sales on record. */
+function vasOf(code, V, from, asOf, days, vtTo) {
   if (!V || !V.days) return null;
   var N = R.rating.windowSessions, rows = (V.days[code] || []).filter(function (r) { return r && r.d >= from && r.d <= asOf; })
     .sort(function (x, y) { return x.d < y.d ? -1 : x.d > y.d ? 1 : 0; });
   var worked = rows.filter(function (r) { return +r.act > 0; }).slice(-N), sched = rows.filter(function (r) { return +r.emp > 0; }).slice(-N);
   var on = {}, salesOn = {}; worked.forEach(function (r) { on[r.d] = 1; });
   (days || []).forEach(function (r) { salesOn[r.d] = r.sales || 0; });
+  var vtEnd = vtTo || asOf, taRows = rows.filter(function (r) { return +r.act > 0 && r.d <= vtEnd; }).slice(-N);
   var ev = ((V.evals || {})[code] || []).filter(function (e) { return e && on[e.d] && typeof e.s === 'number'; });
   var talk = worked.reduce(function (t, r) { return t + (+r.talk || 0); }, 0), actW = worked.reduce(function (t, r) { return t + (+r.act || 0); }, 0);
   return { sessions: worked.map(function (r) { return r.d; }), n: worked.length,
     sales: worked.reduce(function (t, r) { return t + (salesOn[r.d] || 0); }, 0),
+    ta: { n: taRows.length, sales: taRows.reduce(function (t, r) { return t + (salesOn[r.d] || 0); }, 0) },
     qa: { v: ev.length ? ev.reduce(function (t, e) { return t + e.s; }, 0) / ev.length : null, n: ev.length, fails: ev.filter(function (e) { return !!e.fail; }).length },
     talkMin: actW > 0 ? talk / actW : null,
     act: sched.reduce(function (t, r) { return t + (+r.act || 0); }, 0), emp: sched.reduce(function (t, r) { return t + (+r.emp || 0); }, 0),
@@ -1413,15 +1425,28 @@ function vasOf(code, V, from, asOf, days) {
 }
 /* one driver's inputs: value (scored when there is evidence), shown (the figure painted when it is not scored), target,
    why (in words, when unmeasured), window. Every absence is null, never a nought. */
+/* SPEC 077: the drivers that need the Vehicle Tracking files (sales, fitments) wait IN WORDS when those files have not reached
+   the business month (period stale) — never a value read off a month with no VT data, never a nought. */
+var VT_FILE_DRIVERS = ['fitRate', 'targetAch', 'conv'];
 function driverInputs(k, a, bud, ctx) {
   ctx = ctx || {};
+  var x = driverInputs0(k, a, bud, ctx);
+  if (ctx.stale && !x.evidence && VT_FILE_DRIVERS.indexOf(k) > -1)
+    x = Object.assign({}, x, { value: null, shown: undefined, why: 'waiting for the Vehicle Tracking uploads' + (ctx.newestOn ? ' (newest ' + short(ctx.newestOn) + ')' : '') });
+  return x;
+}
+function driverInputs0(k, a, bud, ctx) {
   var m = a.mtd || {}, G = R.rating, hasT = a.target > 0, days = (a.trackedDays || 0) >= G.minTrackedDays, cases = (m.sales || 0) >= G.minCases;
   var V = ctx.vasRow || null, T = (ctx.vas && ctx.vas.targets) || {}, tv = function (x) { return typeof x === 'number' && x > 0 ? x : null; };
   if (k === 'fitRate') { var fb = fitBudget(bud, a.sub, a.tenure);
     return { value: m.fitRate, target: fb, evidence: cases && fb != null, window: 'month', why: !cases ? 'fewer than ' + G.minCases + ' sales in play' : fb == null ? 'no fitment budget' : null }; }
   if (k === 'targetAch') {
     var tT = tv(T.targetAch) || 100;
-    if (V && V.n > 0) return { value: hasT ? V.sales / (a.target * V.n) * 100 : null, target: tT, evidence: hasT, window: 'sessions', why: !hasT ? 'no target' : null };
+    /* spec 077: V.ta = the worked sessions on days the VT files cover (equal to V's own sessions on a pre-077 call) */
+    if (V && V.ta) {
+      if (V.ta.n > 0) return { value: hasT ? V.ta.sales / (a.target * V.ta.n) * 100 : null, target: tT, evidence: hasT, window: 'sessions', why: !hasT ? 'no target' : null };
+      if (ctx.stale) return { value: null, target: tT, evidence: false, window: 'sessions', why: 'no worked session the Vehicle Tracking files cover' };
+    } else if (V && V.n > 0) return { value: hasT ? V.sales / (a.target * V.n) * 100 : null, target: tT, evidence: hasT, window: 'sessions', why: !hasT ? 'no target' : null };
     return { value: hasT && m.spd != null ? m.spd / a.target * 100 : null, target: tT, evidence: hasT && days, window: 'month',
       why: !hasT ? 'no target' : !days ? 'fewer than ' + G.minTrackedDays + ' tracked working days' : null };
   }
@@ -1460,7 +1485,7 @@ function rating(a, ctx) {
   var G = R.rating, F = G.floor, cyc = cycleByKey(ctx.cycleKey), bud = budgetFor(ctx.cycleKey), DRV = ctx.drivers || G.drivers;
   if (!('conv' in ctx)) ctx = Object.assign({}, ctx, { conv: convTargetFor(ctx.cycleKey) });
   var base = { rated: false, why: null, score: null, adj: null, band: null, nextBand: null, parts: [], weightScored: 0, unmeasured: [], weakest: null, onTarget: null, measuredCount: 0,
-    window: { from: cyc.from, to: ctx.asOf || null, sessions: ctx.vasRow ? ctx.vasRow.sessions : null }, budgetCycle: bud ? bud.cycle : null,
+    window: { from: cyc.from, to: ctx.asOf || null, vasTo: ctx.vasTo != null ? ctx.vasTo : undefined, sessions: ctx.vasRow ? ctx.vasRow.sessions : null }, budgetCycle: bud ? bud.cycle : null,
     convTargetCycle: ctx.conv ? ctx.conv.cycle : null, info: ratingInfo(a, bud) };
   if (ctx.vasRow) base.info.qaFails = ctx.vasRow.qa.fails;
   if (R.teams.notRated.indexOf(a.sub) > -1) { base.why = 'scheduling'; return base; }
