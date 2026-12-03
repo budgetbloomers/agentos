@@ -157,4 +157,60 @@ console.log('\n== cycle targets entered in the app ==');
 { const r = E.rating(agent({ sales: 20, current: 20, fitted: 15, missed: 1, fitDone: 15 }), { cycleKey: 'cycle-2026-10' });
   eq('a cycle before any budget: Fitment Rate unmeasured, says why', [part(r, 'fitRate').measured, part(r, 'fitRate').why], [false, 'no fitment budget']); }
 
+/* SPEC 077 — the VAS-fed drivers run to the VAS files (owner 2026-12-03: "we need the talk time, qa and attendance whats
+   uploaded for vas to feed in for these agents scores because its there, the fitment you will get from the vt uploads").
+   The live December card read "no worked session yet this month" for every agent because the VAS rows were cut at the
+   newest VT upload (10 Nov), before the business month began. */
+console.log('\n== spec 077 · the VAS window end ==');
+{ const C12 = { cycleKey: 'cycle-2026-12' };
+  const DEC = ['2026-11-26', '2026-11-27', '2026-11-30', '2026-12-01', '2026-12-02'];
+  const V = { ...VASCTX, days: { CB9101: DEC.map((d) => ({ d, emp: 1, act: 1, talk: 205 })) },
+    evals: { CB9101: [{ d: '2026-12-01', s: 88 }, { d: '2026-12-02', s: 94 }] }, leads: { CB9101: 300 }, through: '2026-12-02' };
+  const vtTo = '2026-11-10', noDays = [];
+  /* (a) the VAS rows to 2 Dec are the sessions; no session sits on a day the VT files cover */
+  const row = E.vasOf('CB9101', V, '2026-11-26', '2026-12-02', noDays, vtTo);
+  eq('(a) the worked sessions are the VAS days to 2 Dec', row.sessions, DEC);
+  eq('(a) QA, talk and attendance read from them', [row.qa.v, row.talkMin, row.act, row.emp], [91, 205, 5, 5]);
+  eq('(a) Target Achievement has no session the VT files cover (ta.n 0)', row.ta && row.ta.n, 0);
+  /* (b) the old five-argument call is unchanged */
+  const old = E.vasOf('CB9101', vasData(), '2026-10-26', '2026-11-03', dayRows);
+  eq('(b) the five-argument call returns what it returned before (sessions, QA, talk, attendance, sales)', [old.sessions, old.qa, old.talkMin, old.act, old.emp, old.sales],
+    [D.slice(1), { v: 81, n: 2, fails: 0 }, 200, 5, 5, 30]);
+  ok('(b) …and its ta is the same five sessions (vtTo defaults to the end)', old.ta && old.ta.n === 5 && old.ta.sales === 30, JSON.stringify(old.ta));
+  /* (c) a rated agent in a stale month: QA / talk / attendance measured from the VAS files */
+  const a = agent({ sales: 12, current: 0, fitted: 4, missed: 2, scheduled: 6, fitDone: 4 });
+  const r = E.rating(a, { ...C12, vas: V, vasRow: row, vasTo: '2026-12-02', asOf: vtTo, stale: true, newestOn: vtTo, conv: null, dataDays: 0 });
+  eq('(c) QA, Talk Time and Attendance measured', ['qa', 'talk', 'attendance'].map((k) => part(r, k).measured), [true, true, true]);
+  eq('(c) their values come from the VAS rows', ['qa', 'talk', 'attendance'].map((k) => part(r, k).value), [91, 205, 100]);
+  eq('(c) the window carries both ends', [r.window.to, r.window.vasTo], [vtTo, '2026-12-02']);
+  /* (d) model(): through moves vasTo; without it, the pre-077 cut */
+  const fx = await import('./vt-digest-fixture.mjs');
+  const vasDec = { ...fx.VAS_FX, days: { ...fx.VAS_FX.days, CB9101: V.days.CB9101 } };
+  const w1 = fx.vtDigest('cycle-2026-12', { vas: { ...vasDec, through: '2026-12-02' } }).agents.find((x) => x.code === 'CB9101').rating.window;
+  const w0 = fx.vtDigest('cycle-2026-12', { vas: vasDec }).agents.find((x) => x.code === 'CB9101').rating.window;
+  eq('(d) model with vas.through: window.vasTo = through, window.to = the VT end', [w1.vasTo, w1.to], ['2026-12-02', '2026-11-10']);
+  ok('(d) model WITHOUT through: no vasTo at all — the rating is the pre-077 one', !('vasTo' in JSON.parse(JSON.stringify(w0))), JSON.stringify(w0));
+  /* review 2026-12-03: without through, a stale month keeps the pre-077 reasons too (no "waiting" text) */
+  { const r0 = fx.vtDigest('cycle-2026-12', { vas: vasDec }).agents.find((x) => x.code === 'CB9105').rating;
+    ok('(d) …and a stale month without through keeps the pre-077 reasons (no "waiting for the Vehicle Tracking uploads")', !r0.parts.some((p) => /waiting for the Vehicle Tracking/.test(p.why || '')), JSON.stringify(r0.parts.map((p) => p.why))); }
+  const w2 = fx.vtDigest('cycle-2026-12', { vas: { ...vasDec, through: '2027-01-15' } }).agents.find((x) => x.code === 'CB9101').rating.window;
+  eq('(d) a through past the business month is capped at its last day', w2.vasTo, '2026-12-25');
+
+  /* spec 077 US2 — the KPIs that need the VT files wait, in words, never a 0 */
+  console.log('\n== spec 077 · the VT-file KPIs wait in words ==');
+  const WAIT = /^waiting for the Vehicle Tracking uploads \(newest 10 Nov\)$/;
+  ok('(US2a) Target Achievement with no session the VT files cover, in a stale month: unmeasured, waiting for the VT uploads',
+    !part(r, 'targetAch').measured && part(r, 'targetAch').value == null && WAIT.test(part(r, 'targetAch').why), JSON.stringify(part(r, 'targetAch')));
+  /* Fitment Rate with sales still in play from earlier months IS real VT data (the live December card had 24 such agents):
+     it stays measured. Only with too few sales in play does it wait. */
+  ok('(US2c) Fitment Rate with 12 sales in play (rollover) stays measured from the VT files', part(r, 'fitRate').measured && Math.abs(part(r, 'fitRate').value - 1 / 3) < 1e-9, JSON.stringify(part(r, 'fitRate')));
+  { const few = E.rating(agent({ sales: 3, current: 0, fitted: 1, missed: 1, scheduled: 1, fitDone: 1 }), { ...C12, vas: V, vasRow: row, vasTo: '2026-12-02', asOf: vtTo, stale: true, newestOn: vtTo, conv: null, dataDays: 0 });
+    ok('(US2c) Fitment Rate with too few sales in play, in a stale month: waiting for the VT uploads', !part(few, 'fitRate').measured && WAIT.test(part(few, 'fitRate').why), part(few, 'fitRate').why); }
+  ok('(US2c) Conversion unmeasured in a stale month says the same', !part(r, 'conv').measured && WAIT.test(part(r, 'conv').why), part(r, 'conv').why);
+  /* (US2b) sessions the VT files DO cover: TA = their sales ÷ (target × n) */
+  const rb = E.rating(a, { ...C12, vas: V, vasRow: { ...row, ta: { n: 3, sales: 15 } }, vasTo: '2026-12-02', asOf: '2026-11-30', stale: false, newestOn: '2026-11-30', conv: null, dataDays: 3 });
+  eq('(US2b) Target Achievement over the 3 sessions the VT files cover: 15 ÷ (6.5 × 3) = 76.9 %', Math.round(part(rb, 'targetAch').value * 10) / 10, 76.9);
+  const full0 = full();
+  eq('(US2c) a normal month: Fitment Rate and Conversion values unchanged (85 %, 10 %)', [Math.round(part(full0, 'fitRate').value * 1000) / 1000, part(full0, 'conv').value], [0.85, 10]); }
+
 finish();

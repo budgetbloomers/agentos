@@ -490,6 +490,9 @@ if (!argMonth && !HISTORY && !process.argv.includes('--no-vt')) {
       if (!body) { console.log('vt-digest ' + job.key + ' skipped — this build carries no VTPublish'); continue; }
       const d = JSON.parse(body);
       vtBuilt.push({ job, body, empty: d.empty === true, n: (d.agents || []).length });
+      /* --vt-dump=<dir> (spec 077): the built VT digest saved locally for inspection, dry run or not — nothing else */
+      const vtDumpTo = (process.argv.find((a) => a.startsWith('--vt-dump=')) || '').slice(10);
+      if (vtDumpTo) { fs.mkdirSync(vtDumpTo, { recursive: true }); fs.writeFileSync(path.join(vtDumpTo, 'vt-digest-' + job.key + '.json'), body); }
       console.log('vt-digest ' + job.key + ' built — ' + (d.empty ? 'EMPTY, ' : '') + (d.agents || []).length + ' agents, ' + Math.round(body.length / 1024) + ' KB');
     } catch (e) { console.warn('vt-digest ' + job.key + ' skipped — ' + String(e && e.message || e).slice(0, 160)); }
   }

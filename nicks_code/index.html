@@ -6093,7 +6093,16 @@ function leadsFor(code){
 function vtVasInputs(from,to,codes){
   const want=new Set((codes||[]).map(c=>String(c||'').toUpperCase()).filter(Boolean));
   const days={}, evals={}, term={};
-  if(!from||!to||from>to||!want.size) return {days, evals, targets:Object.assign({},COMPOSITE_RULES.targets), convMinDataDays:+COMPOSITE_RULES.convMinDataDays||5};
+  if(!from||!to||from>to||!want.size) return {days, evals, targets:Object.assign({},COMPOSITE_RULES.targets), convMinDataDays:+COMPOSITE_RULES.convMinDataDays||5, through:null};
+  /* SPEC 077 (owner 2026-12-03: "talk time, qa and attendance whats uploaded for vas to feed in for these agents scores"):
+     `through` = the newest day inside the window, up to today, that the register, dialler or QA store covers — how far the
+     VAS-fed drivers run. VTEngine.model() reads them to here, not to the newest Vehicle Tracking upload. */
+  let through=null; const todayS=sastToday();
+  for(let d=to<todayS?to:todayS; d>=from; d=addDays(d,-1)){
+    const has=o=>!!(o&&o[d]&&Object.keys(o[d]).length);
+    /* the register counts only on a day it really covers (attDayCovered): the HR export files leave rows days ahead */
+    if(attDayCovered(d)||has(S.calls)||has(S.evals)){ through=d; break; }
+  }
   for(let d=from; d<=to; d=addDays(d,1)){
     const att=(S.att&&S.att[d])||{}, calls=(S.calls&&S.calls[d])||{}, ev=(S.evals&&S.evals[d])||{};
     const covered=attDayCovered(d);
@@ -6114,7 +6123,7 @@ function vtVasInputs(from,to,codes){
         if(typeof s==='number') (evals[code]=evals[code]||[]).push({d, s, fail:/critical/i.test((v&&v.dec)||'')}); }
     }
   }
-  return {days, evals, targets:Object.assign({},COMPOSITE_RULES.targets), convMinDataDays:+COMPOSITE_RULES.convMinDataDays||5};
+  return {days, evals, targets:Object.assign({},COMPOSITE_RULES.targets), convMinDataDays:+COMPOSITE_RULES.convMinDataDays||5, through};
 }
 /* a cheap change stamp of the three stores vtVasInputs reads, so the VT pages' memo re-models when a new register, dialler
    or QA file lands */

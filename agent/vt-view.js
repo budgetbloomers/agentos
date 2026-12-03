@@ -69,9 +69,14 @@ function fmtTgt(p) { var t = fmtIn(p.k, p.target); return t == null ? 'no target
 /* the window each driver covers, in words (the VAS card's windows) */
 function winWords(r) {
   var w = r.window || {}, s = w.sessions || [];
-  return 'Fitment Rate and Conversion are your business month to date (' + esc(day(w.from)) + ' – ' + esc(day(w.to)) + '); Target Achievement, QA and Talk Time are your last '
+  /* spec 077: when the VT files stop before the business month began, there is no "month to date" range to print (it read
+     "26 Nov – 10 Nov") — say what it waits for instead; and say how far the VAS files run when that is further */
+  var vt = w.to && w.from && w.to >= w.from ? '(' + esc(day(w.from)) + ' – ' + esc(day(w.to)) + ')'
+    : '— waiting for the Vehicle Tracking uploads' + (w.to ? ' (newest ' + esc(day(w.to)) + ')' : '');
+  return 'Fitment Rate and Conversion are your business month to date ' + vt + '; Target Achievement, QA and Talk Time are your last '
     + (s.length ? n0(s.length) + ' worked day' + (s.length === 1 ? '' : 's') + ' (' + esc(day(s[0])) + ' – ' + esc(day(s[s.length - 1])) + ')' : 'worked days')
-    + '; Attendance your last scheduled shifts.';
+    + '; Attendance your last scheduled shifts.'
+    + (w.vasTo && w.vasTo !== w.to ? ' QA, Talk Time and Attendance run to ' + esc(day(w.vasTo)) + ', from the VAS uploads.' : '');
 }
 
 /* ---------------------------------------------------------------- the rating card ---- */
@@ -553,9 +558,15 @@ function vtNumberHTML(d, me, back) {
 function staleNoticeHTML(d) {
   var p = d.period || {};
   if (!p.stale) return '';
+  var head = p.newestOn ? 'Vehicle Tracking figures stop at <b>' + esc(day(p.newestOn)) + '</b>, before your business month began on ' + esc(day(p.from)) + '. '
+    : 'No Vehicle Tracking upload has reached your business month (from ' + esc(day(p.from)) + ') yet. ';
+  /* spec 077: the VAS files DO run into this month — say which figures wait and which are this month's */
+  var vw = d.me && d.me.rating && d.me.rating.window, vasLive = !!(vw && vw.vasTo && vw.vasTo >= p.from), prev = d.me && d.me.today && d.me.today.prev;
+  if (vasLive) return '<div class="card vt-stale"><h2>Nothing uploaded for this business month yet</h2><p class="why">' + head
+    + 'The sales and fitment figures wait for the Vehicle Tracking uploads' + (prev ? ' — until they land, those below are ' + esc(monthOf(prev.key)) + ' (final)' : '')
+    + '. QA, Talk Time and Attendance are this month’s, from the VAS uploads to ' + esc(day(vw.vasTo)) + '.</p></div>';
   return '<div class="card vt-stale"><h2>Nothing uploaded for this business month yet</h2><p class="why">'
-    + (p.newestOn ? 'Vehicle Tracking figures stop at <b>' + esc(day(p.newestOn)) + '</b>, before your business month began on ' + esc(day(p.from)) + '. '
-      : 'No Vehicle Tracking upload has reached your business month (from ' + esc(day(p.from)) + ') yet. ')
+    + head
     + 'Nothing for this business month has been uploaded yet' + (d.me && d.me.today && d.me.today.prev
       ? ', so the sales and fitment figures below are ' + esc(monthOf(d.me.today.prev.key)) + ' (final) until this month’s uploads land.'
       : ', so the figures below start from the beginning and fill in as the uploads land.') + '</p></div>';

@@ -726,6 +726,49 @@ publish();
   await pickCycle(''); await settle(page);
   allErrs.push(...errs); await page.close(); }
 
+/* B1c · SPEC 077 — QA, Talk Time and Attendance from the VAS uploads (owner 2026-12-03: "we need the talk time, qa and
+   attendance whats uploaded for vas to feed in for these agents scores because its there, the fitment you will get from the
+   vt uploads"). A stale business month (newest VT upload 10 Nov, month from 26 Nov) whose VAS register / dialler / QA rows
+   run to 2 Dec: the card scores those three from the VAS files and the VT-file KPIs wait, in words. */
+head('B1c · spec 077 — QA, Talk Time and Attendance from the VAS uploads');
+{
+  const fx = await import('./vt-digest-fixture.mjs');
+  const DECD = ['2026-11-26', '2026-11-27', '2026-11-30', '2026-12-01', '2026-12-02'];
+  const VASDEC = { ...fx.VAS_FX, through: '2026-12-02',
+    days: { ...fx.VAS_FX.days, CB9101: DECD.map((d) => ({ d, emp: 1, act: 1, talk: 205 })), CB9105: DECD.map((d) => ({ d, emp: 1, act: 1, talk: 190 })) },
+    evals: { ...fx.VAS_FX.evals, CB9101: [{ d: '2026-12-01', s: 88, fail: false }, { d: '2026-12-02', s: 94, fail: false }], CB9105: [] } };
+  const DEC77 = fx.vtDigest('cycle-2026-12', { vas: VASDEC });
+  const r1 = DEC77.agents.find((a) => a.code === 'CB9101').rating, r5 = DEC77.agents.find((a) => a.code === 'CB9105').rating;
+  const pk = (r, k) => r.parts.find((p) => p.k === k) || {};
+  ok(DEC77.period.stale && r1.window.vasTo === '2026-12-02' && r1.window.to === '2026-11-10', 'the fixture month is stale (VT to 10 Nov) and the VAS files run to 2 Dec', JSON.stringify(r1.window));
+  ok(r1.rated && ['qa', 'talk', 'attendance'].every((k) => pk(r1, k).measured), 'CB9101 is rated: QA, Talk Time and Attendance measured from the VAS files', JSON.stringify(r1.parts.map((p) => [p.k, p.measured, p.why])));
+  ok(['targetAch', 'conv'].every((k) => !pk(r1, k).measured && /^waiting for the Vehicle Tracking uploads \(newest 10 Nov\)$/.test(pk(r1, k).why)), 'Target Achievement and Conversion wait for the VT uploads, in words (never 0)',
+    JSON.stringify(['targetAch', 'conv'].map((k) => [pk(r1, k).value, pk(r1, k).why])));
+  ok(!pk(r5, 'qa').measured && pk(r5, 'qa').why === 'no QA evaluation on your last worked sessions' && pk(r5, 'talk').measured && pk(r5, 'attendance').measured,
+    'CB9105: sessions but no QA evaluation on them — QA says so, Talk Time and Attendance still measured', JSON.stringify(r5.parts.map((p) => [p.k, p.measured, p.why])));
+  ok(Math.abs(r5.parts.reduce((t, p) => t + (p.weff || 0), 0) - 100) < 0.2, 'CB9105: the measured drivers\' effective weights add to 100 (QA\'s weight shared)', r5.parts.map((p) => p.weff).join(','));
+  publish({ live: DEC77 });
+  const { page, errs } = await pageAs('vtAgent');
+  await page.evaluate(() => { VIEW = 'progress'; render(); }); await settle(page);
+  const rowsOf = (pg, sel) => pg.evaluate((s) => Object.fromEntries([...document.querySelectorAll(s + ' [data-vt="card"] .pg-row')].map((r) => [r.dataset.k, r.innerText.replace(/\s+/g, ' ')])), sel);
+  const mine = await rowsOf(page, '#root');
+  ok(['qa', 'talk', 'attendance'].every((k) => /\d[.,]\d \/ \d+ pts/.test(mine[k] || '') && !/no worked session yet/.test(mine[k] || '')), 'My Progress: QA, Talk Time and Attendance show points and a figure', JSON.stringify(mine));
+  const t = await txt(page);
+  ok(/QA, Talk Time and Attendance run to 2 Dec/.test(t), 'the card says how far the VAS files run ("QA, Talk Time and Attendance run to 2 Dec")', (t.match(/Fitment Rate and Conversion are[^.]*\.[^.]*\.[^.]*\./) || [''])[0]);
+  ok(/sales and fitment figures wait for the Vehicle Tracking uploads/.test(t) && /QA, Talk Time and Attendance are this month/.test(t), 'the stale notice says the sales and fitment figures wait, QA / Talk / Attendance are this month\'s', (t.match(/Nothing uploaded for this business month yet.{0,400}/) || [''])[0]);
+  allErrs.push(...errs); await page.close();
+  /* US4: the leader's overlay paints the same rows */
+  const L = await pageAs('tlOne');
+  await L.page.waitForFunction(() => window.VTView && window.VTView.state().team, null, { timeout: 30000 }).catch(() => {});
+  await L.page.evaluate(() => { VIEW = 'results'; render(); }); await settle(L.page);
+  await L.page.click('button[data-vtcb="CB9101"]'); await settle(L.page);
+  const theirs = await rowsOf(L.page, '#vtOv');
+  const pts = (s) => ((s || '').match(/\d[.,]\d \/ \d+ pts/) || [''])[0];
+  ok(['qa', 'talk', 'attendance'].every((k) => pts(theirs[k]) && pts(theirs[k]) === pts(mine[k])), 'the leader\'s overlay shows the same QA / Talk Time / Attendance points as the agent\'s card', JSON.stringify(['qa', 'talk', 'attendance'].map((k) => [pts(mine[k]), pts(theirs[k])])));
+  allErrs.push(...L.errs); await L.page.close();
+  publish();
+}
+
 head('B2 · honest states');
 const toProgress = async (p) => { await p.evaluate(() => { VIEW = 'progress'; render(); }); await settle(p); };
 { const { page, errs } = await pageAs('vtSched');
