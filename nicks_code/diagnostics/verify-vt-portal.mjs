@@ -20,7 +20,9 @@
  *   B2  honest states: not rated yet (no score), scheduler (message + team scheduling speed), driver not measured
  *       (renormalised, said in words), the missing day's upload, the month that began before the first upload (opening
  *       book), the empty month with "<Month> (final)" and back
- *   B3  the VT agent's nav: Today + My month; no Projected Commission, no Links; My month = weeks and days
+ *   B3  the VT agent's nav = the VAS four tabs (spec 076): Today · Projected Commission · My Progress · Links; the score,
+ *       help requests, week/day tables and coaching on My Progress; B3d coaching + Links, also on a "(final)" month
+ *   S8  (spec 076) the VT agent overview carries links + the agent's OWN coaching; the history route does not
  *   B4  the VT team leader: Team Results rows paint VT figures (not "Not reported"), the VT card opens, the three VT
  *       report tabs equal the digest, export = the screen (file name TL VT <report> - <team> - <period>.xlsx)
  *   B5  the campaign manager: the Vehicle Tracking tab (floor, sub-campaigns, lead sources, agents), no unmatched names
@@ -67,11 +69,22 @@ const U = {
   wimpy: userRow({ username: 'cb9101', role: 'agent', cb: 'CB9101', scope: 'wimpy' }),
   refs: userRow({ username: 'boss', role: 'admin', scope: 'referrals' }),
 };
+/* spec 076 fixtures: the Links list and a Coaching Hub copy, both fictional. CB9101 has one coded session, CB9102 one —
+   CB9101's own answer must carry its own and never CB9102's. A plain object is served as {data: JSON} (the Hub snapshot's
+   shape); the links row is read as value.items, so it goes in raw. */
+const LINKS = { items: [{ title: 'Fixture link', sub: 'A fictional system', url: 'https://example.test/', shot: '' }] };
+const coachSes = (id, date, cb, name) => ({ id, type: 'Formal Coaching', typeLabel: 'Formal Coaching', date, cb, agentName: name, hubTeamLeader: 'Leader One', hubTeamLeaderId: 'hub-one',
+  clusters: [{ clusterKey: 'gap.customer_verification', family: 'gap' }], supportProvided: 'Fixture support note' });
+const COACH = { fetchedAt: '2026-11-10T06:00:00.000Z', hub: 'x', leaders: [], errors: [], by: 'test',
+  sessions: [coachSes('c1', '2026-11-05', 'CB9101', 'Alpha Test'), coachSes('c2', '2026-11-06', 'CB9102', 'Other Fixture')] };
 const ASSIGN_VT = { dalwin: { name: 'Fictional Manager', campaigns: ['courtesy', 'cuddle', 'nesting'] }, ryan: { name: 'Other Manager', campaigns: ['courtesy'] }, preshen: { name: 'Third', campaigns: ['vt'] } };
 function publish(o = {}) {
   W.rules = { 'kv:agent-digest': vasDigest() };
   if (o.vt !== false) { W.rules['kv:vt-digest'] = o.live || VT; W.rules['kv:vt-digest-cycle-2026-11'] = VT; W.rules['kv:vt-digest-cycle-2026-10'] = VTOCT; }
   if (o.assign) W.rules['cm:assignments'] = o.assign;
+  W.rules['kv:agent-links'] = { __raw: LINKS };
+  if (o.coaching !== false) W.rules['kv:coaching'] = COACH;
+  globalThis.__coachCache = null;
   W.tables = { active_campaigns: [{ key: 'courtesy', label: 'Courtesy' }, { key: 'VT', label: 'VT' }] };
   globalThis.__digestCaches = {}; globalThis.__vtDigestCaches = {}; globalThis.__vtPointerCache = null; globalThis.__vtCycles = null; globalThis.__cmCtx = null;
 }
@@ -83,6 +96,29 @@ publish();
 let r = await get(U.vtAgent, '/api/portal/overview');
 ok(r.status === 200 && r.j.scorecard === 'vt' && r.j.me && r.j.me.code === 'CB9101', 'a VT agent (CB on the published VT digest) → scorecard:\'vt\', their own row', r.t.slice(0, 160));
 ok(r.j.me && !r.j.me.checks && !r.j.me.drill && !('comm' in r.j) && !('nba' in r.j) && !('top' in r.j), 'no VAS checks, drill-down, commission, NBA or top performers on a VT answer');
+/* the VT commission model travels under its OWN key (2026-12-01). It is keyed on fitments, where the VAS model `comm`
+   is keyed on premium, so sharing a name would let VAS code read a VT bracket's missing .gwp as undefined. */
+/* spec 075 T008 — TOP PERFORMERS, built like the VAS list (portal.mjs topPerformers): the agent's own commission
+   sheet only, fitments > 0, ranked by fitments then sales, at most ten, named, no team list. */
+{
+  const T = r.j.vtTop, plan = r.j.me && r.j.me.commPlan, byName = {};
+  (VT.agents || []).forEach((a) => { byName[a.name || a.code] = a; });
+  const fit = (a) => ((a && a.mtd) || {}).fitDone || 0, sal = (a) => ((a && a.mtd) || {}).current || 0;
+  const pool = (VT.agents || []).filter((a) => a.commPlan === plan && fit(a) > 0)
+    .sort((x, y) => fit(y) - fit(x) || sal(y) - sal(x));
+  ok(!!T && T.plan === plan && Array.isArray(T.floor), 'the VT answer carries top performers for the agent\'s own sheet', JSON.stringify(T && { plan: T.plan, n: T.n }));
+  if (T && T.floor) {
+    ok(T.floor.length <= 10 && T.floor.every((x, i) => x.pos === i + 1), 'at most ten, numbered 1…n', T.floor.length);
+    ok(T.floor.every((x) => byName[x.name] && byName[x.name].commPlan === plan && x.fitments > 0), 'every row is on the same sheet with fitments done (like for like)',
+      T.floor.map((x) => x.name + ':' + (byName[x.name] || {}).commPlan).join(', '));
+    ok(JSON.stringify(T.floor.map((x) => x.fitments)) === JSON.stringify(pool.slice(0, 10).map(fit)), 'ranked by fitments done, then sales', T.floor.map((x) => x.fitments).join(','));
+    const mine = pool.findIndex((a) => a.code === 'CB9101');
+    ok(T.n === pool.length && T.myPos === (mine >= 0 ? mine + 1 : null), 'n and the agent\'s own position', JSON.stringify([T.n, T.myPos, pool.length, mine]));
+    ok(!('team' in T) && !/leader/i.test(JSON.stringify(T)) && /fitments/i.test(T.basis || ''), 'no team list, no leader name, basis named', T.basis);
+  }
+}
+ok(r.j.vtComm && r.j.vtComm.brackets && r.j.me && r.j.me.commPlan && r.j.vtComm.brackets[r.j.me.commPlan],
+  'the VT answer carries its own commission model (vtComm) and the agent\'s plan, never under the VAS key', JSON.stringify([!!r.j.vtComm, r.j.me && r.j.me.commPlan]));
 ok(JSON.stringify(codesIn(r.t)) === '["CB9101","CB9190"]', 'the answer names nobody else (only their own CB and their leader\'s)', JSON.stringify(codesIn(r.t)));
 ok(!r.j.floor && !r.j.tlAgg && !r.j.agents && !/nobody on the list/i.test(r.t), 'no floor, team blocks, other rows or unmatched names');
 ok(r.j.drivers.length === 6 && r.j.dayCols && r.j.minima && Array.isArray(r.j.cycles), 'the dictionary travels: drivers, dayCols, minima, the published months');
@@ -265,6 +301,27 @@ ok(!CAMP.effectiveCamps(ctxA, 'dalwin').includes('vt'), 'effectiveCamps still dr
   }
 }
 
+/* S8 · SPEC 076 — the VT agent's answer carries the Links list and the agent's OWN coaching, exactly as the VAS agent's
+   answer does (portal.mjs overview(), agent branch); the history route is unchanged. */
+head('S8 · a VT agent\'s overview carries links and coaching (spec 076)');
+{
+  publish();
+  const v = await get(U.vtAgent, '/api/portal/overview'), a = await get(U.vasAgent, '/api/portal/overview');
+  ok(v.status === 200 && v.j.scorecard === 'vt' && Array.isArray(v.j.links) && JSON.stringify(v.j.links) === JSON.stringify(a.j.links) && v.j.links.length === 1,
+    'links: the same list a VAS agent gets', JSON.stringify([v.j.links, a.j.links && a.j.links.length]).slice(0, 200));
+  const co = v.j.coaching || {}, rows = co.agents || [];
+  ok(rows.length === 1 && rows[0].code === 'CB9101' && rows[0].count === 1 && (rows[0].sessions || []).length === 1 && rows[0].sessions[0].id === 'c1',
+    'coaching: one row, the agent\'s own, with their own session', JSON.stringify(rows.map((r) => [r.code, r.count])));
+  ok(!/c2|Other Fixture|CB9102/.test(JSON.stringify(co)), 'coaching: nothing of a colleague\'s session');
+  publish({ coaching: false });
+  const f = await get(U.vtAgent, '/api/portal/overview');
+  ok(f.status === 200 && f.j.scorecard === 'vt' && f.j.coaching && f.j.coaching.error && f.j.me && f.j.vtComm, 'with no Hub copy: 200, coaching.error said, the card and the model still there',
+    String(JSON.stringify(f.j.coaching)).slice(0, 160));
+  publish();
+  const h = await get(U.vtAgent, '/api/portal/vt/overview?cycle=cycle-2026-10');
+  ok(h.status === 200 && h.j.scorecard === 'vt' && !('links' in h.j) && !('coaching' in h.j), 'the history route is unchanged (no links, no coaching)', Object.keys(h.j || {}).join(','));
+}
+
 if (process.argv.includes('--worker-only')) { say(`\n==== ${pass} passed, ${fail} failed ====`); process.exit(fail ? 1 : 0); }
 
 /* ============================== PAGE HALF ============================== */
@@ -326,6 +383,18 @@ head('B1 · the VT agent card (CB9101)');
 publish();
 { const { page, errs } = await pageAs('vtAgent');
   const me = VT.agents.find((a) => a.code === 'CB9101'), rt = me.rating;
+  /* SPEC 076 — the score lives on My Progress, as on VAS (owner 2026-12-02: "VT agent analytics tabs must be the same as
+     vas agent analytics tabs, because right now the score (my progress is with today)"). Today holds the Today block only. */
+  const goTab = async (re) => { await page.evaluate((s) => { const n = [...document.querySelectorAll('.nav-item')].find((x) => new RegExp(s).test(x.textContent.trim())); if (n) n.click(); }, re); await settle(page); };
+  await goTab('Today$');
+  ok(await page.evaluate(() => !!document.querySelector('.vt-today') && !document.querySelector('[data-vt="card"]')), 'spec 076: Today has the Today block and NO rating card');
+  ok(!/Your help requests/.test(await txt(page)), 'spec 076: no help requests on Today (they are on My Progress, as on VAS)');
+  await goTab('My Progress');
+  { const order = await page.evaluate(() => {
+      const t = document.getElementById('root').innerText;
+      return ['CB9101', 'Agent rating', 'Your help requests', 'Your session brief — week by week', 'Day by day', 'Your support and coaching'].map((s) => t.indexOf(s)); });
+    ok(order.every((i) => i >= 0) && order.every((i, k) => !k || i > order[k - 1]), 'spec 076: My Progress = who you are · Agent rating · help requests · week by week · day by day · support and coaching, in that order', JSON.stringify(order));
+    ok(!/Next best action/.test(await txt(page)) && await page.evaluate(() => !document.querySelector('.vt-today')), 'spec 076: no Next best action (FR-004) and no Today block on My Progress'); }
   const card = await page.evaluate(() => { const c = document.querySelector('[data-vt="card"]'); if (!c) return null;
     return { score: (c.querySelector('.pg-score b') || {}).textContent, verdict: (c.querySelector('.pg-verdict') || {}).textContent, why: (c.querySelector('.why') || {}).textContent,
       rows: [...c.querySelectorAll('.pg-row')].map((r) => ({ k: r.dataset.k, t: r.innerText.replace(/\s+/g, ' '), solid: !!r.querySelector('i.solid'), pale: !!r.querySelector('i.pale'), ok: r.querySelector('.pg-bar2') && r.querySelector('.pg-bar2').className })),
@@ -371,6 +440,81 @@ publish();
   ok(card && card.btns.join('|') === '★ How the score works|Open my session brief|Ask Leader to help with ' + VT.drivers.find((d) => d.k === rt.weakest).label.toLowerCase(), 'the three buttons, the help one naming the leader and the weakest driver', card && card.btns.join('|'));
   ok(/Your help requests/.test(await txt(page)) && /Explain my result/.test(await txt(page)), '"Your help requests" shows below the card');
   await page.screenshot({ path: path.join(SHOTS, 'vt-agent-card.png'), fullPage: true });
+
+  /* B1b · TODAY, LIKE THE VAS TODAY (owner 2026-12-02: "yes build it out like the vas today"). Everything below is checked
+     against the engine's own me.today — the page decides nothing, so a pill or a sentence the engine did not send fails. */
+  head('B1b · the VT agent\'s Today — tiles, drill-down, number for today, tracking');
+  await goTab('Today$');
+  {
+    const TD = me.today || {}, PILL = { pass: 'ON TRACK', watch: 'WATCH', focus: 'FOCUS', none: 'NO DATA', shown: 'NOT SCORED' };
+    const LAB = { targetAch: 'TARGET ACHIEVED', fitted: 'FITMENTS DONE', fitRate: 'FITMENT RATE', avgPremium: 'AVERAGE PREMIUM', qa: 'QA SCORE', attendance: 'ATTENDANCE' };
+    ok(!!TD.tiles && TD.tiles.length === rt.parts.length, 'the digest carried today, one tile per driver', JSON.stringify(TD.tiles && TD.tiles.length));
+    const ui = await page.evaluate(() => {
+      const root = document.querySelector('.vt-today'); if (!root) return null;
+      return { head: (root.querySelector('.ac-head') || {}).innerText || '',
+        tiles: [...root.querySelectorAll('.vt-tiles .ac-tile')].map((t) => ({ pill: (t.querySelector('.pill') || {}).textContent, lab: (t.querySelector('.ac-lab') || {}).textContent, drill: t.getAttribute('data-drill') })),
+        text: root.innerText.replace(/\s+/g, ' '), verdict: (root.querySelector('.vt-track .verdict') || {}).className || '',
+        ptr: !!root.querySelector('[data-vtview="calc"]'),
+        order: [...document.querySelectorAll('#root .vt-today, #root [data-vt="card"]')].map((n) => n.className.includes('vt-today') ? 'today' : 'card') };
+    });
+    ok(!!ui, 'Today renders the VAS-style block');
+    if (ui) {
+      ok(JSON.stringify(ui.order) === '["today"]', 'spec 076: Today is the Today block alone — the rating card is on My Progress', JSON.stringify(ui.order));
+      ok(ui.head.includes('Alpha Test') && ui.head.includes('CB9101') && /Vehicle Tracking/.test(ui.head), 'the head: name, code, Vehicle Tracking', ui.head.slice(0, 160));
+      const pills = ui.tiles.map((t) => t.pill), want = TD.tiles.map((t) => PILL[t.status]);
+      ok(JSON.stringify(pills) === JSON.stringify(want), 'every tile\'s pill is the engine\'s verdict, in the card\'s order', pills.join(',') + ' vs ' + want.join(','));
+      const lab = ui.tiles.map((t) => t.lab), wantLab = TD.tiles.map((t) => LAB[t.k]);
+      ok(JSON.stringify(lab) === JSON.stringify(wantLab), 'tiles carry the VAS-style month-to-date labels (spec 075)', lab.join(' | '));
+      /* spec 075 T022 — "today is not showing the kpi": every tile whose KPI has data shows its figure, a NO DATA tile shows
+         none, a figure with no target says NOT SCORED (never NO DATA), and the tiles name the days they cover */
+      const big = await page.evaluate(() => [...document.querySelectorAll('.vt-tiles .ac-tile .ac-big')].map((b) => b.textContent.trim()));
+      ok(TD.tiles.every((t, i) => (t.value != null) === (big[i] !== '—')), 'a figure on every tile whose KPI has data, a dash only where there is none', big.join(' | '));
+      ok(TD.tiles.every((t, i) => t.status !== 'shown' || ui.tiles[i].pill === 'NOT SCORED'), 'a figure with no target reads NOT SCORED, never NO DATA', JSON.stringify(ui.tiles.map((t) => t.pill)));
+      const winLine = await page.evaluate(() => (document.querySelector('.vt-window') || {}).textContent || '');
+      ok(!!TD.window && /business month to date/.test(winLine) && /own windows/.test(winLine), 'the tiles say they are the business month to date, and that the rating has its own windows', winLine);
+      const tappable = ui.tiles.filter((t) => t.drill).map((t) => t.drill), wantTap = TD.tiles.filter((t) => t.status === 'watch' || t.status === 'focus').map((t) => t.k);
+      ok(JSON.stringify(tappable) === JSON.stringify(wantTap), 'only WATCH and FOCUS tiles open a drill-down (as on VAS)', tappable.join(',') + ' vs ' + wantTap.join(','));
+      const N = TD.number || {};
+      const numOk = N.target == null ? /need a target on file/.test(ui.text)
+        : !(N.daysLeft > 0) ? /working days are counted/.test(ui.text)
+        : N.reached ? /Target reached/.test(ui.text)
+        : ui.text.includes('you need about ' + nf(N.perDay, 0) + ' a day') && ui.text.includes(nf(N.daysLeft, 0) + ' working day');
+      ok(numOk, '"Your number for today" says the engine\'s number', JSON.stringify(N));
+      const vcls = { pass: 'good', watch: 'mid', focus: 'go', none: 'go' }[(TD.track || {}).status || 'none'];
+      ok(ui.verdict.includes(vcls), 'the tracking verdict is the engine\'s track.status', (TD.track || {}).status + ' → ' + ui.verdict);
+      /* ONE NUMBER ON ONE CARD: "N of T sales" must BE the percentage beside it (the first build showed 29 of 71.5 beside
+         35 %, rollover sales on one side and this month's on the other), and a bar above 0 % must actually paint (the first
+         build filled it with var(--grad), a token defined nowhere, so it was invisible) */
+      const TR = TD.track || {};
+      ok(TR.pct == null || TR.target == null || Math.abs(TR.sales / TR.target - TR.pct) < 0.005, 'the strip\'s sales ÷ its target equal its own percentage', JSON.stringify(TR));
+      const fill = await page.evaluate(() => { const i = document.querySelector('.vt-track .track i'); if (!i) return null; const cs = getComputedStyle(i); return { w: i.getBoundingClientRect().width, bg: cs.backgroundColor }; });
+      ok(!(TR.pct > 0) || (fill && fill.w > 0 && fill.bg && fill.bg !== 'rgba(0, 0, 0, 0)' && fill.bg !== 'transparent'), 'a bar above 0 % is painted, in a real colour', JSON.stringify(fill));
+      ok(ui.ptr === !!(me.commPlan && VT.vtComm), 'a pointer to Projected Commission when the agent is on a sheet', String(ui.ptr));
+      if (TD.last) ok(ui.text.includes('Your last session') && /Momentum|You are on a run/.test(ui.text), 'last session and momentum show when the register has worked days');
+      else ok(!ui.text.includes('Your last session'), 'no register → no invented last session (an unknown, never a nought)');
+      /* the drill-down, on the first tile that needs attention */
+      const first = TD.tiles.find((t) => t.status === 'watch' || t.status === 'focus');
+      if (first) {
+        await page.click('.vt-tiles .ac-tile[data-drill="' + first.k + '"]'); await settle(page);
+        const dr = await txt(page, '#drillOv');
+        ok(dr.toUpperCase().includes(LAB[first.k]) && dr.includes(first.status === 'focus' ? 'below target' : 'needs watching'), 'the drill-down names the KPI and its state', dr.slice(0, 120));
+        ok(!first.action || dr.includes(first.action), 'it shows the rule book\'s action for that KPI', first.action);
+        ok(dr.toLowerCase().includes('team leader help: ' + (first.tlHelp ? 'recommended' : 'not needed yet')), 'team-leader help is the engine\'s verdict', String(first.tlHelp));
+        ok(/Ask .* (for help with this|anyway)/.test(dr), 'and offers to ask the team leader');
+        await page.screenshot({ path: path.join(SHOTS, 'vt-agent-today-drill.png') });
+        await page.evaluate(() => { const o = document.getElementById('drillOv'); if (o) o.remove(); });
+      } else ok(true, 'no tile needs attention on this fixture — nothing to drill into');
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({ path: path.join(SHOTS, 'vt-agent-today.png'), fullPage: true });
+    }
+  }
+  await goTab('My Progress');
+  /* "Open my session brief" (spec 076): the brief is on the same page now — the button keeps My Progress and brings the
+     week-by-week table into view */
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.evaluate(() => { const b = [...document.querySelectorAll('[data-vt="card"] .pg-btns button')].find((x) => /session brief/.test(x.textContent)); if (b) b.click(); }); await settle(page);
+  { const s = await page.evaluate(() => { const w = document.querySelector('.vt-weeks'); const r = w && w.getBoundingClientRect(); return { view: VIEW, top: r ? r.top : null, h: innerHeight }; });
+    ok(s.view === 'progress' && s.top != null && s.top >= -5 && s.top < s.h, '"Open my session brief" stays on My Progress and scrolls the week-by-week table into view', JSON.stringify(s)); }
   await page.click('[data-vthow]'); await settle(page);
   const how = await txt(page, '#vtOv');
   ok(VT.drivers.every((d) => how.includes(d.label + ' — ' + d.w + ' points')) && /half of the target/.test(how) && /never ranked/.test(how) && how.includes('at least ' + VT.minima.cases + ' sales'), '"How the score works" explains the VT score in words, from the payload', how.slice(0, 200));
@@ -382,28 +526,222 @@ publish();
   ok(await page.evaluate(() => !!document.getElementById('helpOv') && /Send to Leader/.test(document.getElementById('helpOv').textContent)), 'Ask the team leader opens the Help Center form addressed to their leader');
   await page.evaluate(() => document.getElementById('helpOv').remove());
 
-  head('B3 · the VT agent\'s nav and My month');
-  const nav = await page.evaluate(() => [...document.querySelectorAll('.nav-item')].map((n) => n.textContent.trim()));
-  ok(nav.some((x) => /Today/.test(x)) && nav.some((x) => /My month/.test(x)) && !nav.some((x) => /Projected Commission|Links|My Progress/.test(x)), 'nav: Today + My month; Projected Commission, Links and My Progress are hidden', nav.join(','));
-  await page.click('[data-vtview="brief"]'); await settle(page);
+  head('B3 · the VT agent\'s nav — the VAS four tabs (spec 076)');
+  /* SPEC 076: the VT agent's tabs ARE the VAS agent's tabs — same labels, same order. "My month" is gone (its tables are on
+     My Progress). Compared with a VAS agent's real page, not with a list typed here. The icon is stripped off each label. */
+  const navOf = (p) => p.evaluate(() => [...document.querySelectorAll('.nav-item')].map((n) => n.textContent.replace(/^[^A-Za-z]+/, '').trim()));
+  const nav = await navOf(page);
+  { const vp = await pageAs('vasAgent'); const vasNav = await navOf(vp.page);
+    allErrs.push(...vp.errs); await vp.page.close();
+    ok(JSON.stringify(nav) === JSON.stringify(['Today', 'Projected Commission', 'My Progress', 'Links']) && JSON.stringify(nav) === JSON.stringify(vasNav),
+      'nav: Today · Projected Commission · My Progress · Links — identical to a VAS agent\'s', nav.join(',') + ' vs VAS ' + vasNav.join(',')); }
+  await page.evaluate(() => { VIEW = 'brief'; render(); }); await settle(page);
+  ok(await page.evaluate(() => VIEW === 'month' && !!document.querySelector('.vt-tiles')), 'a stored "My month" view (brief) opens Today');
+
+  /* B3b · PROJECTED COMMISSION IS THE VAS CALCULATOR (spec 075, T009/T010; owner 2026-12-02: "we need the full
+     projected commission calculator like vas" · "calc must be like how it is in vas, the same look"). Every section of
+     specs/075-vt-agent-pages-like-vas/vas-sections.md must be on the page, in the VAS order, with the VAS classes; the
+     maths is proven in verify-comm-model §9 (38/38 rungs), so this checks the page and what the agent can do on it. */
+  head('B3b · the VT agent\'s Projected Commission — the VAS calculator, on fitments');
+  await page.evaluate(() => { const n = [...document.querySelectorAll('.nav-item')].find((x) => /Projected Commission/.test(x.textContent)); if (n) n.click(); });
+  await settle(page);
+  {
+    const plan = (VT.agents.find((a) => a.code === 'CB9101') || {}).commPlan;
+    const model = VT.vtComm || {};
+    ok(!!plan && !!model.brackets && !!model.brackets[plan], 'the digest carried the model and this agent\'s plan to the page', plan + ' / ' + model.version);
+    const ui = await page.evaluate(() => {
+      const root = document.querySelector('#root');
+      const heads = [...root.querySelectorAll('h1, h2, .coms-hero')];
+      const at = (re) => heads.findIndex((h) => !h.classList.contains('coms-hero') && re.test(h.textContent.trim()));
+      const card = (re) => { const h = [...root.querySelectorAll('h2')].find((x) => re.test(x.textContent.trim())); return h ? h.closest('.card') : null; };
+      const fig = root.querySelector('.card.figures'), wi = card(/^What if you improve/), top = card(/^Top performers/), lad = card(/^Bracket gap analysis/);
+      return {
+        order: [at(/^Projected Commission Calculator$/), at(/^Two different things, both called commission$/), heads.indexOf(root.querySelector('.coms-hero')),
+          at(/^Your figures for/), at(/^What if you improve$/), at(/^Top performers/), at(/^Bracket gap analysis$/)],
+        top: !!root.querySelector('.coms-top .coms-av') && !!root.querySelector('.coms-top .meta'),
+        hero: ['.coms-hero .lab', '.coms-hero .amt', '.coms-hero .line'].every((s) => !!root.querySelector(s)),
+        heroLab: (root.querySelector('.coms-hero .lab') || {}).textContent || '', heroAmt: (root.querySelector('.coms-hero .amt') || {}).textContent || '',
+        figRows: fig ? fig.querySelectorAll('.coms-rows > div').length : 0, pace: !!(fig && fig.querySelector('.pace i')),
+        figInputs: fig ? [...fig.querySelectorAll('input')].map((i) => i.getAttribute('data-vtcalc') || i.id || 'unnamed') : null,
+        pills: wi ? [...wi.querySelectorAll('#wpills .pill')].map((b) => b.textContent.trim() + (b.classList.contains('on') ? '*' : '')) : null,
+        wout: wi ? (wi.querySelector('#wout') || {}).innerText || '' : '',
+        topRows: top ? top.querySelectorAll('table.tbl tbody tr').length : null,
+        ladRows: lad ? lad.querySelectorAll('table.tbl tbody tr').length : 0,
+        chips: lad ? [...lad.querySelectorAll('span.chip2')].map((c) => c.className.replace('chip2', '').trim()) : [],
+        text: root.innerText.replace(/\s+/g, ' ') };
+    });
+    ok(ui.order.every((i) => i >= 0) && ui.order.every((v, i, a) => i === 0 || v > a[i - 1]),
+      'every VAS section is on the page, in the VAS order (header → explanation → hero → figures → what-if → top → ladder)', JSON.stringify(ui.order));
+    ok(ui.top, 'the header is the VAS identity bar (coms-top, avatar, meta)');
+    ok(ui.hero && /Bracket you are on pace for|Projected commission/.test(ui.heroLab) && /R/.test(ui.heroAmt), 'the hero is the VAS hero (lab · amount · line)', ui.heroLab + ' | ' + ui.heroAmt);
+    ok(ui.figRows >= 4 && ui.pace, 'the figures card shows the real figures and the working-day pace bar', String(ui.figRows));
+    const allowed = ['optIn', 'referral'];
+    ok(Array.isArray(ui.figInputs) && ui.figInputs.every((k) => allowed.includes(k)),
+      'the figures are READ-ONLY, as on VAS — the only entries are the workbook\'s own opt-in % and Referral %', JSON.stringify(ui.figInputs));
+    ok(!!ui.figInputs && ui.figInputs.includes('optIn') && ui.figInputs.includes('referral') === !!(model.referral && model.referral.plans.includes(plan)),
+      'opt-in % always; Referral % only on a sheet that carries the referral rule', JSON.stringify(ui.figInputs));
+    ok(!/data-vtcalc="extra"/.test(await page.content()), 'the old "extra sales a day" number box is gone');
+    ok(JSON.stringify(ui.pills) === JSON.stringify(['+1 sale a day*', '+2 sales a day', '+3 sales a day']), 'the what-if is the VAS +1 / +2 / +3 pills, +1 chosen', JSON.stringify(ui.pills));
+    if (ui.pills) {
+      await page.click('#wpills .pill[data-n="3"]'); await settle(page);
+      const w3 = await page.evaluate(() => { const on = document.querySelector('#wpills .pill.on'); return { t: (document.querySelector('#wout') || {}).innerText || '', on: on ? on.getAttribute('data-n') : null }; });
+      ok(w3.on === '3' && w3.t !== ui.wout && /fitments/i.test(w3.t), 'picking +3 moves the what-if, in fitments', JSON.stringify([w3.on, w3.t.slice(0, 80)]));
+      await page.click('#wpills .pill[data-n="1"]'); await settle(page);
+    }
+    ok(ui.topRows === null || (ui.topRows > 0 && ui.topRows <= 10), 'top performers: up to ten rows from the agent\'s sheet', String(ui.topRows));
+    ok(ui.ladRows === model.brackets[plan].length, 'the bracket gap analysis has one row per rung on the sheet', ui.ladRows + ' vs ' + model.brackets[plan].length);
+    ok(ui.chips.length === ui.ladRows && ui.chips.every((c) => ['beat', 'here', 'next', 'togo'].includes(c)), 'each rung carries the VAS status chip', ui.chips.join(','));
+    const miss = (model.brackets[plan] || []).filter((b) => !ui.text.includes(nf(b.fitments, 2)));
+    ok(!miss.length, 'every rung on the agent\'s sheet is shown, in fitments', miss.map((b) => b.fitments).join(', '));
+    ok(/fitments/i.test(ui.text) && !/nothing to project from/i.test(ui.text), 'it speaks in fitments and never says "nothing to project from"');
+    /* the entered opt-in moves the money by the model's own band (the workbook's input, empty until entered) */
+    const box = await page.evaluate(() => { const i = document.querySelector('[data-vtcalc="optIn"]'); return i ? i.value : null; });
+    ok(box === '', 'the opt-in box starts empty — the agent enters it, it is in no VT file', JSON.stringify(box));
+    await page.evaluate(() => { const i = document.querySelector('[data-vtcalc="optIn"]'); if (i) { i.value = '100'; i.dispatchEvent(new Event('change', { bubbles: true })); } });
+    await settle(page);
+    const topBand = (model.optIn && model.optIn.bands || []).slice(-1)[0];
+    const optRow = await page.evaluate(() => { const r = document.querySelector('.vt-mods tbody tr'); return r ? r.innerText.replace(/\s+/g, ' ') : ''; });
+    ok(!!topBand && /Ins Opt in/.test(optRow) && optRow.includes('+' + nf(topBand.adj * 100, 1) + '%') && !/not applied/.test(optRow),
+      'entering a full opt-in applies the model\'s top band on the opt-in row', optRow);
+    await page.screenshot({ path: path.join(SHOTS, 'vt-agent-calc.png'), fullPage: true });
+    await page.evaluate(() => { const i = document.querySelector('[data-vtcalc="optIn"]'); if (i) { i.value = ''; i.dispatchEvent(new Event('change', { bubbles: true })); } });
+    await settle(page);
+
+    /* INTERACTIVE LIKE VAS (owner 2026-12-02: "VT calc must be interative like vas"). VAS wires its controls with
+       wireTool/refreshTool: a keystroke or a click redraws the hero, the what-if and the ladder IN PLACE — the page does
+       not re-render, does not jump, and the box being typed in keeps its focus. Proven here with real key presses. */
+    const live = await page.evaluate(() => { const top = document.querySelector('.coms-top'); if (top) top.setAttribute('data-mark', 'kept');
+      window.scrollTo(0, 500); return window.scrollY; });
+    const heroBefore = await page.evaluate(() => (document.querySelector('#comsHero') || {}).innerText || '');
+    await page.click('[data-vtcalc="optIn"]', { clickCount: 3 }); await page.keyboard.press('Backspace');
+    await page.keyboard.type('100', { delay: 30 });
+    const typed = await page.evaluate(() => { const a = document.activeElement, top = document.querySelector('.coms-top');
+      return { focus: !!a && a.getAttribute && a.getAttribute('data-vtcalc'), val: a && a.value, kept: !!top && top.getAttribute('data-mark') === 'kept',
+        y: window.scrollY, hero: (document.querySelector('#comsHero') || {}).innerText || '',
+        opt: ((document.querySelector('.vt-mods tbody tr') || {}).innerText || '').replace(/\s+/g, ' ') }; });
+    ok(typed.focus === 'optIn' && typed.val === '100', 'typing in the opt-in box keeps the box focused, key after key (no re-render under the cursor)', JSON.stringify([typed.focus, typed.val]));
+    ok(typed.kept && Math.abs(typed.y - live) < 2, 'the page updates in place — no full re-render, no jump to the top', JSON.stringify([typed.kept, live, typed.y]));
+    ok(/\+10,0%/.test(typed.opt) && typed.hero !== heroBefore, 'the modifier table and the hero move as you type, before you leave the box', typed.opt + ' | ' + typed.hero.slice(0, 120));
+    /* the pill is clicked from inside the page: Playwright's page.click() first scrolls the button into view, which would
+       measure the test tool, not the page */
+    const w0 = await page.evaluate(() => ({ w: (document.querySelector('#wout') || {}).innerText || '', y: window.scrollY }));
+    const piled = await page.evaluate(() => { document.querySelector('#wpills .pill[data-n="2"]').click();
+      const top = document.querySelector('.coms-top'), on = document.querySelector('#wpills .pill.on');
+      return { kept: !!top && top.getAttribute('data-mark') === 'kept', y: window.scrollY, on: on && on.getAttribute('data-n'), w: (document.querySelector('#wout') || {}).innerText || '' }; });
+    ok(piled.kept && piled.on === '2' && piled.w !== w0.w && Math.abs(piled.y - w0.y) < 2, 'a what-if pill updates the what-if in place, like VAS (no re-render, no jump)', JSON.stringify([piled.kept, piled.on, w0.y, piled.y]));
+    await page.click('#wpills .pill[data-n="1"]');
+    await page.evaluate(() => { const i = document.querySelector('[data-vtcalc="optIn"]'); if (i) { i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); } window.scrollTo(0, 0); });
+    await settle(page);
+
+    /* T010 · A MONTH WITH NO WORKED DAY (the owner's screenshot): the page paints whatever payload it gets, so the
+       agent's row is given no worked day and nothing done, and the hero must name the first payout instead of
+       "nothing to project from". */
+    const b0 = model.brackets[plan][0];
+    const fresh = await page.evaluate(() => {
+      const keep = JSON.stringify(D.me.mtd); D.me.mtd.workingDays = 0; D.me.mtd.fitDone = 0; D.me.mtd.current = 0; render();
+      const t = document.querySelector('#root').innerText.replace(/\s+/g, ' '), amt = (document.querySelector('.coms-hero .amt') || {}).textContent || '';
+      D.me.mtd = JSON.parse(keep); render();
+      return { t, amt, days: D.workingDays };
+    });
+    ok(/your first payout/i.test(fresh.amt) && fresh.amt.replace(/[^0-9]/g, '').startsWith(String(b0.comm)), 'no worked day: the hero is the first payout on the sheet (' + b0.comm + ')', fresh.amt);
+    ok(fresh.t.includes(nf(b0.fitments, 0) + ' fitments') && fresh.t.includes('about ' + nf(Math.ceil(b0.fitments / fresh.days), 0) + ' a day'),
+      '…the fitments it takes and about how many a day over the month', fresh.t.slice(0, 400));
+    ok(!/nothing to project from/i.test(fresh.t) && /has just started/.test(fresh.t), '…with the VAS "has just started" notice, never "nothing to project from"');
+  }
+
+  /* B3c · A STALE BUSINESS MONTH (spec 075 US3, T028) — the live state the owner saw on 2 Dec: the newest VT upload
+     (10 Nov) predates the business month (26 Nov – 25 Dec). The page is handed the ENGINE's own December row for this
+     agent, so what is checked is exactly what the engine publishes, painted. */
+  head('B3c · a stale business month — the newest upload predates it');
+  {
+    const DEC = vtDigest('cycle-2026-12'), row = (DEC.agents || []).find((a) => a.code === 'CB9101');
+    ok(!!row && DEC.period.stale === true, 'the fixture\'s December month is stale (newest upload 10 Nov, month from 26 Nov)', JSON.stringify(DEC.period));
+    const show = (view) => page.evaluate(({ p, me, wd, v }) => {
+      window.__keepD = window.__keepD || D;
+      D = Object.assign({}, window.__keepD, { period: p, me: me, workingDays: wd, workingDaysElapsed: 0, empty: false, vtTop: undefined });
+      VIEW = v; render();
+      return { t: document.querySelector('#root').innerText.replace(/\s+/g, ' '), shell: document.body.innerText.replace(/\s+/g, ' '),
+        pills: [...document.querySelectorAll('.vt-tiles .ac-tile .pill')].map((x) => x.textContent.trim()) };
+    }, { p: DEC.period, me: row, wd: DEC.workingDays, v: view });
+    const today = await show('month');
+    ok(/Vehicle Tracking figures stop at 10 Nov/.test(today.t) && /nothing for this business month has been uploaded yet/i.test(today.t),
+      'Today says plainly: figures stop at 10 Nov, nothing for this business month uploaded yet', today.t.slice(0, 300));
+    ok(!/26 Nov – 10 Nov/.test(today.shell), 'no window that ends before it starts ("26 Nov – 10 Nov") anywhere on the page');
+    ok(!/0 of 0,0 sales/.test(today.t), 'no "0 of 0,0 sales" strip on a month with nothing counted', today.t.slice(0, 200));
+    ok(!/need a target on file/.test(today.t) && /no working day is counted yet/i.test(today.t),
+      'the tracking card says no working day is counted yet — never "we need a target on file" when there is a target');
+    ok(today.pills.length === 6 && today.pills.every((p) => p === 'NO DATA'), 'every tile is NO DATA — no rollover figure, no zero', today.pills.join(','));
+    await page.screenshot({ path: path.join(SHOTS, 'vt-agent-stale.png'), fullPage: true });
+    /* the KPIs still read (owner 2026-12-02: "the kpi need to read on the VT today as well"): the publisher attaches the
+       month just closed (VTEngine.withPrevious), so the four sales and fitment tiles show its final figures, labelled */
+    const DECP = ENG.withPrevious(DEC, VT), rowP = DECP.agents.find((a) => a.code === 'CB9101');
+    const withPrev = await page.evaluate(({ p, me, wd }) => {
+      D = Object.assign({}, window.__keepD, { period: p, me: me, workingDays: wd, workingDaysElapsed: 0, empty: false, vtTop: undefined });
+      VIEW = 'month'; render();
+      const tiles = [...document.querySelectorAll('.vt-tiles .ac-tile')].map((t) => ({ big: (t.querySelector('.ac-big') || {}).textContent.trim(),
+        pill: (t.querySelector('.pill') || {}).textContent.trim(), sub: (t.querySelector('.ac-sub') || {}).textContent, drill: t.getAttribute('data-drill') }));
+      return { tiles, line: (document.querySelector('.vt-window') || {}).textContent || '' };
+    }, { p: DECP.period, me: rowP, wd: DECP.workingDays });
+    const four = withPrev.tiles.slice(0, 4), prevT = rowP.today.prev.tiles;
+    ok(four.every((t, i) => t.big !== '—' && t.pill !== 'NO DATA' && /November 2026 \(final\)/.test(t.sub) && !t.drill),
+      'stale month: the four sales and fitment tiles read November (final) — a figure, its verdict, labelled, no drill on a closed month', JSON.stringify(four.map((t) => [t.big, t.pill])));
+    ok(four.every((t, i) => t.pill === ({ pass: 'ON TRACK', watch: 'WATCH', focus: 'FOCUS', none: 'NO DATA', shown: 'NOT SCORED' })[prevT[i].status]),
+      '…with exactly the verdicts November published', four.map((t) => t.pill).join(','));
+    ok(/November 2026 \(final\)/.test(withPrev.line) && /until/.test(withPrev.line), 'the line above the tiles says which month the sales and fitment tiles are, and until when', withPrev.line);
+    await page.screenshot({ path: path.join(SHOTS, 'vt-agent-stale-prev.png'), fullPage: true });
+    const calc = await show('calc');
+    ok(/Vehicle Tracking figures stop at 10 Nov/.test(calc.t), 'Projected Commission says it too');
+    ok(/your first payout/i.test(calc.t) && !/nothing to project from/i.test(calc.t), '…and its hero names the first payout on the sheet', calc.t.slice(0, 300));
+    await page.evaluate(() => { D = window.__keepD; delete window.__keepD; VIEW = 'month'; render(); });
+    await settle(page);
+  }
+  await goTab('My Progress');
   const wk1 = await page.evaluate(() => [...document.querySelectorAll('.vt-weeks tbody tr')].map((r) => r.innerText.replace(/\s+/g, ' ')));
   const weeksWant = me.weeks.filter((w) => w.from <= VT.period.asOf);
-  ok(wk1.length === weeksWant.length && wk1[0].includes(nf(weeksWant[weeksWant.length - 1].sales, 0)), 'My month: one row per week so far, newest first, the engine\'s weekly figures', wk1.join(' / '));
+  ok(wk1.length === weeksWant.length && wk1[0].includes(nf(weeksWant[weeksWant.length - 1].sales, 0)), 'My Progress sessions: one row per week so far, newest first, the engine\'s weekly figures', wk1.join(' / '));
   const dy = await page.evaluate(() => document.querySelectorAll('.vt-days tbody tr').length);
-  ok(dy === me.days.length, 'My month: one row per day of the business month so far', dy + ' vs ' + me.days.length);
+  ok(dy === me.days.length, 'My Progress sessions: one row per day of the business month so far', dy + ' vs ' + me.days.length);
+
+  /* B3d · SPEC 076 — My Progress carries the agent's own coaching and Links is the VAS Links page; both survive a
+     "(final)" business month (the history answer carries neither — the page keeps the live copies). */
+  head('B3d · My Progress coaching and Links (spec 076)');
+  const coachCard = () => page.evaluate(() => { const h = [...document.querySelectorAll('#root h2')].find((x) => /Your support and coaching/.test(x.textContent)); return h ? h.parentElement.innerText.replace(/\s+/g, ' ') : ''; });
+  const linksOf = () => page.evaluate(() => [...document.querySelectorAll('#root .links .lk')].map((a) => ({ href: a.getAttribute('href'), target: a.getAttribute('target'), t: a.innerText.replace(/\s+/g, ' ') })));
+  { const c = await coachCard();
+    ok(/1 session in the last 90 days/.test(c) && !/Other Fixture|Fixture support note/.test(c), '"Your support and coaching": the agent\'s own session, nothing of a colleague\'s (VAS wording)', c.slice(0, 200)); }
+  await goTab('Links');
+  { const L = await linksOf();
+    ok(L.length === LINKS.items.length && L[0].href === 'https://example.test/' && L[0].target === '_blank' && /Fixture link/.test(L[0].t), 'Links: the VAS Links page, the same items, each opening in a new tab', JSON.stringify(L)); }
+  /* the page's own "(final)" path: a [data-vtcycle] click goes through askCycle (vt-view.js's delegated handler) */
+  const pickCycle = (k) => page.evaluate((key) => { const b = document.createElement('button'); b.setAttribute('data-vtcycle', key); document.body.appendChild(b); b.click(); b.remove(); }, k);
+  await pickCycle('cycle-2026-10');
+  await page.waitForFunction(() => D && D.period && D.period.key === 'cycle-2026-10', null, { timeout: 15000 }).catch(() => {});
+  await settle(page);
+  { const nav2 = await navOf(page);
+    const L = await linksOf();
+    ok(await page.evaluate(() => D.period.key) === 'cycle-2026-10' && JSON.stringify(nav2) === JSON.stringify(['Today', 'Projected Commission', 'My Progress', 'Links']) && L.length === LINKS.items.length,
+      'an earlier business month ("(final)"): the same four tabs, and Links still lists the links', JSON.stringify([nav2, L.length])); }
+  await goTab('My Progress');
+  ok(/1 session in the last 90 days/.test(await coachCard()), 'an earlier business month: My Progress still shows the agent\'s coaching');
+  await pickCycle(''); await settle(page);
   allErrs.push(...errs); await page.close(); }
 
 head('B2 · honest states');
+const toProgress = async (p) => { await p.evaluate(() => { VIEW = 'progress'; render(); }); await settle(p); };
 { const { page, errs } = await pageAs('vtSched');
+  await toProgress(page);   // spec 076: the score is on My Progress
   const t = await txt(page);
   ok(/Scheduling agents are not rated yet: the uploads do not say which scheduler handled a sale/.test(t) && !(await page.$('.pg-score')), 'a scheduler: the reason in words, no score');
   ok(await page.$('.vt-hrs') !== null && /Leader Two — open Scheduled/i.test(t), '…and the team\'s scheduling speed (Hrs Ahead) as context');
   allErrs.push(...errs); await page.close(); }
 { const { page, errs } = await pageAs('vtNone');
+  await toProgress(page);   // spec 076: the score is on My Progress
   const t = await txt(page);
   ok(/Not rated yet/.test(t) && !(await page.$('.pg-score')) && !/0,0 out of 100|\b0 out of 100/.test(t), 'no in-play sales: "Not rated yet" — never a 0 score');
+  ok(/0 sessions in the last 90 days/.test(t), 'spec 076: an agent with no coaching recorded — the VAS card says so in words (0 sessions in the last 90 days)', t.slice(-300));
   allErrs.push(...errs); await page.close(); }
 { const { page, errs } = await pageAs('vtNew');
+  await toProgress(page);   // spec 076: the score is on My Progress
   const a = VT.agents.find((x) => x.code === 'CB9107');
   const t = await txt(page);
   ok(a.rating.unmeasured.length === 5 && /Target Achievement is not measured yet \(fewer than 5 tracked working days\)/.test(t) && /QA Score is not measured yet \(no worked session yet this month\)/.test(t) && /your other driver carries its weight/.test(t),
@@ -414,13 +752,18 @@ head('B2 · honest states');
   allErrs.push(...errs); await page.close(); }
 { publish({ live: { ...VT, trackFrom: '2026-11-02' } });
   const { page, errs } = await pageAs('vtAgent');
+  await toProgress(page);   // spec 076: the score is on My Progress
   ok(/This business month's figures start on Mon 2 Nov, the day after the first upload/.test(await txt(page)), 'the month began before the first upload (no opening book): the note says what it means');
   allErrs.push(...errs); await page.close(); }
 { const DEC = ENG.digest(ENG.model(ENG.emptyBook(), ROSTER, { cycleKey: 'cycle-2026-12', asOf: '2026-11-27' }), { updatedAt: '2026-11-26T06:00:00Z' });
   publish({ live: DEC });
   const { page, errs } = await pageAs('vtAgent');
+  await toProgress(page);   // spec 076: the score is on My Progress
   const t = await txt(page);
   ok(DEC.empty === true && /No December 2026 figures yet/.test(t) && !(await page.$('.pg-score')), 'the empty month: "No December 2026 figures yet", no score', t.slice(0, 200));
+  /* spec 076 review: on the first days of a business month My Progress still carries what VAS always shows there — who
+     you are, your help requests (an open one must still be closable) and your coaching */
+  ok(/CB9101/.test(t) && /Your help requests/.test(t) && /Your support and coaching/.test(t), 'spec 076: an empty month\'s My Progress still shows who you are, your help requests and your coaching', t.slice(0, 300));
   const fin = await page.$('[data-vtcycle="cycle-2026-11"]');
   ok(!!fin && /November 2026 \(final\)/.test(await fin.innerText()), '…with a "November 2026 (final)" link');
   if (fin) { await fin.click(); await settle(page); }
@@ -439,6 +782,24 @@ publish();
   await page.click('button[data-vtcb="CB9101"]'); await settle(page);
   const ov = await txt(page, '#vtOv');
   ok(/Agent rating/.test(ov) && ov.includes(nf(VT.agents.find((a) => a.code === 'CB9101').rating.adj, 1)) && !/Ask Leader/.test(ov), 'Open VT card: the agent\'s VT card (no "Ask" button on a leader\'s view)', ov.slice(0, 120));
+  /* spec 076 US4: moving the agent's score to My Progress leaves the leader's view as it was — Today block + score in one
+     overlay, no help button, not the agent's help requests */
+  ok(await page.evaluate(() => { const o = document.getElementById('vtOv'); return !!o && !!o.querySelector('.vt-tiles') && !!o.querySelector('[data-vt="card"]') && !o.querySelector('[data-vthelp]'); })
+    && !/Your help requests/.test(ov), 'spec 076: the leader\'s overlay still holds the Today tiles and the score, with no help button and no help requests');
+  /* spec 075 US4 (T031): the leader sees the agent's Today block too — the same figures and verdicts the agent sees,
+     worded about the agent, with no ask button, no drill-down tap and no commission link (those are the agent's) */
+  {
+    const L = await page.evaluate(() => { const o = document.getElementById('vtOv'); if (!o) return null;
+      return { today: !!o.querySelector('.vt-today'), pills: [...o.querySelectorAll('.vt-tiles .ac-tile .pill')].map((x) => x.textContent.trim()),
+        ask: o.querySelectorAll('[data-vtask], [data-vthelp]').length, tap: o.querySelectorAll('.vt-tiles .ac-tile[data-drill]').length,
+        ptr: !!o.querySelector('[data-vtview="calc"]'), t: o.innerText.replace(/\s+/g, ' ') }; });
+    const want = (VT.agents.find((a) => a.code === 'CB9101').today.tiles || []).map((t) => ({ pass: 'ON TRACK', watch: 'WATCH', focus: 'FOCUS', none: 'NO DATA', shown: 'NOT SCORED' })[t.status]);
+    ok(!!L && L.today, 'the leader\'s view of a VT agent shows the agent\'s Today block above the card');
+    ok(!!L && JSON.stringify(L.pills) === JSON.stringify(want), '…with the agent\'s own verdicts, tile for tile', L && L.pills.join(','));
+    ok(!!L && L.ask === 0 && L.tap === 0 && !L.ptr, '…and no ask button, no drill-down tap, no commission link (they are the agent\'s)', L && JSON.stringify([L.ask, L.tap, L.ptr]));
+    ok(!!L && !/you need about|Your last session|your daily target/.test(L.t) && /they need about|their daily target|Their last session/.test(L.t),
+      '…worded about the agent ("they" / "their"), never "you"', L && L.t.slice(0, 260));
+  }
   await page.evaluate(() => document.getElementById('vtOv').remove());
   const navs = await page.evaluate(() => { VIEW = 'mtd_team'; render(); return [...document.querySelectorAll('[data-report]')].map((b) => b.textContent); });
   ok(['VT Month to date', 'VT Weekly', 'VT Daily'].every((x) => navs.includes(x)) && navs.includes('Month to date'), 'Reports: the VAS tabs AND VT Month to date / VT Weekly / VT Daily', navs.join(','));
@@ -477,6 +838,12 @@ head('B5 · the campaign manager');
   ok(/Unmatched sellers \(1\)/.test(t) && !/nobody on the list/i.test(t), 'unmatched sellers: the count, never the names');
   const rows = await page.evaluate(() => document.querySelectorAll('table.vt-rep tbody tr').length);
   ok(rows === VT.agents.length + VT.tlAgg.length + 2, 'every VT agent, each team total, unmatched and the floor total', rows);
+  /* spec 076 US4: the manager opening a VT agent gets the same overlay a leader does */
+  await page.evaluate(() => { const b = document.querySelector('table.vt-rep button[data-vtcb="CB9101"]'); if (b) b.click(); });
+  await page.waitForFunction(() => { const o = document.getElementById('vtOv'); return o && o.querySelector('[data-vt="card"]'); }, null, { timeout: 15000 }).catch(() => {});
+  { const m = await page.evaluate(() => { const o = document.getElementById('vtOv'); return o ? { tiles: !!o.querySelector('.vt-tiles'), card: !!o.querySelector('[data-vt="card"]'), ask: !!o.querySelector('[data-vthelp]'), help: /Your help requests/.test(o.innerText) } : null; });
+    ok(m && m.tiles && m.card && !m.ask && !m.help, 'spec 076: the manager\'s overlay for a VT agent — Today tiles and the score, no help button, no help requests', JSON.stringify(m)); }
+  await page.evaluate(() => { const o = document.getElementById('vtOv'); if (o) o.remove(); });
   await page.screenshot({ path: path.join(SHOTS, 'vt-cm-view.png'), fullPage: true });
   await page.evaluate(() => { VIEW = 'cm_vt_weekly'; render(); }); await settle(page);
   ok(await page.$('table.vt-rep[data-vtrep="weekly"]') !== null, 'the Weekly sub-tab renders');

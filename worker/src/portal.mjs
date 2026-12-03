@@ -374,6 +374,23 @@ function periodOf(per, digest, nowMs) {
  * behaviour for everyone else. index.mjs hands in `getAssist(digest)` (assist.mjs must not be imported here — it
  * imports authorise from this file, and a cycle fails at parse); it answers the register body or {error}.
  */
+/* THE VT AGENT'S LINKS AND COACHING (Spec Kit 076, 2026-12-03 — owner: "VT agent analytics tabs must be the same as vas
+   agent analytics tabs"). The VAS agent answer adds the Links list and the agent's own coaching in overview()'s agent
+   branch; vtAgentOverview() returns before that branch, so a VT agent's My Progress had no coaching card and their Links
+   tab nothing to show. Added HERE, not in vt.mjs: vt.mjs must not import this file (the cycle above), and coachingFor needs
+   env. Same reads, same rules as the VAS branch: the caller's OWN row only, no leader flag (an agent reads their own
+   sessions), a Hub failure travels as coaching.error and the answer stays 200. */
+async function withVtAgentExtras(env, DB, vt) {
+  if (!vt || vt.status !== 200 || !vt.body || vt.body.scorecard !== 'vt') return vt;
+  const b = vt.body;
+  let links = [];
+  try { const lr = await DB.select('rules?key=eq.' + encodeURIComponent('kv:agent-links') + '&select=value'); links = (lr && lr[0] && lr[0].value && lr[0].value.items) || []; } catch (e) { links = []; }
+  /* digest: only the agent's own team leader's name, so "coached by your team leader" reads as on VAS (tlContext) */
+  const coaching = await coachingFor(env, DB, [{ code: b.cb, name: b.name }], { withSessions: true, period: b.period,
+    digest: { agents: [{ tl: (b.me && b.me.tl) || '' }] } });
+  return { ...vt, body: { ...b, links, coaching } };
+}
+
 export async function overviewRequest(env, DB, user, q, opts) {
   const { getAssist, nowMs = Date.now() } = opts || {};
   q = q || {};
@@ -387,7 +404,7 @@ export async function overviewRequest(env, DB, user, q, opts) {
        VT card's own history is /api/portal/vt/overview?cycle=. */
     const mq = String(q.month || '');
     const month = /^\d{4}-\d{2}$/.test(mq) ? mq : null;
-    if (user.role === 'agent' && !month) { const vt = await vtAgentOverview(DB, user); if (vt) return vt; }
+    if (user.role === 'agent' && !month) { const vt = await vtAgentOverview(DB, user); if (vt) return withVtAgentExtras(env, DB, vt); }
     const digest = await loadDigest(DB, month);
     if (!digest) return { status: 404, body: { error: month ? 'No figures were published for ' + month + '.' : 'Nothing has been published yet. Check again a little later.' } };
     const months = await listDigestMonths(DB);

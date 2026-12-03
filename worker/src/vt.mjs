@@ -327,19 +327,43 @@ export function vtScope(user, d, cmCtx) {
 const frame = (d) => ({ scorecard: 'vt', period: d.period, updatedAt: d.updatedAt || null, empty: d.empty === true || undefined,
   version: d.version, workingDays: d.workingDays, workingDaysElapsed: d.workingDaysElapsed, trackFrom: d.trackFrom || null,
   weeks: d.weeks || [], dates: d.dates || [], dayCols: d.dayCols || null, drivers: d.drivers || [], minima: d.minima || null,
-  gaps: d.gaps || null, budgets: d.budgets ? { cycle: d.budgets.cycle, fitment: d.budgets.fitment, missed: d.budgets.missed, hrsShare: d.budgets.hrsShare } : null });
+  gaps: d.gaps || null, budgets: d.budgets ? { cycle: d.budgets.cycle, fitment: d.budgets.fitment, missed: d.budgets.missed, hrsShare: d.budgets.hrsShare } : null,
+  /* the COMMISSION model for this business month. Agent Analytics loads vt-view.js and not the engine, so the model
+     has to travel or the Projected Commission page has nothing to price from; this frame is a whitelist, so leaving
+     it out is exactly how the page went blank. Brackets and percentages only — nobody is named in it. */
+  vtComm: d.vtComm || null });
 const portalFloor = (fl, staff) => {
   if (!fl) return null;
   if (staff || !fl.unmatched) return fl;
   const { names: _n, ...un } = fl.unmatched;   // the Salesforce spellings are staff material (plan §P)
   return { ...fl, unmatched: un };
 };
+/* TOP PERFORMERS ON THE CALCULATOR (spec 075), built exactly as the VAS list is (portal.mjs topPerformers — Nick,
+   2026-09-15: "the top performers … add that to the agent view", 2026-09-21: their OWN campaign's top 10). Colleagues
+   are NAMED here because that was asked for; the window stays bounded: only agents on the SAME commission sheet (like
+   for like — a Digital agent is never ranked against Predictive), only those with a fitment done, the top ten, no team
+   list and no leader name. Ranked by fitments done because that is what VT commission is paid on. A sort of the
+   published rows — no engine work in the Worker (FREE plan, 10 ms CPU). It travels as `vtTop`, never as the VAS `top`
+   key, for the same reason the VT model is `vtComm` and not `comm`: the two shapes must never be read for each other. */
+const VT_TOP_N = 10;
+export function vtTopPerformers(d, row) {
+  const plan = row && row.commPlan;
+  if (!plan) return null;
+  const fit = (a) => +((a && a.mtd) || {}).fitDone || 0, sal = (a) => +((a && a.mtd) || {}).current || 0;
+  const pool = (d.agents || []).filter((a) => a && a.code && a.commPlan === plan && fit(a) > 0)
+    .sort((x, y) => fit(y) - fit(x) || sal(y) - sal(x));
+  if (!pool.length) return null;
+  const me = normCode(row.code), mine = pool.findIndex((a) => normCode(a.code) === me);
+  return { plan, n: pool.length, myPos: mine >= 0 ? mine + 1 : null, basis: 'fitments done, business month to date',
+    floor: pool.slice(0, VT_TOP_N).map((a, i) => ({ pos: i + 1, name: a.name || a.code, sub: a.sub || '', fitments: fit(a), sales: sal(a), me: normCode(a.code) === me })) };
+}
 /* one agent's page: their row, their team leader's name, and for a scheduler the team's scheduling speed as context */
 function agentBody(d, row, extra) {
   const tl = (d.tlAgg || []).find((t) => t && row && normCode(t.tlCode) === normCode(row.tlCode)) || null;
   const sched = !!(row && row.rating && row.rating.why === 'scheduling');
   const teamHrs = sched && tl ? { tl: tl.tl, hrsAhead: tl.hrsAhead || null } : null;
-  return { ...frame(d), ...extra, scope: extra.scope || 'agent', me: row, team: row ? row.tl || '' : '', teamHrs };
+  const vtTop = vtTopPerformers(d, row);
+  return { ...frame(d), ...extra, scope: extra.scope || 'agent', me: row, team: row ? row.tl || '' : '', teamHrs, ...(vtTop ? { vtTop } : {}) };
 }
 function teamBody(d, s, user) {
   const staff = !!s.staff, codes = s.codes, wide = staff || s.scope === 'campaign';

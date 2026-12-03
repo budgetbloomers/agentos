@@ -165,6 +165,11 @@ console.log('\n== 4. no rule literal outside VT_RULES ==');
 function stripBlocks(src) {
   return src
     .replace(/\/\* @vt-rules start \*\/[\s\S]*?\/\* @vt-rules end \*\//, '')
+    /* the COMMISSION model is a separate document with its own review cycle (as COMM_RULES is beside MTD_RULES on the
+       VAS side) and its own drift guard — verify-comm-model.mjs §8 reads every figure off the workbook's cells. Its
+       fitment percentages deliberately differ from the scoring budget, so it gets its own delimited block rather than
+       living inside VT_RULES. The marker check below stops the block being widened to smuggle a loose literal in. */
+    .replace(/\/\* @vt-comm start[\s\S]*?\/\* @vt-comm end \*\//, '')
     .replace(/\/\* @mirror:sa-holidays start[\s\S]*?\/\* @mirror:sa-holidays end \*\//, '')
     .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
 }
@@ -176,6 +181,17 @@ function literalHits(file) {
 const src = fs.readFileSync(ENGINE, 'utf8');
 ok('vt-engine.js delimits VT_RULES with @vt-rules markers', /\/\* @vt-rules start \*\/[\s\S]*\/\* @vt-rules end \*\//.test(src));
 { const hits = literalHits(ENGINE); ok('vt-engine.js has no rule literal outside VT_RULES', hits.length === 0, hits.join(', ')); }
+/* the commission block is delimited and holds nothing but the model: if it ever stretched past its own constant it
+   would become a hiding place for the very literals this section exists to catch. */
+{
+  const m = src.match(/\/\* @vt-comm start[\s\S]*?\/\* @vt-comm end \*\//);
+  ok('vt-engine.js delimits the commission model with @vt-comm markers', !!m);
+  ok('…and that block declares VT_COMM_RULES and nothing else',
+    !!m && /var VT_COMM_RULES *= *\{/.test(m[0]) && (m[0].match(/^\s*(var|let|const|function)\s/gm) || []).length === 1,
+    m ? (m[0].match(/^\s*(var|let|const|function)\s+\w+/gm) || []).join(', ') : '');
+  ok('…and VTEngine exposes it beside vtCommPlan, so the page never carries the model',
+    /VT_COMM_RULES: *VT_COMM_RULES/.test(src) && /vtCommPlan: *vtCommPlan/.test(src));
+}
 const VIEW = path.join(REPO, 'agent', 'vt-view.js');
 if (fs.existsSync(VIEW)) { const hits = literalHits(VIEW); ok('agent/vt-view.js has no rule literal', hits.length === 0, hits.join(', ')); }
 else console.log('  note agent/vt-view.js not built yet (Phase E) — its literal check runs once it exists');

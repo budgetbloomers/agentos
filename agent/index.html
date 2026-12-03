@@ -8256,7 +8256,10 @@ function trackHTML(){
     +'<p class="why">Your target for the days worked so far ('+esc(prettyPeriod())+'), and how close you are to it. Today’s sales are not in yet.</p>'
     +'<div class="prog"><div class="top"><b>'+num(ME.sales)+' of '+num(ME.target,ME.target%1?1:0)+' sales</b>'
     +'<span>'+(p==null?'':pct(p,0)+' of target')+'</span></div>'
-    +'<div class="track"><i style="width:'+bar.toFixed(1)+'%;background:'+(p>=1?'var(--green)':'var(--grad)')+'"></i></div>'
+    /* the fill is `col`, worked out above and, until 2026-12-02, never used: the bar was painted with a gradient colour
+       token defined nowhere since the suite moved to one light skin, so every agent below target saw an EMPTY bar
+       (verify-agent-analytics now fails on any undefined colour token) */
+    +'<div class="track"><i style="width:'+bar.toFixed(1)+'%;background:'+col+'"></i></div>'
     +'<div class="verdict '+cls+'">'+esc(v)+'</div></div></div>';
 }
 
