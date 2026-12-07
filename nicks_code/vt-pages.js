@@ -277,7 +277,7 @@ function showReceipt(r) {
 }
 /* the three VT cards: their own group under the VAS slots, so the VAS cards (and their layout guard) are unchanged */
 function slotsHtml() {
-  var cards = [['vtBiFitted', 'The daily BI Active Fitted export. Only the Vehicle Tracking lines are kept (Unit Type BEAME, MXV or Matrix Vision); every VAS line and every customer field stays in this browser. It never touches VAS money.'],
+  var cards = [['vtBiFitted', 'The daily BI Active export (BI Active ddmmyy.xlsx). Only the Vehicle Tracking lines are kept (Unit Type BEAME, MXV or Matrix Vision); every VAS line and every customer field stays in this browser. It never touches VAS money.'],
     ['vtSchedMissed', 'The daily Scheduled & Missed export: open fitment bookings and missed appointments. Mobile numbers, registrations and chassis numbers are dropped before anything is sent.'],
     ['vtSchedulers', 'The Schedulers Data sheet of the master VT report: the scheduler, the GWP and the true sale date for every case. Upload it whenever the master is updated — it may be re-uploaded as often as you like. It never changes a status: the daily exports decide those, and where the sheet disagrees the receipt says so. Load it after the first two daily files — it can only add to cases that are already in the book.']];
   return '<div class="card mt" id="vtStation"><div class="cardhead"><div><h3>Vehicle Tracking</h3><div class="sub">Vehicle Tracking files keep their own case book. They never change a VAS figure.</div></div></div>'
@@ -326,17 +326,10 @@ async function ingest(name, buf, hash, expected, found, opts) {
       + (parsed.duplicates.length > 5 ? ', …' : '') + '). One row is one case, so nothing was sent. Fix the sheet and drop it again.');
     var ex = eng.extractDate(name, sastToday(opts.now)), cyc = eng.periods.cycleOf(ex.date), nCases = Object.keys(parsed.cases).length;
     var warnings = ex.assumed ? ['extract date assumed (' + ex.date + '): the file name carries no ddmmyy date'] : [];
-    /* THE VT BI EXPORT IS "BI ACTIVE FITTED" (task C1, 30 Nov 2026: the VAS "BI Active 281126.xlsx" — byte-for-byte the VAS
-       station's file — was dropped on this slot and loaded as Vehicle Tracking behind a fading toast; the owner confirmed the
-       VT export is the BI Active Fitted one). A BI file whose name does not say so is held and the uploader asked; it loads
-       only once they confirm, and the receipt says it was confirmed. Its own acknowledgement (nameAck), so the thin-pull
-       question can still follow. */
-    if (kind === 'vtBiFitted' && !eng.isBiFittedName(name) && !opts.nameAck) {
-      root.__vtQuietRetry = function () { banner(null); return ingest(name, buf, hash, expected, found, Object.assign({}, opts, { nameAck: true })); };
-      return fail('"' + name + '" does not say "Fitted" in its name. The Vehicle Tracking BI file is the BI Active Fitted export; the VAS BI Active export has the same columns and must be loaded in VAS Analytics, not here. Nothing was sent.',
-        '<button type="button" class="btn small" onclick="VTStation.retryQuiet()">Yes, it is the Vehicle Tracking BI Active Fitted export — load it</button>');
-    }
-    if (kind === 'vtBiFitted' && !eng.isBiFittedName(name)) warnings.push('Loaded after the uploader confirmed it is the BI Active Fitted export although its name does not say "Fitted".');
+    /* (task C1, 30 Nov 2026, held a BI file not named "Fitted" and asked; RETIRED by spec 079.) SPEC 079 (owner, 2026-12-07: "make it not ask about Fitted for BI Active"). The Vehicle Tracking BI file IS the daily
+       "BI Active ddmmyy.xlsx" export, so the 30 Nov question ("does not say Fitted … load it?") is gone: a BI file that
+       reaches this intake was dropped on the VT BI slot or inside the Vehicle Tracking station, and that is the uploader's
+       declaration. The VAS station still files "BI Active" as VAS money and still refuses a "Fitted" name (index.html). */
     /* spec 072 U-6: no exemption any more - the Schedulers Data file takes the thin-pull guard like the daily files
        (its case count only grows), with the same genuine-quiet-day acknowledgement button where one applies. */
     {

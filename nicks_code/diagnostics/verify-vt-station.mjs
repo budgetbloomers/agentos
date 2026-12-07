@@ -185,34 +185,26 @@ try {
   const cm = W.log.filter((x) => x.p === '/api/vt/upload/commit').pop();
   ok(!!cm && (cm.body.p_warnings || []).some((w) => /confirmed/.test(w)), 'confirmed → committed, and the confirmation rides on the receipt\'s warnings', cm && JSON.stringify(cm.body.p_warnings));
 
-  head('S4c · a BI file not named "Fitted" on the VT slot is asked about, not loaded (task C1)');
-  /* 30 Nov 2026: the VAS "BI Active 281126.xlsx" (byte-for-byte the VAS station's file) was dropped on the VT BI slot and
-     loaded as Vehicle Tracking with only a heads-up toast; the owner confirmed the VT export is "BI Active Fitted". */
+  head('S4c · a BI file named "BI Active" (no "Fitted") on the VT slot loads with no question (spec 079)');
+  /* 30 Nov 2026 (task C1) held such a file and asked; the owner, 7 Dec 2026: "make it not ask about Fitted for BI Active" —
+     the VT BI file IS the daily "BI Active ddmmyy.xlsx". The slot is the declaration; the receipt carries no name warning. */
   await dismiss(); resetWorker(); W.log = [];
   const r4c = await drop('BI Active 101126.xlsx', xlsxBytes(biFile([{ cn: 90000041 }, { cn: 90000042 }])), 'vtBiFitted');
-  ok(/does not say .?Fitted/.test(r4c.banner) && /BI Active Fitted/.test(r4c.banner) && /Yes, it is the Vehicle Tracking BI Active Fitted export/.test(r4c.banner) && calls('/api/vt/upload/begin') === 0,
-    'held with the reason and a confirm button — nothing begun', JSON.stringify({ banner: r4c.banner, toasts: r4c.toasts, last: r4c.last, log: W.log.map((x) => x.p) }).slice(0, 700));
-  await page.evaluate(() => window.VTStation.retryQuiet());
-  await page.waitForFunction(() => (window.__vtReceipts || [])[0] && /Fitted/.test(JSON.stringify(window.__vtReceipts[0])), null, { timeout: 20000 }).catch(() => {});
   const cmc = W.log.filter((x) => x.p === '/api/vt/upload/commit').pop();
-  ok(!!cmc && (cmc.body.p_warnings || []).some((w) => /confirmed/.test(w) && /Fitted/.test(w)), 'confirmed → committed, and the receipt says the uploader confirmed a file not named Fitted', cmc && JSON.stringify(cmc.body.p_warnings));
+  ok(!/does not say .?Fitted/.test(r4c.banner || '') && !(r4c.toasts || []).some((t) => /does not say .?Fitted/.test(t)), 'no "does not say Fitted" question', JSON.stringify({ banner: r4c.banner, toasts: r4c.toasts }).slice(0, 500));
+  ok(!!cmc && !(cmc.body.p_warnings || []).some((w) => /Fitted/.test(w)), 'committed at once, and the receipt carries no name warning', cmc && JSON.stringify(cmc.body.p_warnings));
 
-  head('S4d · BOTH questions: not named Fitted AND far below last month — asked in turn, each confirmation kept');
+  head('S4d · "BI Active" AND far below last month — only the size question is asked (spec 079)');
   await dismiss(); resetWorker(); W.log = [];
   W.uploads.push({ id: 901, sha256: 'e'.repeat(64), kind: 'bi_fitted', file_name: 'BI Active Fitted 201026.xlsx', extract_on: '2026-10-20', cycle_key: 'cycle-2026-10', state: 'committed', counts: { cases: 1104 }, committed_at: '2026-10-20T08:00:00Z' });
   const q1 = await drop('BI Active 101126.xlsx', xlsxBytes(biFile([{ cn: 90000051 }, { cn: 90000052 }])), 'vtBiFitted');
-  ok(/does not say .?Fitted/.test(q1.banner) && calls('/api/vt/upload/begin') === 0, 'first question: the name — nothing begun', q1.banner);
-  await page.evaluate(() => window.VTStation.retryQuiet());
-  await page.waitForFunction(() => /first BI file of the business month/.test((document.getElementById('vtBanner') || {}).innerText || ''), null, { timeout: 15000 }).catch(() => {});
-  const q2 = await page.evaluate(() => (document.getElementById('vtBanner') || {}).innerText || '');
-  ok(/first BI file of the business month/.test(q2) && /Yes, it is the BI Active Fitted export — load it/.test(q2) && calls('/api/vt/upload/begin') === 0,
-    'second question: the size against last month (its own button) — still nothing begun; the name confirmation did not skip it', q2);
+  ok(!/does not say .?Fitted/.test(q1.banner) && /first BI file of the business month/.test(q1.banner) && calls('/api/vt/upload/begin') === 0, 'the one question is the size against last month — nothing begun', q1.banner);
   await page.evaluate(() => window.VTStation.retryQuiet());
   await page.waitForFunction(() => (window.__vtReceipts || [])[0] && /90000051|confirmed/.test(JSON.stringify(window.__vtReceipts[0])), null, { timeout: 20000 }).catch(() => {});
   const cmd = W.log.filter((x) => x.p === '/api/vt/upload/commit').pop();
   const ws = (cmd && cmd.body.p_warnings) || [];
-  ok(!!cmd && ws.some((w) => /does not say "Fitted"/.test(w)) && ws.some((w) => /first BI file of the business month/.test(w)),
-    'after both confirmations it commits, and the receipt carries BOTH confirmations (the name one survived the second retry)', JSON.stringify(ws));
+  ok(!!cmd && !ws.some((w) => /does not say "Fitted"/.test(w)) && ws.some((w) => /first BI file of the business month/.test(w)),
+    'after the one confirmation it commits; the receipt carries the size confirmation and no name one', JSON.stringify(ws));
 
   head('S5 · thin S&M and the quiet-day tick');
   await dismiss(); resetWorker(); W.log = [];

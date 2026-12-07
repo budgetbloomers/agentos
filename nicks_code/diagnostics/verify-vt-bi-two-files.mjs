@@ -204,13 +204,12 @@ try {
     await vtDrop('B2 · "BI Active Fitted 231126.xlsx" in a bulk drop (no slot, VAS app)', [['BI Active Fitted 231126.xlsx', BI]], null, { vt: 1, noHeadsUp: true });
     await vtDrop('C  · "BI Active Fitted 231126.xlsx" on the VAS BI slot → refused', [['BI Active Fitted 231126.xlsx', BI]], 'bi',
       { vt: 0, toast: /"BI Active Fitted 231126\.xlsx" is the Vehicle Tracking file \(BI Active Fitted\)\. Load it in Vehicle Tracking → Upload Station\. Nothing was loaded into VAS\./ });
-    /* task C1 (30 Nov 2026): a file not named Fitted on the VT slot is HELD and asked about — never loaded behind a toast */
-    await vtDrop('D1 · "VT export 231126.xlsx" (no "Fitted") on the VT BI slot → held, asked, nothing sent', [['VT export 231126.xlsx', BI]], 'vtBiFitted',
-      { vt: 1, commits: 0, toast: /"VT export 231126\.xlsx" does not say "Fitted" in its name\. The Vehicle Tracking BI file is the BI Active Fitted export.*Nothing was sent/ });
+    /* spec 079 (owner 2026-12-07: "make it not ask about Fitted for BI Active"): a file not named Fitted on the VT slot loads, no question */
+    await vtDrop('D1 · "VT export 231126.xlsx" (no "Fitted") on the VT BI slot → loads, no question (spec 079)', [['VT export 231126.xlsx', BI]], 'vtBiFitted', { vt: 1, noHeadsUp: true });
     await st.page.evaluate(() => { window.VTApp.go(true); });
     ok(await st.page.evaluate(() => window.VTApp.on()), 'inside the Vehicle Tracking app');
     await vtDrop('B3 · "BI Active Fitted 231126.xlsx" with no slot inside the Vehicle Tracking app', [['BI Active Fitted 231126.xlsx', BI]], null, { vt: 1, noHeadsUp: true });
-    await vtDrop('D2 · "BI Active 231126.xlsx" with no slot inside the Vehicle Tracking app → held, asked, nothing sent', [['BI Active 231126.xlsx', BI]], null, { vt: 1, commits: 0, toast: /does not say "Fitted".*Nothing was sent/ });
+    await vtDrop('D2 · "BI Active 231126.xlsx" with no slot inside the Vehicle Tracking app → loads, no question (spec 079)', [['BI Active 231126.xlsx', BI]], null, { vt: 1, noHeadsUp: true });
     ok(!st.errs.length, 'no page errors', st.errs.join(' ; '));
     await st.page.close();
   }
@@ -237,7 +236,7 @@ try {
     r = await again('vtBiFitted', false);
     ok(r.vt === 1, 'H2 · on the VT BI slot it reaches the Vehicle Tracking intake', r.vt);
     ok(!r.toasts.some((t) => /already uploaded/.test(t)), 'H2 · no "already uploaded" from the VAS registry', r.toasts.join(' | '));
-    ok(r.toasts.some((t) => /does not say "Fitted"/.test(t)), 'H2 · VT asks about the name, as for any BI file not named Fitted', r.toasts.join(' | '));
+    ok(!r.toasts.some((t) => /does not say "Fitted"/.test(t)), 'H2 · no question about the name (spec 079)', r.toasts.join(' | '));
     ok(JSON.stringify(r.files) === JSON.stringify(filesBefore) && r.spy.save === 0 && r.spy.regFile === 0 && r.spy.archiveUpload === 0, 'H2 · the VAS registry is untouched and nothing VAS ran', JSON.stringify([r.files, r.spy]));
     r = await again(null, true);
     ok(r.vt === 1 && !r.toasts.some((t) => /already uploaded/.test(t)), 'H3 · with no slot inside the Vehicle Tracking app it reaches the VT intake too', r.vt + ' ' + r.toasts.join(' | '));
