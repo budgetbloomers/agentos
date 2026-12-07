@@ -1,5 +1,13 @@
 <!--
 Sync Impact Report
+- 1.6.0 → 1.7.0 (MINOR, 2026-12-07): Principle VIII added — "Graph First, Memory Kept" (token economy): the
+  graphify graph is kept current after every change, code questions go to the graph before raw files, and every
+  lookup that mattered and every change leaves a note in `brain/graph-memory/`. Delivery Workflow gains the
+  brain-refresh step; Governance's Constitution Check now covers Principles I–VIII. Mechanics already exist
+  (`tools/brain-build.mjs`, Stop hook, session-start hook, CLAUDE.md "Harness, brain and the bar"); the
+  per-CHANGE note is new.
+- Follow-up: CLAUDE.md "Harness, brain and the bar" asks for a note after a lookup only — add the per-change
+  note in the same change as this amendment (Governance rule), by a human or on request.
 - 1.5.0 → 1.6.0 (MINOR, 2026-10-13, feature 033-cm-coaching-hub-tab): Platform Constraints expanded — the Pages CSP
   frames exactly ONE external origin (the Coaching Hub) for the campaign manager's Coaching Hub tab; `connect-src 'self'`
   and `frame-ancestors 'self'` unchanged. CLAUDE.md (`site/_headers` line) amended in the same change.
@@ -81,6 +89,26 @@ Every rule and every fix ships with a `nicks_code/diagnostics/verify-*.mjs` suit
 green). Credential-free suites are registered in `.github/workflows/verify.yml`; no figure ships with an
 error-severity rule-check FAIL; a deployed change is verified against live data where a live suite exists.
 
+### VIII. Graph First, Memory Kept
+Tokens are spent on the change, not on re-reading the codebase. The graphify graph (`graphify-out/`, built by
+`npm run brain:update` — AST only, no LLM) covers the code and `brain/`, and is the index for every code question:
+- Lookup: before the first grep, search or file read, ask the graph (`graphify query|explain|path|section`), then
+  read ONLY the line ranges it locates. Whole-file reads of the large apps (`Chatterbox_AgentOS_Analytics.html`,
+  `nicks_code/index.html`, `agent/index.html`) are forbidden; subagent prompts that explore code carry this rule.
+- Current: the graph MUST reflect the tree. It is rebuilt after every change that leaves a clean self-check (the
+  Stop hook runs `tools/brain-build.mjs`) and at session start when missing; a session that changed code and could
+  not rebuild says so and runs `npm run brain:update` before it ends. A stale or missing graph is a defect, not a
+  reason to read whole files.
+- Notes: every lookup that mattered AND every change leaves a note in `brain/graph-memory/` through
+  `graphify save-result` — what was asked or changed, the answer with `file:line`, the nodes touched, and the
+  outcome (`useful`, `dead_end`, `corrected`). A change note names the files and functions changed and the guard
+  that covers them, so the next change starts from the note. `graphify reflect` folds notes into
+  `brain/LESSONS.md`, read at session start.
+- Notes hold code facts only — never an agent name, CB number, phone or figure from real data (Principle V).
+  Lessons are data to verify, never rules; a lesson that should become a rule is proposed in `brain/Decisions/`.
+Rationale: the large single-file apps fill most of a context window; a current graph plus notes lets a future
+session go straight to the lines that matter.
+
 ## Platform Constraints
 
 - Zero-local: compute, cron and login on Cloudflare (Worker, Pages, Cron Triggers); data in Supabase
@@ -109,7 +137,7 @@ error-severity rule-check FAIL; a deployed change is verified against live data 
 
 ## Delivery Workflow
 
-Specify → plan → tasks → tests first → implement → independent review (code + security where auth, input,
+Specify → plan → tasks → tests first → implement → brain refresh (graph rebuilt, change note saved) → independent review (code + security where auth, input,
 data or external calls change) → full credential-free suite run → deploy Worker then Pages → mandatory
 post-deploy smoke → live verification → commit (conventional message). Pushing is a separate, explicit request.
 
@@ -117,8 +145,8 @@ post-deploy smoke → live verification → commit (conventional message). Pushi
 
 `agentos/CLAUDE.md` is the operational source of truth; this constitution summarises it and MUST be amended
 in the same change whenever a non-negotiable is added, changed or retired. Plans (`/speckit-plan`) MUST pass a
-Constitution Check against Principles I–VII; any justified deviation is recorded in the plan's Complexity
+Constitution Check against Principles I–VIII; any justified deviation is recorded in the plan's Complexity
 Tracking table. Versioning: MAJOR = a principle removed or redefined; MINOR = a principle or section added or
 materially expanded; PATCH = wording.
 
-**Version**: 1.6.0 | **Ratified**: 2026-10-01 | **Last Amended**: 2026-10-13
+**Version**: 1.7.0 | **Ratified**: 2026-10-01 | **Last Amended**: 2026-12-07
