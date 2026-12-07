@@ -56,6 +56,8 @@ jobs:
           # verify-usage-030 (2026-10-11, spec 030): who asked — name, CB, team, TL / CM on every ask (migration-063 in PGlite)
           # verify-overload-031 (2026-10-11, spec 031): the VAS save is kept as it arrives (never unpacked by the Worker), the
           # guards still refuse, the Worker's own readers use the engine's summary, archives go straight to storage, one log line per heavy request
+          # verify-health-list (2026-12-07, spec 078): every alert listed with how long it has been active, routine ones snoozable
+          # until SAST midnight by a health recipient, outages never; firstSeen never forces a write; the two banner blocks identical
           # spec 014 (2026-10-07) system sweep: one suite per area — VAS, Ops, Agent Analytics+Wimpy, Worker, tick+tools
           for t in verify-agent-analytics verify-wimpy-removal verify-wimpy-service-drift verify-wimpy-board verify-session-name verify-kv-large-store verify-overload-031 verify-vas-sweep-014 verify-ops-sweep-014 verify-agent-sweep-014 verify-worker-sweep-014 verify-tick-014 verify-engine-rules verify-rule-constants verify-public-holidays verify-saturday-rule verify-leave-days verify-ops-leave \
                    verify-coaching-signature verify-coaching-drafts \
@@ -65,7 +67,8 @@ jobs:
                    verify-drill verify-campaign-moves verify-campaign-split verify-comm-model \
                    verify-attendance-format verify-upload-station-layout verify-digest-fence \
                    verify-cm-digest verify-coaching-wave verify-cm-signoff-worker verify-cm-view \
-                   verify-empty-month verify-referrals-schedule verify-coaching-attribution verify-live-month-page; do
+                   verify-empty-month verify-referrals-schedule verify-coaching-attribution verify-live-month-page \
+                   verify-health-list; do
             echo "== $t =="; node nicks_code/diagnostics/$t.mjs
           done
 

@@ -1,5 +1,8 @@
 <!--
 Sync Impact Report
+- 1.7.0 → 1.7.1 (PATCH, 2026-12-07, feature 078-health-alerts-breakdown): Principle VI clarified — every alert is
+  listed with its age; routine alerts are snoozable until SAST midnight, outages never. CLAUDE.md NN14(c) amended in
+  the same change.
 - 1.6.0 → 1.7.0 (MINOR, 2026-12-07): Principle VIII added — "Graph First, Memory Kept" (token economy): the
   graphify graph is kept current after every change, code questions go to the graph before raw files, and every
   lookup that mattered and every change leaves a note in `brain/graph-memory/`. Delivery Workflow gains the
@@ -81,7 +84,8 @@ are readable only by the session that owns them. (NN10, NN12, conventions)
 ### VI. Saves Are Acknowledged, Noticed and Recoverable
 Unsaved data is a STATE (banner, retry with backoff, `beforeunload` challenge), never a toast. Writes that two
 sessions can race use compare-and-set. The server watches for what did not arrive (sentinels, health alerts
-that clear themselves). Browser behaviour is proven in a real browser: a production deploy is not done until
+that clear themselves); a recipient sees every active alert with how long it has been active, and may snooze a
+routine one until SAST midnight — an outage alert is never hideable. Browser behaviour is proven in a real browser: a production deploy is not done until
 the post-deploy smoke (`verify-cors-headers --live`, `verify-live-save --live`) passes. (NN14)
 
 ### VII. Every Rule Has a Guard
@@ -149,4 +153,4 @@ Constitution Check against Principles I–VIII; any justified deviation is recor
 Tracking table. Versioning: MAJOR = a principle removed or redefined; MINOR = a principle or section added or
 materially expanded; PATCH = wording.
 
-**Version**: 1.7.0 | **Ratified**: 2026-10-01 | **Last Amended**: 2026-12-07
+**Version**: 1.7.1 | **Ratified**: 2026-10-01 | **Last Amended**: 2026-12-07

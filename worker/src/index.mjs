@@ -18,7 +18,7 @@ import { hubIdsOf, coachingList, coachingCreate, kpiList, kpiWrite, COACH_TABLES
 import { draftsGet, draftsPost } from './drafts.mjs';
 import { loadCmContext, eodMarkdown, cmOverviewBody, cmSettingsBody, cmSettingsApply, rosterTargets, listTargetGroups, listTargetGroupValues } from './campaign.mjs';
 import { syncAgentLogins, syncTeamLeaders, syncCampaigns, publishAgentList } from './provision.mjs';
-import { runHealthChecks, dailySnapshots, hygiene, logKvWrite } from './health.mjs';
+import { runHealthChecks, dailySnapshots, hygiene, logKvWrite, HEALTH_RECIPIENTS, SNOOZES_KEY, ALERTS_KEY, mergeSnoozes, snoozeRoute } from './health.mjs';
 import { kickRunner } from './runner.mjs';
 import { manifestAdd, reconcileManifest, sweepPendingUploads } from './manifest.mjs';
 import { assistCreate, assistList, assistDetail, assistAct } from './assist.mjs';
@@ -307,7 +307,7 @@ function cronKind(expr) {
   return 'unknown';
 }
 /* who sees the health banner (Nick, 2026-09-15) — `nick` is Nicholas's second admin login */
-const HEALTH_RECIPIENTS = new Set(['aarav', 'nicholas', 'nick', 'barry']);                              // a publish removing this many agents gets a review note (never a refusal)
+/* HEALTH_RECIPIENTS lives in health.mjs since spec 078 (the snooze route needs it too) */                              // a publish removing this many agents gets a review note (never a refusal)
 
 /* WHAT TRAVELS WITH THE ROSTER (2026-09-15). The Agent List names agents; two other things
    belong to the same record and are served beside it on every /api/roster answer:
@@ -1994,6 +1994,11 @@ export default {
         try { await DB.insert('save_failures', [row]); } catch (e) { /* the report must never fail the client's retry loop */ }
         return json({ ok: true });
       }
+      /* SNOOZE A ROUTINE ALERT UNTIL SAST MIDNIGHT (spec 078) — recipients only, decided in health.mjs snoozeRoute */
+      if (path === '/api/health/snooze' && req.method === 'POST') {
+        const sr = await snoozeRoute(DB, user, await req.json().catch(() => ({})), Date.now());
+        return json(sr.body, sr.status);
+      }
       if (path === '/api/kv' && req.method === 'GET') {
         const key = url.searchParams.get('key') || '';
         if (!kvKeyValid(key)) return json({ error: key ? 'invalid key: a plain name only (letters, digits . _ : -)' : 'key required' }, 400);   // W1, spec 014
@@ -2016,6 +2021,19 @@ export default {
         if (isVtDigestKey(key) && !vtDigestReadAllowed(user)) return json({ error: 'Not permitted.' }, 403);
         if (key === 'vas-state' && !url.searchParams.get('meta')) stampAppOpen(DB, ctx, 'vas');   // the PULSE boot
         else if (key === 'cb-config' && !url.searchParams.get('meta')) stampAppOpen(DB, ctx, 'ops');
+        /* A RECIPIENT'S ALERT LIST CARRIES THE SHARED SNOOZES (spec 078): ONE select for both rows, merged here so the page only
+           paints — snoozing never changes what the cron detects. Same shape and headers as the stored row otherwise. */
+        if (key === 'health-alerts' && !url.searchParams.get('meta')) {
+          const hr = await DB.select(`rules?key=in.(${encodeURIComponent(ALERTS_KEY + ',' + SNOOZES_KEY)})&select=key,value,updated_at`);
+          const ar = (hr || []).find((x) => x.key === ALERTS_KEY), sr = (hr || []).find((x) => x.key === SNOOZES_KEY);
+          if (!ar) return json({ found: false }, 404, { 'X-Cbx-Version': 'none' });
+          let v = {}, sn = {};
+          try { v = JSON.parse((ar.value && ar.value.data) || '{}'); } catch (e) {}
+          try { sn = JSON.parse((sr && sr.value && sr.value.data) || '{}'); } catch (e) {}
+          v.alerts = mergeSnoozes(v.alerts || [], sn, Date.now());
+          return new Response(JSON.stringify(v), { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8',
+            'X-Cbx-Version': (ar.updated_at || '') + '|' + ((sr && sr.updated_at) || '') } });
+        }
         const r = await DB.select(`rules?key=eq.${encodeURIComponent('kv:' + key)}&select=value,updated_at`);
         if (!r || !r.length) return json({ found: false }, 404, { 'X-Cbx-Version': 'none' });
         // meta mode: freshness beacon only — lets open tabs poll for other users'

@@ -18,3 +18,15 @@
 2. Open VAS Analytics → click the banner → every alert listed with "active since".
 3. Snooze one routine alert → banner recolours on every recipient's next poll (≤ 3 min); try an outage alert → refused in words.
 4. Post-deploy smoke: `verify-cors-headers --live`, `verify-live-save --live`.
+
+## Reading the alert list (for the four health recipients)
+
+1. The bar at the bottom of every page shows the most urgent alert and "(+N more)". Click it (or press Enter on it).
+2. The list shows every alert, red (critical) first, each with **active since** — the South African time it first
+   appeared and how long ago. An alert that cleared and came back starts a new clock.
+3. **Snooze until midnight** appears only on routine alerts (a file not yet uploaded, budgets not entered, a late
+   refresh). It quiets that alert for all four of you until 23:59 SAST, then it returns if still unfixed. A snoozed
+   alert stays in the list, greyed, saying who snoozed it. **Unsnooze** brings it straight back.
+4. Outage alerts (saves failing, uploads not persisting, the runner silent, a red nightly check, the wrong month on
+   the digest, the Agent List refused, a stuck large file, the database filling) have no Snooze — they stay until fixed.
+5. When everything left is snoozed the bar turns amber and says "N snoozed alerts — nothing needs action now".

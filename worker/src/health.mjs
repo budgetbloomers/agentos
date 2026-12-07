@@ -54,6 +54,72 @@ export async function probeHelpCenter(env) {
 const SAST_WORKING = (nowMs) => { const s = new Date(nowMs + 2 * HOUR); const h = s.getUTCHours(), w = s.getUTCDay(); return w >= 1 && w <= 5 && h >= 6 && h < 20; };
 const REACH_LABEL = { sales: 'Sales (BI Active cases)', calls: 'Calls (ViciDial)', attendance: 'Attendance register', qa: 'QA evaluations' };
 export const ALERTS_KEY = 'kv:health-alerts';
+/* THE HEALTH BANNER HAS FOUR READERS (Nick, 2026-09-15: "all these notifications must only be sent to aarav, nicholas and
+   barry"; 'nick' is Nicholas's second login). Moved here from index.mjs in spec 078 — the snooze route needs it too. */
+export const HEALTH_RECIPIENTS = new Set(['aarav', 'nicholas', 'nick', 'barry']);
+export const SNOOZES_KEY = 'kv:health-snoozes';   // spec 078: {"<alert id>": {by, at, until}} — shared by the health recipients
+/* THE ALERT LIST (Spec Kit 078, 2026-12-07 — Aarav: "a lot of red alerts … persistent, break down each one"). The banner
+   showed only the first alert and "(+N more)". Every alert now carries firstSeen (when it became active — `since` is
+   sometimes a tag, never a clock to show) and snoozable (decided HERE, painted by the page). A recipient may snooze a
+   ROUTINE alert until 23:59:59 SAST; an outage never. An id on neither list is not snoozable: a new alert stays loud
+   until somebody decides otherwise. Snoozing changes what is PAINTED, never what is detected — the cron never reads it. */
+export const SNOOZABLE = new Set(['source-stale', 'vt-upload-gap', 'vt-schedulers-stale', 'vt-budget-missing', 'referrals-slot-missed',
+  'coaching-stale', 'coaching-incomplete', 'agent-digest-stale', 'digest-behind-store', 'vas-state-stale', 'cb-config-stale',
+  'agent-list-review', 'vt-unmatched', 'wimpy-board', 'wimpy-hl-stuck', 'wimpy-hl-not-configured']);
+export const NEVER_SNOOZE = new Set(['uploads-not-persisting', 'saves-failing', 'runner-silent', 'verification-failed',
+  'agent-digest-wrong-month', 'agent-list-not-published', 'database-size', 'rake-stuck', 'scheduled-step-failing']);
+export const isSnoozable = (id) => SNOOZABLE.has(id) && !NEVER_SNOOZE.has(id);
+/** Carry each still-active alert's firstSeen from the previous stored list; a new (or returning) alert starts now. Pure. */
+export function carryFirstSeen(prevAlerts, alerts, nowIso) {
+  const seen = new Map((prevAlerts || []).filter((a) => a && a.id && a.firstSeen).map((a) => [a.id, a.firstSeen]));
+  return (alerts || []).map((a) => ({ ...a, firstSeen: seen.get(a.id) || nowIso, snoozable: isSnoozable(a.id) }));
+}
+/** 23:59:59 SAST of the SAST day `atMs` falls in, as ISO (UTC). SAST is UTC+2, no DST. */
+export function snoozeUntil(atMs) {
+  const day = new Date(atMs + 2 * HOUR).toISOString().slice(0, 10);
+  return new Date(Date.parse(day + 'T23:59:59.000Z') - 2 * HOUR).toISOString();
+}
+const liveSnoozes = (snoozes, nowMs) => Object.fromEntries(Object.entries(snoozes && typeof snoozes === 'object' ? snoozes : {})
+  .filter(([id, v]) => v && isSnoozable(id) && Date.parse(v.until) > nowMs));
+/** Attach {by, until} to every alert with an unexpired snooze; outage alerts are never snoozed. Pure. */
+export function mergeSnoozes(alerts, snoozes, nowMs) {
+  const live = liveSnoozes(snoozes, nowMs);
+  return (alerts || []).map((a) => live[a.id] ? { ...a, snoozed: { by: live[a.id].by, until: live[a.id].until } } : a);
+}
+const parseSmall = (v) => { try { return v && typeof v.data === 'string' ? JSON.parse(v.data) : (v && typeof v === 'object' ? v : {}); } catch (e) { return {}; } };
+/**
+ * POST /api/health/snooze — {id} snoozes until SAST midnight, {id, undo:true} clears. Recipients only; `by` comes from the
+ * session, never the body; compare-and-set on the row's updated_at; expired entries pruned on every write.
+ * @returns {{status:number, body:object}}
+ */
+export async function snoozeRoute(DB, user, body, nowMs, recipients = HEALTH_RECIPIENTS) {
+  const who = String((user && user.username) || '').toLowerCase();
+  if (!recipients.has(who)) return { status: 403, body: { error: 'Not permitted.' } };
+  const id = String((body && body.id) || '');
+  if (!/^[a-z0-9-]{1,60}$/.test(id)) return { status: 400, body: { error: 'Which alert? (id missing or not an alert id)' } };
+  if (!isSnoozable(id)) return { status: 409, body: { error: 'This alert cannot be snoozed: ' + (NEVER_SNOOZE.has(id)
+    ? 'it means something is broken right now, so it stays until it is fixed.' : 'nobody has decided it is routine.') } };
+  const rows = await DB.select(`rules?key=eq.${encodeURIComponent(SNOOZES_KEY)}&select=value,updated_at`);
+  const row = rows && rows[0];
+  const next = liveSnoozes(row ? parseSmall(row.value) : {}, nowMs);
+  if (body.undo) delete next[id];
+  else next[id] = { by: who, at: new Date(nowMs).toISOString(), until: snoozeUntil(nowMs) };
+  const stamp = new Date(Math.max(nowMs, row ? Date.parse(row.updated_at) + 1 : 0)).toISOString();
+  const value = { data: JSON.stringify(next) };
+  if (!row) {
+    try { await DB.insert('rules', [{ key: SNOOZES_KEY, value, updated_by: who, updated_at: stamp }], false); }
+    catch (e) { const again = await DB.select(`rules?key=eq.${encodeURIComponent(SNOOZES_KEY)}&select=value`);
+      return { status: 409, body: { error: 'changed', snoozes: liveSnoozes(again && again[0] ? parseSmall(again[0].value) : {}, nowMs) } }; }
+    return { status: 200, body: { ok: true, snoozes: next } };
+  }
+  const won = await DB.updateReturning(`rules?key=eq.${encodeURIComponent(SNOOZES_KEY)}&updated_at=eq.${encodeURIComponent(row.updated_at)}`,
+    { value, updated_by: who, updated_at: stamp });
+  if (!won || !won.length) {
+    const again = await DB.select(`rules?key=eq.${encodeURIComponent(SNOOZES_KEY)}&select=value`);
+    return { status: 409, body: { error: 'changed', snoozes: liveSnoozes(again && again[0] ? parseSmall(again[0].value) : {}, nowMs) } };
+  }
+  return { status: 200, body: { ok: true, snoozes: next } };
+}
 export const SIZE_KEY = 'kv:db-size-history';   // one database-size sample per SAST day (stability plan, 2026-10-26)
 const REFERRAL_SLOTS = [8, 14];                          // SAST hours the local tick pulls referrals (spec 002 C3)
 
@@ -284,12 +350,12 @@ export function evaluateFreshness(t) {
     alerts.push({ id: 'help-center-unreachable', severity: 'critical',
       message: 'HighLevel is refusing the Help Center (' + (t.helpCenter.status ? 'HTTP ' + t.helpCenter.status + ': ' : '') + String(t.helpCenter.error || '').slice(0, 100)
         + ') — agents asking their team leader and team leaders asking the campaign manager get an error until this clears. Check the HL_HELP_API_KEY secret and the location in HighLevel.',
-      since: new Date(now).toISOString() });
+      since: 'help-center' });   // a TAG, not now (spec 078): a timestamp of now rewrote kv:health-alerts every tick; firstSeen carries the time
   } else if (t.helpCenter && t.helpCenter.ok && (!t.helpCenter.help || !t.helpCenter.assist)) {
     alerts.push({ id: 'help-center-pipeline-missing', severity: 'warning',
       message: 'The HighLevel location is missing the ' + [!t.helpCenter.help && '"Agent Help Center"', !t.helpCenter.assist && '"Campaign Assistance"'].filter(Boolean).join(' and ')
         + ' pipeline — the next request re-creates it, but any open requests it held are gone from the dashboards.',
-      since: new Date(now).toISOString() });
+      since: 'help-center' });
   }
   { const relay = t.jobs && t.jobs.steps && t.jobs.steps['ops-relay'];
     const relayAt = ms(relay && relay.ranAt), facts = ms(t.opsFactsAt);
@@ -686,7 +752,7 @@ export async function runHealthChecks(DB, opts = {}) {
      22 Sep it read a bare `env`, threw ReferenceError on every tick, and the whole sentinel
      (freshness, list refusal, integrity) was silent for a day. verify-roster-propagation caught it. */
   const helpCenter = await probeHelpCenter(opts.env);
-  const alerts = evaluateFreshness({
+  let alerts = evaluateFreshness({
     helpCenter, coachingAt, coachingIncomplete, referralsLog, wimpyHl, wimpyLedgerFailed, wimpyBoard, wimpyBoardExpected,
     manifestAt: at['kv:upload-manifest'], vasAt: at['kv:vas-state'], opsAt: at['kv:cb-config'],
     staffLoginRecent, now: Date.now(), digestMonth, digestAt, curMonth, integrity, opened, saveFailures, opsFactsAt, jobs, cadence, reach, expectedReach, kick, rake, roster, db: dbh, dbUnreadable, dbHistory, runnerExpected: !!opts.runnerExpected,
@@ -705,6 +771,7 @@ export async function runHealthChecks(DB, opts = {}) {
      After that first write, a healthy tick costs one select and no write; checked_at
      is only refreshed when something changes, so the row's updated_at going stale
      for days while alerts sit empty is itself the sign to look at the cron. */
+  alerts = carryFirstSeen(prevAlerts, alerts, new Date().toISOString());   // spec 078 — never part of `changed` below
   const neverWritten = !(prev && prev.length);
   /* the MESSAGE counts too (2026-09-08): a wording change — UTC → SAST — must reach the banner without waiting for an alert to come or go */
   let prevCadence = null;
