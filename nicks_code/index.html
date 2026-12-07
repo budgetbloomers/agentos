@@ -10229,7 +10229,16 @@ async function handleFilesNow(list, expected){
        after a rule change re-files it (the global Record-ID sweep moves rows, never
        copies), and re-uploading it with nothing changed still skips as before. */
     const basisStale=dup&&dup.type==='evals'&&dup.basis!==MTD_RULES.qa.dateField;
-    if(dup&&!basisStale&&dupStillLive(dup)){ skipped++; toast('Skipped '+f.name+' — already uploaded'+(dup.name!==f.name?' (as "'+dup.name+'")':''));
+    /* A FILE FOR VEHICLE TRACKING IS NOT A VAS DUPLICATE (owner, 2026-12-07: "I am uploading, and see it says already
+       uploaded" - "its in VT"). The daily "BI Active 061226.xlsx" was loaded in VAS at 08:33 and then dropped on the VT
+       slot: this VAS registry matched the bytes and skipped it before Vehicle Tracking ever saw it, although the VT book
+       had never had it. VT keeps its own receipts and its own duplicate check (VTStation.ingest), so a drop on a VT slot
+       or in the Vehicle Tracking station goes on - but only when its columns ARE a VT file (checked below); a VAS file
+       dropped there is still skipped exactly as before, and VAS's registry entry is never touched. */
+    const vtWanted=/^vt/.test(expected||'')||(typeof VTApp!=='undefined'&&typeof VTApp.on==='function'&&!!VTApp.on());
+    const vasDup=dup&&!basisStale&&dupStillLive(dup);
+    const skipVasDup=()=>{ skipped++; toast('Skipped '+f.name+' — already uploaded'+(dup.name!==f.name?' (as "'+dup.name+'")':'')); };
+    if(vasDup&&!vtWanted){ skipped++; toast('Skipped '+f.name+' — already uploaded'+(dup.name!==f.name?' (as "'+dup.name+'")':''));
       archiveUpload(f.name,buf,hash);   // self-heal: an earlier failed archive gets another chance (manifest check makes this ~free)
       /* A SKIPPED agent list still spends the one-shot "effective from". The date was set for
          this upload; leaving it armed because the file turned out to be a duplicate means the
@@ -10237,7 +10246,7 @@ async function handleFilesNow(list, expected){
          which is precisely the failure this control exists to prevent. */
       if(/^roster/.test(dup.type||'')&&S.settings.rosterAsOf){ S.settings.rosterAsOf=''; save(); }
       continue; }
-    if(dup) S.files=S.files.filter(x=>x!==dup);   // stale entry, its data is gone — drop it and re-ingest
+    if(dup&&!vasDup) S.files=S.files.filter(x=>x!==dup);   // stale entry, its data is gone — drop it and re-ingest
     if(f.size>4*1048576){ // big export: sticky progress toast — the parse itself runs in a background thread
       toast('Reading '+f.name+' ('+Math.round(f.size/1048576)+' MB) — the app stays usable while this loads…',600000);
       await new Promise(r=>setTimeout(r,60));
@@ -10245,6 +10254,8 @@ async function handleFilesNow(list, expected){
     let text=null;
     try{ text=await bufferToText(f.name,buf); }catch(e){ toast('Could not read '+f.name+' — '+(e.message||e)); }
     if(text==null) continue;
+    /* the VT-slot pass above holds only for a file whose columns are Vehicle Tracking's; anything else is the VAS duplicate it looked like */
+    if(vasDup&&!(typeof VTStation!=='undefined'&&VTStation.kindOfSheets(splitSheets(text),detectType))){ skipVasDup(); continue; }
     __vtBuf=buf;   // the raw bytes, for a Vehicle Tracking file only (VTStation reads date serials from the workbook itself)
     const got=await ingestText(f.name,text,expected,hash); __vtBuf=null;
     if(got==='vt') continue;   // VT: its own receipt and toasts; never counted, saved, rebuilt or relayed as VAS (spec 071)

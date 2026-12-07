@@ -170,6 +170,11 @@ try {
     /* S.ui.vasTab: the VAS tab remembered while the Vehicle Tracking app is open (vt-app.js, spec 071) — view state, no data */
     if (a.S.ui && 'vasTab' in a.S.ui && !(b.S.ui && 'vasTab' in b.S.ui)) { delete a.S.ui.vasTab; ignored.add('S.ui.vasTab (vt-app view state, absent on the pre-071 page)'); }
     const extra = Object.keys(a.S).filter((k) => !(k in b.S)); extra.forEach((k) => { ignored.add('S.' + k + ' (absent on the pre-071 page)'); delete a.S[k]; });
+    /* digest.commNow: the commission model in force — the December 2026 workbook (gen-comm-model, 2026-12-01) exists only on
+       the current page, so its digest names "2026-12" where the pre-071 page's newest is "2026-11". A deliberate VAS change
+       (the December calculator), not something a BI file did; every data figure above is still compared. */
+    if (a.digest && b.digest && a.digest.commNow && b.digest.commNow && a.digest.commNow.version !== b.digest.commNow.version) {
+      ignored.add('digest.commNow (the December 2026 commission model is newer than the pre-071 page)'); delete a.digest.commNow; delete b.digest.commNow; }
     const A = scrub(a), B = scrub(b);
     for (const part of ['S', 'M', 'comp', 'digest']) {
       const d = diffPaths(A[part], B[part], part);
@@ -207,6 +212,37 @@ try {
     await vtDrop('B3 · "BI Active Fitted 231126.xlsx" with no slot inside the Vehicle Tracking app', [['BI Active Fitted 231126.xlsx', BI]], null, { vt: 1, noHeadsUp: true });
     await vtDrop('D2 · "BI Active 231126.xlsx" with no slot inside the Vehicle Tracking app → held, asked, nothing sent', [['BI Active 231126.xlsx', BI]], null, { vt: 1, commits: 0, toast: /does not say "Fitted".*Nothing was sent/ });
     ok(!st.errs.length, 'no page errors', st.errs.join(' ; '));
+    await st.page.close();
+  }
+
+  /* ================= H: the same bytes already loaded in VAS, then dropped for Vehicle Tracking (owner 2026-12-07) =================
+     "BI Active 061226.xlsx" was loaded on the VAS BI slot at 08:33 and later dropped on the VT BI slot: the VAS registry
+     skipped it as "already uploaded" before Vehicle Tracking saw it. The VT slot (and the VT app) now go on to the VT
+     intake when the columns are VT's; the VAS slot still skips the same bytes; VAS's own entry is never touched. */
+  {
+    const st = await station('/pulse.html');
+    await st.page.waitForFunction(() => window.VTStation && window.VTApp, null, { timeout: 30000 });
+    await st.drop([['BI Active 061226.xlsx', BI]], 'bi');
+    const filesBefore = (await st.read()).files;
+    head('H · the VAS BI file loaded first, then the same bytes dropped for Vehicle Tracking');
+    ok(filesBefore.includes('bi|BI Active 061226.xlsx'), 'setup: the file is in the VAS registry', filesBefore.join(', '));
+    const again = async (slot, inVt) => {
+      if (inVt) await st.page.evaluate(() => { window.VTApp.go(true); });
+      await st.reset(); net.length = 0; await st.drop([['BI Active 061226.xlsx', BI]], slot); const r = await st.read();
+      if (inVt) await st.page.evaluate(() => { window.VTApp.go(false); });
+      return r;
+    };
+    let r = await again('bi', false);
+    ok(r.vt === 0 && r.toasts.some((t) => /Skipped BI Active 061226\.xlsx — already uploaded/.test(t)), 'H1 · on the VAS BI slot it is still skipped as already uploaded', r.vt + ' ' + r.toasts.join(' | '));
+    r = await again('vtBiFitted', false);
+    ok(r.vt === 1, 'H2 · on the VT BI slot it reaches the Vehicle Tracking intake', r.vt);
+    ok(!r.toasts.some((t) => /already uploaded/.test(t)), 'H2 · no "already uploaded" from the VAS registry', r.toasts.join(' | '));
+    ok(r.toasts.some((t) => /does not say "Fitted"/.test(t)), 'H2 · VT asks about the name, as for any BI file not named Fitted', r.toasts.join(' | '));
+    ok(JSON.stringify(r.files) === JSON.stringify(filesBefore) && r.spy.save === 0 && r.spy.regFile === 0 && r.spy.archiveUpload === 0, 'H2 · the VAS registry is untouched and nothing VAS ran', JSON.stringify([r.files, r.spy]));
+    r = await again(null, true);
+    ok(r.vt === 1 && !r.toasts.some((t) => /already uploaded/.test(t)), 'H3 · with no slot inside the Vehicle Tracking app it reaches the VT intake too', r.vt + ' ' + r.toasts.join(' | '));
+    ok(JSON.stringify(r.files) === JSON.stringify(filesBefore), 'H3 · the VAS registry is untouched', r.files.join(', '));
+    ok(!st.errs.length, 'H · no page errors', st.errs.join(' ; '));
     await st.page.close();
   }
 
