@@ -40,6 +40,14 @@ function E() { return root.VTEngine || (typeof require === 'function' ? require(
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function num(n) { return n == null ? '—' : Number(n).toLocaleString('en-ZA'); }
 function sastToday(nowMs) { return new Date((nowMs == null ? Date.now() : nowMs) + 2 * 3600000).toISOString().slice(0, 10); }
+var SAVED_DAY_MAX_AGE = 45;            // O2: a file saved longer ago than this is not trusted for its extract day
+/* the SAST day a file was saved (File.lastModified), or null when there is none, it is in the future, or it is too old */
+function savedDay(fileMs, today) {
+  if (fileMs == null || !isFinite(+fileMs) || +fileMs <= 0) return null;
+  var d = sastToday(+fileMs);
+  if (d > today || (Date.parse(today) - Date.parse(d)) / 864e5 > SAVED_DAY_MAX_AGE) return null;
+  return d;
+}
 
 /* ---------------------------------------------------------------- pure helpers (Node-tested) ---- */
 /* engine row → the vt_cases columns (plan DB-2). The Worker and SQL never see a field the engine did not keep. */
@@ -277,7 +285,7 @@ function showReceipt(r) {
 }
 /* the three VT cards: their own group under the VAS slots, so the VAS cards (and their layout guard) are unchanged */
 function slotsHtml() {
-  var cards = [['vtBiFitted', 'The daily BI Active Fitted export. Only the Vehicle Tracking lines are kept (Unit Type BEAME, MXV or Matrix Vision); every VAS line and every customer field stays in this browser. It never touches VAS money.'],
+  var cards = [['vtBiFitted', 'The daily BI Active export (BI Active ddmmyy.xlsx). Only the Vehicle Tracking lines are kept (Unit Type BEAME, MXV or Matrix Vision); every VAS line and every customer field stays in this browser. It never touches VAS money.'],
     ['vtSchedMissed', 'The daily Scheduled & Missed export: open fitment bookings and missed appointments. Mobile numbers, registrations and chassis numbers are dropped before anything is sent.'],
     ['vtSchedulers', 'The Schedulers Data sheet of the master VT report: the scheduler, the GWP and the true sale date for every case. Upload it whenever the master is updated — it may be re-uploaded as often as you like. It never changes a status: the daily exports decide those, and where the sheet disagrees the receipt says so. Load it after the first two daily files — it can only add to cases that are already in the book.']];
   return '<div class="card mt" id="vtStation"><div class="cardhead"><div><h3>Vehicle Tracking</h3><div class="sub">Vehicle Tracking files keep their own case book. They never change a VAS figure.</div></div></div>'
@@ -324,26 +332,25 @@ async function ingest(name, buf, hash, expected, found, opts) {
     if (parsed.duplicates && parsed.duplicates.length) return fail('This file carries ' + num(parsed.duplicates.length)
       + ' case number' + (parsed.duplicates.length === 1 ? '' : 's') + ' more than once (' + parsed.duplicates.slice(0, 5).join(', ')
       + (parsed.duplicates.length > 5 ? ', …' : '') + '). One row is one case, so nothing was sent. Fix the sheet and drop it again.');
-    var ex = eng.extractDate(name, sastToday(opts.now)), cyc = eng.periods.cycleOf(ex.date), nCases = Object.keys(parsed.cases).length;
-    var warnings = ex.assumed ? ['extract date assumed (' + ex.date + '): the file name carries no ddmmyy date'] : [];
-    /* THE VT BI EXPORT IS "BI ACTIVE FITTED" (task C1, 30 Nov 2026: the VAS "BI Active 281126.xlsx" — byte-for-byte the VAS
-       station's file — was dropped on this slot and loaded as Vehicle Tracking behind a fading toast; the owner confirmed the
-       VT export is the BI Active Fitted one). A BI file whose name does not say so is held and the uploader asked; it loads
-       only once they confirm, and the receipt says it was confirmed. Its own acknowledgement (nameAck), so the thin-pull
-       question can still follow. */
-    if (kind === 'vtBiFitted' && !eng.isBiFittedName(name) && !opts.nameAck) {
-      root.__vtQuietRetry = function () { banner(null); return ingest(name, buf, hash, expected, found, Object.assign({}, opts, { nameAck: true })); };
-      return fail('"' + name + '" does not say "Fitted" in its name. The Vehicle Tracking BI file is the BI Active Fitted export; the VAS BI Active export has the same columns and must be loaded in VAS Analytics, not here. Nothing was sent.',
-        '<button type="button" class="btn small" onclick="VTStation.retryQuiet()">Yes, it is the Vehicle Tracking BI Active Fitted export — load it</button>');
-    }
-    if (kind === 'vtBiFitted' && !eng.isBiFittedName(name)) warnings.push('Loaded after the uploader confirmed it is the BI Active Fitted export although its name does not say "Fitted".');
+    /* THE EXTRACT DAY (review 2026-12-08, O2): the ddmmyy in the name; else the day the file was SAVED on this computer
+       (File.lastModified, handed over as opts.fileMs, in SAST) when that is not in the future and not over 45 days old;
+       else today. "Scheduled & Missed (2).xlsx" (no date) was stamped with the upload day, so a file exported one day and
+       loaded the next put its sales a day late. The receipt says which source gave the day. */
+    var today = sastToday(opts.now), saved = savedDay(opts.fileMs, today);
+    var ex = eng.extractDate(name, saved || today), cyc = eng.periods.cycleOf(ex.date), nCases = Object.keys(parsed.cases).length;
+    var warnings = !ex.assumed ? [] : saved ? ['extract date ' + ex.date + ' taken from the day the file was saved on this computer: the file name carries no ddmmyy date']
+      : ['extract date assumed (' + ex.date + '): the file name carries no ddmmyy date'];
+    /* (task C1, 30 Nov 2026, held a BI file not named "Fitted" and asked; RETIRED by spec 079.) SPEC 079 (owner, 2026-12-07: "make it not ask about Fitted for BI Active"). The Vehicle Tracking BI file IS the daily
+       "BI Active ddmmyy.xlsx" export, so the 30 Nov question ("does not say Fitted … load it?") is gone: a BI file that
+       reaches this intake was dropped on a Vehicle Tracking slot (any of them - index.html ingestText, review R1) or inside the Vehicle Tracking station, and that is the uploader's
+       declaration. The VAS station still files "BI Active" as VAS money and still refuses a "Fitted" name (index.html). */
     /* spec 072 U-6: no exemption any more - the Schedulers Data file takes the thin-pull guard like the daily files
        (its case count only grows), with the same genuine-quiet-day acknowledgement button where one applies. */
     {
       var g = eng.guardUpload(GUARD_KIND[kind], nCases, lastCountFor(kind, cyc.key, rec.uploads), opts.quietAck,
         kind === 'vtBiFitted' ? prevMonthCountFor(cyc.key, rec.uploads) : null);   // task B5: the first BI file of a month meets the previous month's last
       if (!g.ok) {
-        var label = g.ask ? 'Yes, it is the BI Active Fitted export — load it' : 'This is a genuine quiet day — load it';
+        var label = g.ask ? 'Yes, it is the full BI Active export — load it' : 'This is a genuine quiet day — load it';   // N1 (review 2026-12-08): the file is "BI Active" since spec 079
         var again = (kind !== 'vtBiFitted' || g.ask) && nCases > 0 ? '<button type="button" class="btn small" onclick="VTStation.retryQuiet()">' + label + '</button>' : '';
         if (again) root.__vtQuietRetry = function () { banner(null); return ingest(name, buf, hash, expected, found, Object.assign({}, opts, { quietAck: true })); };
         return fail(g.reason, again);

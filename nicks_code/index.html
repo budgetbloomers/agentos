@@ -2881,10 +2881,14 @@ async function ingestText(name, text, expected, hash){
   if(vtk&&vtk.kind==='vtBiFitted'){
     const named=VTEngine.isBiFittedName(name), inVtApp=typeof VTApp!=='undefined'&&typeof VTApp.on==='function'&&!!VTApp.on();
     if(expected==='bi'&&named){ toast('"'+name+'" is the Vehicle Tracking file (BI Active Fitted). Load it in Vehicle Tracking → Upload Station. Nothing was loaded into VAS.','err',15000); return 'vt'; }
-    vasBi=!(expected==='vtBiFitted'||named||(!expected&&inVtApp));
-    /* a file not named "Fitted" on the VT slot is no longer loaded behind a toast: VTStation.ingest holds it and asks (task C1) */
+    /* ANY Vehicle Tracking slot declares it (review 2026-12-08, R1): a BI file dropped on VT · Scheduled & Missed or VT ·
+       Schedulers Data - or picked together with the other file from one of those slots - used to fall through to VAS money
+       with only a "filed there instead" toast, so the VT upload silently never happened. It now goes to Vehicle Tracking and
+       VTStation.ingest says it was filed on the BI slot. The VAS BI slot and a VAS bulk drop are unchanged. Spec 079: no
+       "Fitted" question is asked on the VT side any more. */
+    vasBi=!(/^vt/.test(expected||'')||named||(!expected&&inVtApp));
   }
-  if(vtk&&!vasBi){ await VTStation.ingest(name,__vtBuf,hash,expected,vtk,{pulseRoster:S.roster}); return 'vt'; }
+  if(vtk&&!vasBi){ await VTStation.ingest(name,__vtBuf,hash,expected,vtk,{pulseRoster:S.roster,fileMs:__vtFileMs}); return 'vt'; }
   let ingested=[];
   rosterCovered=new Set(); rosterBestRank=-1; rosterFileCodes=null; rosterFileLoaded=false; rosterRaw=null;
   __rosterAsOf=null;      // a fresh file, a fresh snapshot date (and a fresh one-shot override)
@@ -10271,7 +10275,7 @@ async function routeLargeFiles(files){
     try{ await largeUpload(f); }catch(e){ toast('Could not hand '+f.name+' to the runner — '+((e&&e.message)||e)); }
   }
 }
-let __vtBuf=null;
+let __vtBuf=null, __vtFileMs=null;
 async function handleFilesNow(list, expected){
   let ok=0, skipped=0;
   __uploadWarns=[];
@@ -10289,15 +10293,25 @@ async function handleFilesNow(list, expected){
        after a rule change re-files it (the global Record-ID sweep moves rows, never
        copies), and re-uploading it with nothing changed still skips as before. */
     const basisStale=dup&&dup.type==='evals'&&dup.basis!==MTD_RULES.qa.dateField;
-    if(dup&&!basisStale&&dupStillLive(dup)){ skipped++; toast('Skipped '+f.name+' — already uploaded'+(dup.name!==f.name?' (as "'+dup.name+'")':''));
+    /* A FILE FOR VEHICLE TRACKING IS NOT A VAS DUPLICATE (owner, 2026-12-07: "I am uploading, and see it says already
+       uploaded" - "its in VT"). The daily "BI Active 061226.xlsx" was loaded in VAS at 08:33 and then dropped on the VT
+       slot: this VAS registry matched the bytes and skipped it before Vehicle Tracking ever saw it, although the VT book
+       had never had it. VT keeps its own receipts and its own duplicate check (VTStation.ingest), so a drop on a VT slot
+       or in the Vehicle Tracking station goes on - but only when its columns ARE a VT file (checked below); a VAS file
+       dropped there is still skipped exactly as before, and VAS's registry entry is never touched. */
+    const vtWanted=/^vt/.test(expected||'')||(typeof VTApp!=='undefined'&&typeof VTApp.on==='function'&&!!VTApp.on());
+    const vasDup=dup&&!basisStale&&dupStillLive(dup);
+    /* ONE skip for both "already uploaded" paths (review 2026-12-08, O1): the second path (a VT slot, VAS columns) used
+       to skip without the self-heal archive and without spending the Agent List's "effective from". */
+    const skipVasDup=()=>{ skipped++; toast('Skipped '+f.name+' — already uploaded'+(dup.name!==f.name?' (as "'+dup.name+'")':''));
       archiveUpload(f.name,buf,hash);   // self-heal: an earlier failed archive gets another chance (manifest check makes this ~free)
       /* A SKIPPED agent list still spends the one-shot "effective from". The date was set for
          this upload; leaving it armed because the file turned out to be a duplicate means the
          NEXT list — a real reorganisation, weeks later — is filed against a date in the past,
          which is precisely the failure this control exists to prevent. */
-      if(/^roster/.test(dup.type||'')&&S.settings.rosterAsOf){ S.settings.rosterAsOf=''; save(); }
-      continue; }
-    if(dup) S.files=S.files.filter(x=>x!==dup);   // stale entry, its data is gone — drop it and re-ingest
+      if(/^roster/.test(dup.type||'')&&S.settings.rosterAsOf){ S.settings.rosterAsOf=''; save(); } };
+    if(vasDup&&!vtWanted){ skipVasDup(); continue; }
+    if(dup&&!vasDup) S.files=S.files.filter(x=>x!==dup);   // stale entry, its data is gone — drop it and re-ingest
     if(f.size>4*1048576){ // big export: sticky progress toast — the parse itself runs in a background thread
       toast('Reading '+f.name+' ('+Math.round(f.size/1048576)+' MB) — the app stays usable while this loads…',600000);
       await new Promise(r=>setTimeout(r,60));
@@ -10305,8 +10319,11 @@ async function handleFilesNow(list, expected){
     let text=null;
     try{ text=await bufferToText(f.name,buf); }catch(e){ toast('Could not read '+f.name+' — '+(e.message||e)); }
     if(text==null) continue;
+    /* the VT-slot pass above holds only for a file whose columns are Vehicle Tracking's; anything else is the VAS duplicate it looked like */
+    if(vasDup&&!(typeof VTStation!=='undefined'&&VTStation.kindOfSheets(splitSheets(text),detectType))){ skipVasDup(); continue; }
     __vtBuf=buf;   // the raw bytes, for a Vehicle Tracking file only (VTStation reads date serials from the workbook itself)
-    const got=await ingestText(f.name,text,expected,hash); __vtBuf=null;
+    __vtFileMs=f.lastModified;   // O2: the day the file was saved = its extract day when the name carries no ddmmyy
+    const got=await ingestText(f.name,text,expected,hash); __vtBuf=null; __vtFileMs=null;
     if(got==='vt') continue;   // VT: its own receipt and toasts; never counted, saved, rebuilt or relayed as VAS (spec 071)
     if(got){ ok++; archiveUpload(f.name,buf,hash); }
   }

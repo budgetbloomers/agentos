@@ -106,7 +106,7 @@ async function station(url) {
       window[fn] = function () { window.__spy[fn]++; return f0.apply(this, arguments); }; }
     window.__toasts = []; const t0 = window.toast; window.toast = function (m) { window.__toasts.push(String(m)); try { return t0.apply(this, arguments); } catch (e) { return null; } };
     window.__vtCalls = 0;
-    if (window.VTStation) { const vi = window.VTStation.ingest; window.VTStation.ingest = function () { window.__vtCalls++; return vi.apply(this, arguments); }; } });
+    if (window.VTStation) { const vi = window.VTStation.ingest; window.VTStation.ingest = function () { window.__vtCalls++; window.__vtOpts = arguments[5] || null; return vi.apply(this, arguments); }; } });
   /* settle = the ingest queue itself: handleFiles resolves when its files are read, ingested and saved */
   const drop = (files, slot) => page.evaluate(async ([fs0, s]) => {
     const mk = ([n, b]) => { const bin = atob(b), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new File([u], n); };
@@ -170,6 +170,11 @@ try {
     /* S.ui.vasTab: the VAS tab remembered while the Vehicle Tracking app is open (vt-app.js, spec 071) — view state, no data */
     if (a.S.ui && 'vasTab' in a.S.ui && !(b.S.ui && 'vasTab' in b.S.ui)) { delete a.S.ui.vasTab; ignored.add('S.ui.vasTab (vt-app view state, absent on the pre-071 page)'); }
     const extra = Object.keys(a.S).filter((k) => !(k in b.S)); extra.forEach((k) => { ignored.add('S.' + k + ' (absent on the pre-071 page)'); delete a.S[k]; });
+    /* digest.commNow: the commission model in force — the December 2026 workbook (gen-comm-model, 2026-12-01) exists only on
+       the current page, so its digest names "2026-12" where the pre-071 page's newest is "2026-11". A deliberate VAS change
+       (the December calculator), not something a BI file did; every data figure above is still compared. */
+    if (a.digest && b.digest && a.digest.commNow && b.digest.commNow && a.digest.commNow.version !== b.digest.commNow.version) {
+      ignored.add('digest.commNow (the December 2026 commission model is newer than the pre-071 page)'); delete a.digest.commNow; delete b.digest.commNow; }
     const A = scrub(a), B = scrub(b);
     for (const part of ['S', 'M', 'comp', 'digest']) {
       const d = diffPaths(A[part], B[part], part);
@@ -199,14 +204,75 @@ try {
     await vtDrop('B2 · "BI Active Fitted 231126.xlsx" in a bulk drop (no slot, VAS app)', [['BI Active Fitted 231126.xlsx', BI]], null, { vt: 1, noHeadsUp: true });
     await vtDrop('C  · "BI Active Fitted 231126.xlsx" on the VAS BI slot → refused', [['BI Active Fitted 231126.xlsx', BI]], 'bi',
       { vt: 0, toast: /"BI Active Fitted 231126\.xlsx" is the Vehicle Tracking file \(BI Active Fitted\)\. Load it in Vehicle Tracking → Upload Station\. Nothing was loaded into VAS\./ });
-    /* task C1 (30 Nov 2026): a file not named Fitted on the VT slot is HELD and asked about — never loaded behind a toast */
-    await vtDrop('D1 · "VT export 231126.xlsx" (no "Fitted") on the VT BI slot → held, asked, nothing sent', [['VT export 231126.xlsx', BI]], 'vtBiFitted',
-      { vt: 1, commits: 0, toast: /"VT export 231126\.xlsx" does not say "Fitted" in its name\. The Vehicle Tracking BI file is the BI Active Fitted export.*Nothing was sent/ });
+    /* spec 079 (owner 2026-12-07: "make it not ask about Fitted for BI Active"): a file not named Fitted on the VT slot loads, no question */
+    await vtDrop('D1 · "VT export 231126.xlsx" (no "Fitted") on the VT BI slot → loads, no question (spec 079)', [['VT export 231126.xlsx', BI]], 'vtBiFitted', { vt: 1, noHeadsUp: true });
+    /* review 2026-12-08 R1: a BI file on EITHER other VT slot is Vehicle Tracking, never VAS money (it used to fall through to VAS) */
+    await vtDrop('D3 · "BI Active 231126.xlsx" on VT · Scheduled & Missed → Vehicle Tracking, VAS untouched (R1)', [['BI Active 231126.xlsx', BI]], 'vtSchedMissed', { vt: 1, noHeadsUp: true });
+    await vtDrop('D4 · "BI Active 231126.xlsx" on VT · Schedulers Data → Vehicle Tracking, VAS untouched (R1)', [['BI Active 231126.xlsx', BI]], 'vtSchedulers', { vt: 1, noHeadsUp: true });
+    await vtDrop('D5 · both files picked together from VT · Scheduled & Missed → both Vehicle Tracking (R1)', [['BI Active 231126.xlsx', BI], ['Scheduled & Missed 231126.xlsx', SM]], 'vtSchedMissed', { vt: 2, noHeadsUp: true });
     await st.page.evaluate(() => { window.VTApp.go(true); });
     ok(await st.page.evaluate(() => window.VTApp.on()), 'inside the Vehicle Tracking app');
     await vtDrop('B3 · "BI Active Fitted 231126.xlsx" with no slot inside the Vehicle Tracking app', [['BI Active Fitted 231126.xlsx', BI]], null, { vt: 1, noHeadsUp: true });
-    await vtDrop('D2 · "BI Active 231126.xlsx" with no slot inside the Vehicle Tracking app → held, asked, nothing sent', [['BI Active 231126.xlsx', BI]], null, { vt: 1, commits: 0, toast: /does not say "Fitted".*Nothing was sent/ });
+    await vtDrop('D2 · "BI Active 231126.xlsx" with no slot inside the Vehicle Tracking app → loads, no question (spec 079)', [['BI Active 231126.xlsx', BI]], null, { vt: 1, noHeadsUp: true });
     ok(!st.errs.length, 'no page errors', st.errs.join(' ; '));
+    await st.page.close();
+  }
+
+  /* ================= H: the same bytes already loaded in VAS, then dropped for Vehicle Tracking (owner 2026-12-07) =================
+     "BI Active 061226.xlsx" was loaded on the VAS BI slot at 08:33 and later dropped on the VT BI slot: the VAS registry
+     skipped it as "already uploaded" before Vehicle Tracking saw it. The VT slot (and the VT app) now go on to the VT
+     intake when the columns are VT's; the VAS slot still skips the same bytes; VAS's own entry is never touched. */
+  {
+    const st = await station('/pulse.html');
+    await st.page.waitForFunction(() => window.VTStation && window.VTApp, null, { timeout: 30000 });
+    await st.drop([['BI Active 061226.xlsx', BI]], 'bi');
+    const filesBefore = (await st.read()).files;
+    head('H · the VAS BI file loaded first, then the same bytes dropped for Vehicle Tracking');
+    ok(filesBefore.includes('bi|BI Active 061226.xlsx'), 'setup: the file is in the VAS registry', filesBefore.join(', '));
+    const again = async (slot, inVt) => {
+      if (inVt) await st.page.evaluate(() => { window.VTApp.go(true); });
+      await st.reset(); net.length = 0; await st.drop([['BI Active 061226.xlsx', BI]], slot); const r = await st.read();
+      if (inVt) await st.page.evaluate(() => { window.VTApp.go(false); });
+      return r;
+    };
+    let r = await again('bi', false);
+    ok(r.vt === 0 && r.toasts.some((t) => /Skipped BI Active 061226\.xlsx — already uploaded/.test(t)), 'H1 · on the VAS BI slot it is still skipped as already uploaded', r.vt + ' ' + r.toasts.join(' | '));
+    r = await again('vtBiFitted', false);
+    ok(r.vt === 1, 'H2 · on the VT BI slot it reaches the Vehicle Tracking intake', r.vt);
+    ok(!r.toasts.some((t) => /already uploaded/.test(t)), 'H2 · no "already uploaded" from the VAS registry', r.toasts.join(' | '));
+    ok(!r.toasts.some((t) => /does not say "Fitted"/.test(t)), 'H2 · no question about the name (spec 079)', r.toasts.join(' | '));
+    ok(JSON.stringify(r.files) === JSON.stringify(filesBefore) && r.spy.save === 0 && r.spy.regFile === 0 && r.spy.archiveUpload === 0, 'H2 · the VAS registry is untouched and nothing VAS ran', JSON.stringify([r.files, r.spy]));
+    { const o = await st.page.evaluate(() => window.__vtOpts);   // review 2026-12-08 O2: the file's saved time reaches the VT intake
+      ok(o && Number.isFinite(o.fileMs) && Math.abs(o.fileMs - Date.now()) < 3600000, 'H2 · the file\'s saved time (File.lastModified) is handed to the VT intake as fileMs (O2)', JSON.stringify(o && o.fileMs)); }
+    r = await again(null, true);
+    ok(r.vt === 1 && !r.toasts.some((t) => /already uploaded/.test(t)), 'H3 · with no slot inside the Vehicle Tracking app it reaches the VT intake too', r.vt + ' ' + r.toasts.join(' | '));
+    ok(JSON.stringify(r.files) === JSON.stringify(filesBefore), 'H3 · the VAS registry is untouched', r.files.join(', '));
+    /* R1 on this path: the VAS-loaded BI file dropped on the WRONG VT slot still reaches Vehicle Tracking, and VAS does not load it again */
+    r = await again('vtSchedMissed', false);
+    ok(r.vt === 1 && !r.toasts.some((t) => /already uploaded/.test(t)), 'H5 · on VT · Scheduled & Missed it reaches the VT intake (R1)', r.vt + ' ' + r.toasts.join(' | '));
+    ok(JSON.stringify(r.files) === JSON.stringify(filesBefore) && r.spy.save === 0 && r.spy.regFile === 0 && r.spy.rebuild === 0, 'H5 · VAS did not load it a second time (no save, no regFile, no rebuild)', JSON.stringify([r.files, r.spy]));
+    /* review 2026-12-08 R2: a file VAS already has whose columns are NOT Vehicle Tracking's, dropped on a VT slot, is still the
+       VAS duplicate it looks like - skipped, nothing VAS or VT runs. An Agent List registry entry is always live (dupStillLive). */
+    {
+      const LIST = 'Code,Name\nCB9150,Vas Person\n';
+      await st.page.evaluate(async (txt) => { const S = window.__mtd.state(); const h = await window.hashBuf(new TextEncoder().encode(txt).buffer);
+        S.files.push({ name: 'Matrix - Agent List.csv', type: 'roster', hash: h, dates: [], rows: 1 }); }, LIST);
+      const regBefore = (await st.read()).files;
+      await st.reset(); net.length = 0;
+      await st.page.evaluate(async ([txt, s]) => { window.__toasts = []; await window.handleFiles([new File([txt], 'Matrix - Agent List.csv')], s); if (typeof window.ingestIdle === 'function') await window.ingestIdle(); }, [LIST, 'vtSchedMissed']);
+      const r4 = await st.read();
+      ok(r4.vt === 0 && r4.toasts.some((t) => /Skipped Matrix - Agent List\.csv — already uploaded/.test(t)), 'H4 · a VAS file VAS already has, dropped on a VT slot, is skipped as already uploaded (R2)', r4.vt + ' ' + r4.toasts.join(' | '));
+      ok(JSON.stringify(r4.files) === JSON.stringify(regBefore) && r4.spy.save === 0 && r4.spy.regFile === 0 && r4.spy.rebuild === 0 && vtUp().length === 0, 'H4 · nothing VAS or VT ran, the registry is unchanged', JSON.stringify([r4.files, r4.spy, vtUp()]));
+      /* review 2026-12-08 O1: this skip is the SAME skip as the VAS-slot one - the self-heal archive runs and a skipped Agent
+         List spends the one-shot "effective from" */
+      await st.page.evaluate(() => { window.__mtd.state().settings.rosterAsOf = '2026-12-01'; });
+      await st.reset(); net.length = 0;
+      await st.page.evaluate(async ([txt, s]) => { window.__toasts = []; await window.handleFiles([new File([txt], 'Matrix - Agent List.csv')], s); if (typeof window.ingestIdle === 'function') await window.ingestIdle(); }, [LIST, 'vtSchedMissed']);
+      const r4b = await st.read(); const asOf = await st.page.evaluate(() => window.__mtd.state().settings.rosterAsOf);
+      ok(r4b.vt === 0 && r4b.spy.archiveUpload > 0 && asOf === '', 'H4b · that skip runs the self-heal archive and spends the Agent List "effective from" (O1)', JSON.stringify([r4b.vt, r4b.spy, asOf]));
+      ok(JSON.stringify(r4b.files) === JSON.stringify(regBefore) && r4b.spy.regFile === 0 && r4b.spy.rebuild === 0 && vtUp().length === 0, 'H4b · still nothing ingested, the registry unchanged', JSON.stringify([r4b.files, r4b.spy]));
+    }
+    ok(!st.errs.length, 'H · no page errors', st.errs.join(' ; '));
     await st.page.close();
   }
 
