@@ -308,6 +308,13 @@ r = await W.call(userRow({ username: 'tl', role: 'team_leader', cb: 'CB9190', te
 ok(r.status === 200, 'M3 reads of other keys are unchanged (the same team leader still reads kv:agent-digest: ' + r.status + ')');
 // LOW-3 — the republish tool's VT write is ordered and compare-and-set
 const TOOL2 = fs.readFileSync(path.join(ROOT, 'tools', 'digest-republish.mjs'), 'utf8');
+/* 2026-12-08: the GitHub tick runs `--apply --history`; the VT build must run in that mode too, or a VAS upload (QA, dialler,
+   register) never reaches a VT agent's score until the next VT upload */
+{ const WF = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'publish-digests.yml'), 'utf8');
+  const vtGate = (TOOL2.match(/^if \(([^\n]*--no-vt[^\n]*)\) \{$/m) || [])[1] || '';
+  ok(!!vtGate && !/HISTORY/.test(vtGate), 'D6 the VT digest is built in --history mode too (the gate names only --month and --no-vt)', vtGate);
+  ok(/digest-republish\.mjs --apply(?: --history)?\b/.test(WF) && !/digest-republish\.mjs[^\n]*--no-vt/.test(WF), 'D6 …and the GitHub tick never passes --no-vt');
+}
 const vtw = TOOL2.slice(TOOL2.indexOf('const vtRowOf'), TOOL2.indexOf('if (!APPLY) {'));
 ok(/vtPointerView\(/.test(TOOL2) && /\{ liveKey, tool: true(?:, revertedAt: VT_REVERTED_AT)? \}/.test(vtw), 'LOW-3 the tool reads each pointer through the shared vtPointerView and asks the fence as the republish path ({tool:true})');
 ok(/updated_at=eq\./.test(vtw) && /writing/.test(vtw) && /version_conflict|moved while this ran/.test(vtw), 'LOW-3 the tool claims the pointer by compare-and-set on its updated_at before it writes the blob, and re-checks on a lost race');

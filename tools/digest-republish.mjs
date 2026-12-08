@@ -468,7 +468,11 @@ if (errs.length > errsBeforeRanges) { console.warn('page errors during the custo
    applied yet, a read that times out) is said and never touches the VAS publish. --no-vt skips it. */
 const vtBuilt = [];
 const errsBeforeVt = errs.length;
-if (!argMonth && !HISTORY && !process.argv.includes('--no-vt')) {
+/* --history runs it too (2026-12-08): the GitHub tick — the one the Worker's cron asks for every 15 minutes — runs
+   `--apply --history`, and with this block gated on !HISTORY a QA, dialler or register upload never reached a VT agent's
+   QA / Talk / Attendance until the next VT upload or a local tick. The VT jobs are the business month and the one just
+   closed, whatever --history did to the page's VAS period: vtVasInputs reads the stores over the VT window it is given. */
+if (!argMonth && !process.argv.includes('--no-vt')) {
   const { cycleKeyOf, cycleRange } = await import(pathToFileURL(path.join(ROOT, 'worker', 'src', 'cycle.mjs')).href);
   const rpc = async (fn, args) => { const r = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify(args) });
     if (!r.ok) throw new Error(fn + ' HTTP ' + r.status + ' ' + (await r.text()).slice(0, 120)); return r.json(); };
