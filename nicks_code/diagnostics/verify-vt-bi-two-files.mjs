@@ -206,6 +206,10 @@ try {
       { vt: 0, toast: /"BI Active Fitted 231126\.xlsx" is the Vehicle Tracking file \(BI Active Fitted\)\. Load it in Vehicle Tracking → Upload Station\. Nothing was loaded into VAS\./ });
     /* spec 079 (owner 2026-12-07: "make it not ask about Fitted for BI Active"): a file not named Fitted on the VT slot loads, no question */
     await vtDrop('D1 · "VT export 231126.xlsx" (no "Fitted") on the VT BI slot → loads, no question (spec 079)', [['VT export 231126.xlsx', BI]], 'vtBiFitted', { vt: 1, noHeadsUp: true });
+    /* review 2026-12-08 R1: a BI file on EITHER other VT slot is Vehicle Tracking, never VAS money (it used to fall through to VAS) */
+    await vtDrop('D3 · "BI Active 231126.xlsx" on VT · Scheduled & Missed → Vehicle Tracking, VAS untouched (R1)', [['BI Active 231126.xlsx', BI]], 'vtSchedMissed', { vt: 1, noHeadsUp: true });
+    await vtDrop('D4 · "BI Active 231126.xlsx" on VT · Schedulers Data → Vehicle Tracking, VAS untouched (R1)', [['BI Active 231126.xlsx', BI]], 'vtSchedulers', { vt: 1, noHeadsUp: true });
+    await vtDrop('D5 · both files picked together from VT · Scheduled & Missed → both Vehicle Tracking (R1)', [['BI Active 231126.xlsx', BI], ['Scheduled & Missed 231126.xlsx', SM]], 'vtSchedMissed', { vt: 2, noHeadsUp: true });
     await st.page.evaluate(() => { window.VTApp.go(true); });
     ok(await st.page.evaluate(() => window.VTApp.on()), 'inside the Vehicle Tracking app');
     await vtDrop('B3 · "BI Active Fitted 231126.xlsx" with no slot inside the Vehicle Tracking app', [['BI Active Fitted 231126.xlsx', BI]], null, { vt: 1, noHeadsUp: true });
@@ -241,6 +245,23 @@ try {
     r = await again(null, true);
     ok(r.vt === 1 && !r.toasts.some((t) => /already uploaded/.test(t)), 'H3 · with no slot inside the Vehicle Tracking app it reaches the VT intake too', r.vt + ' ' + r.toasts.join(' | '));
     ok(JSON.stringify(r.files) === JSON.stringify(filesBefore), 'H3 · the VAS registry is untouched', r.files.join(', '));
+    /* R1 on this path: the VAS-loaded BI file dropped on the WRONG VT slot still reaches Vehicle Tracking, and VAS does not load it again */
+    r = await again('vtSchedMissed', false);
+    ok(r.vt === 1 && !r.toasts.some((t) => /already uploaded/.test(t)), 'H5 · on VT · Scheduled & Missed it reaches the VT intake (R1)', r.vt + ' ' + r.toasts.join(' | '));
+    ok(JSON.stringify(r.files) === JSON.stringify(filesBefore) && r.spy.save === 0 && r.spy.regFile === 0 && r.spy.rebuild === 0, 'H5 · VAS did not load it a second time (no save, no regFile, no rebuild)', JSON.stringify([r.files, r.spy]));
+    /* review 2026-12-08 R2: a file VAS already has whose columns are NOT Vehicle Tracking's, dropped on a VT slot, is still the
+       VAS duplicate it looks like - skipped, nothing VAS or VT runs. An Agent List registry entry is always live (dupStillLive). */
+    {
+      const LIST = 'Code,Name\nCB9150,Vas Person\n';
+      await st.page.evaluate(async (txt) => { const S = window.__mtd.state(); const h = await window.hashBuf(new TextEncoder().encode(txt).buffer);
+        S.files.push({ name: 'Matrix - Agent List.csv', type: 'roster', hash: h, dates: [], rows: 1 }); }, LIST);
+      const regBefore = (await st.read()).files;
+      await st.reset(); net.length = 0;
+      await st.page.evaluate(async ([txt, s]) => { window.__toasts = []; await window.handleFiles([new File([txt], 'Matrix - Agent List.csv')], s); if (typeof window.ingestIdle === 'function') await window.ingestIdle(); }, [LIST, 'vtSchedMissed']);
+      const r4 = await st.read();
+      ok(r4.vt === 0 && r4.toasts.some((t) => /Skipped Matrix - Agent List\.csv — already uploaded/.test(t)), 'H4 · a VAS file VAS already has, dropped on a VT slot, is skipped as already uploaded (R2)', r4.vt + ' ' + r4.toasts.join(' | '));
+      ok(JSON.stringify(r4.files) === JSON.stringify(regBefore) && r4.spy.save === 0 && r4.spy.regFile === 0 && r4.spy.rebuild === 0 && vtUp().length === 0, 'H4 · nothing VAS or VT ran, the registry is unchanged', JSON.stringify([r4.files, r4.spy, vtUp()]));
+    }
     ok(!st.errs.length, 'H · no page errors', st.errs.join(' ; '));
     await st.page.close();
   }

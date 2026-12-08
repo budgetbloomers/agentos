@@ -328,7 +328,7 @@ async function ingest(name, buf, hash, expected, found, opts) {
     var warnings = ex.assumed ? ['extract date assumed (' + ex.date + '): the file name carries no ddmmyy date'] : [];
     /* (task C1, 30 Nov 2026, held a BI file not named "Fitted" and asked; RETIRED by spec 079.) SPEC 079 (owner, 2026-12-07: "make it not ask about Fitted for BI Active"). The Vehicle Tracking BI file IS the daily
        "BI Active ddmmyy.xlsx" export, so the 30 Nov question ("does not say Fitted … load it?") is gone: a BI file that
-       reaches this intake was dropped on the VT BI slot or inside the Vehicle Tracking station, and that is the uploader's
+       reaches this intake was dropped on a Vehicle Tracking slot (any of them - index.html ingestText, review R1) or inside the Vehicle Tracking station, and that is the uploader's
        declaration. The VAS station still files "BI Active" as VAS money and still refuses a "Fitted" name (index.html). */
     /* spec 072 U-6: no exemption any more - the Schedulers Data file takes the thin-pull guard like the daily files
        (its case count only grows), with the same genuine-quiet-day acknowledgement button where one applies. */

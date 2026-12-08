@@ -2821,8 +2821,12 @@ async function ingestText(name, text, expected, hash){
   if(vtk&&vtk.kind==='vtBiFitted'){
     const named=VTEngine.isBiFittedName(name), inVtApp=typeof VTApp!=='undefined'&&typeof VTApp.on==='function'&&!!VTApp.on();
     if(expected==='bi'&&named){ toast('"'+name+'" is the Vehicle Tracking file (BI Active Fitted). Load it in Vehicle Tracking → Upload Station. Nothing was loaded into VAS.','err',15000); return 'vt'; }
-    vasBi=!(expected==='vtBiFitted'||named||(!expected&&inVtApp));
-    /* a file not named "Fitted" on the VT slot is no longer loaded behind a toast: VTStation.ingest holds it and asks (task C1) */
+    /* ANY Vehicle Tracking slot declares it (review 2026-12-08, R1): a BI file dropped on VT · Scheduled & Missed or VT ·
+       Schedulers Data - or picked together with the other file from one of those slots - used to fall through to VAS money
+       with only a "filed there instead" toast, so the VT upload silently never happened. It now goes to Vehicle Tracking and
+       VTStation.ingest says it was filed on the BI slot. The VAS BI slot and a VAS bulk drop are unchanged. Spec 079: no
+       "Fitted" question is asked on the VT side any more. */
+    vasBi=!(/^vt/.test(expected||'')||named||(!expected&&inVtApp));
   }
   if(vtk&&!vasBi){ await VTStation.ingest(name,__vtBuf,hash,expected,vtk,{pulseRoster:S.roster}); return 'vt'; }
   let ingested=[];
