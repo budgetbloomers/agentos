@@ -6261,7 +6261,7 @@ function __healthPoll(){
     fetch(__cbxHealthApi+'/api/kv?key=health-alerts',{headers:{'Authorization':'Bearer '+t,'X-Cbx-Client':'v5'}})
       .then(function(r){return r.ok?r.text():null})
       .then(function(x){
-        var alerts=[]; try{ var hj=JSON.parse(x||'{}'); alerts=hj.alerts||[]; if(Array.isArray(hj.cadence)) window.__cbxCadence=hj.cadence; }catch(e){}
+        var alerts=[]; try{ var hj=JSON.parse(x||'{}'); alerts=hj.alerts||[]; if(Array.isArray(hj.cadence)) window.__cbxCadence=hj.cadence; }catch(e){ /* unreadable payload: paint no alerts */ }
         __cbxHealthState.alerts=alerts; __cbxHealthPaint();
       }).catch(function(){});
   }catch(e){}

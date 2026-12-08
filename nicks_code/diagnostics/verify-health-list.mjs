@@ -187,7 +187,7 @@ if (want('us1') || want('us3')) {
 
   /* the block in a real browser, inside a bare page, against a stubbed Worker */
   let chromium = null;
-  try { ({ chromium } = await import('playwright')); } catch (e) { try { const { createRequire } = await import('node:module'); ({ chromium } = createRequire(import.meta.url)('playwright')); } catch (e2) {} }
+  try { ({ chromium } = await import('playwright')); } catch (e) { try { const { createRequire } = await import('node:module'); ({ chromium } = createRequire(import.meta.url)('playwright')); } catch (e2) { /* not installed: the check below reports it */ } }
   if (!chromium) ok(false, 'Playwright is available for the banner checks');
   else if (bp) {
     const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' }).catch(() => chromium.launch());   // the cloud container's browser, else Playwright's own

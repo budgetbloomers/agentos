@@ -2031,8 +2031,8 @@ export default {
           const ar = (hr || []).find((x) => x.key === ALERTS_KEY), sr = (hr || []).find((x) => x.key === SNOOZES_KEY);
           if (!ar) return json({ found: false }, 404, { 'X-Cbx-Version': 'none' });
           let v = {}, sn = {};
-          try { v = JSON.parse((ar.value && ar.value.data) || '{}'); } catch (e) {}
-          try { sn = JSON.parse((sr && sr.value && sr.value.data) || '{}'); } catch (e) {}
+          try { v = JSON.parse((ar.value && ar.value.data) || '{}'); } catch (e) { /* unreadable alerts row: serve none */ }
+          try { sn = JSON.parse((sr && sr.value && sr.value.data) || '{}'); } catch (e) { /* unreadable snoozes row: none apply */ }
           v.alerts = mergeSnoozes(v.alerts || [], sn, Date.now());
           return new Response(JSON.stringify(v), { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8',
             'X-Cbx-Version': (ar.updated_at || '') + '|' + ((sr && sr.updated_at) || '') } });
