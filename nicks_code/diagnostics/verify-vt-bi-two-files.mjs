@@ -106,7 +106,7 @@ async function station(url) {
       window[fn] = function () { window.__spy[fn]++; return f0.apply(this, arguments); }; }
     window.__toasts = []; const t0 = window.toast; window.toast = function (m) { window.__toasts.push(String(m)); try { return t0.apply(this, arguments); } catch (e) { return null; } };
     window.__vtCalls = 0;
-    if (window.VTStation) { const vi = window.VTStation.ingest; window.VTStation.ingest = function () { window.__vtCalls++; return vi.apply(this, arguments); }; } });
+    if (window.VTStation) { const vi = window.VTStation.ingest; window.VTStation.ingest = function () { window.__vtCalls++; window.__vtOpts = arguments[5] || null; return vi.apply(this, arguments); }; } });
   /* settle = the ingest queue itself: handleFiles resolves when its files are read, ingested and saved */
   const drop = (files, slot) => page.evaluate(async ([fs0, s]) => {
     const mk = ([n, b]) => { const bin = atob(b), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new File([u], n); };
@@ -242,6 +242,8 @@ try {
     ok(!r.toasts.some((t) => /already uploaded/.test(t)), 'H2 · no "already uploaded" from the VAS registry', r.toasts.join(' | '));
     ok(!r.toasts.some((t) => /does not say "Fitted"/.test(t)), 'H2 · no question about the name (spec 079)', r.toasts.join(' | '));
     ok(JSON.stringify(r.files) === JSON.stringify(filesBefore) && r.spy.save === 0 && r.spy.regFile === 0 && r.spy.archiveUpload === 0, 'H2 · the VAS registry is untouched and nothing VAS ran', JSON.stringify([r.files, r.spy]));
+    { const o = await st.page.evaluate(() => window.__vtOpts);   // review 2026-12-08 O2: the file's saved time reaches the VT intake
+      ok(o && Number.isFinite(o.fileMs) && Math.abs(o.fileMs - Date.now()) < 3600000, 'H2 · the file\'s saved time (File.lastModified) is handed to the VT intake as fileMs (O2)', JSON.stringify(o && o.fileMs)); }
     r = await again(null, true);
     ok(r.vt === 1 && !r.toasts.some((t) => /already uploaded/.test(t)), 'H3 · with no slot inside the Vehicle Tracking app it reaches the VT intake too', r.vt + ' ' + r.toasts.join(' | '));
     ok(JSON.stringify(r.files) === JSON.stringify(filesBefore), 'H3 · the VAS registry is untouched', r.files.join(', '));
@@ -261,6 +263,14 @@ try {
       const r4 = await st.read();
       ok(r4.vt === 0 && r4.toasts.some((t) => /Skipped Matrix - Agent List\.csv — already uploaded/.test(t)), 'H4 · a VAS file VAS already has, dropped on a VT slot, is skipped as already uploaded (R2)', r4.vt + ' ' + r4.toasts.join(' | '));
       ok(JSON.stringify(r4.files) === JSON.stringify(regBefore) && r4.spy.save === 0 && r4.spy.regFile === 0 && r4.spy.rebuild === 0 && vtUp().length === 0, 'H4 · nothing VAS or VT ran, the registry is unchanged', JSON.stringify([r4.files, r4.spy, vtUp()]));
+      /* review 2026-12-08 O1: this skip is the SAME skip as the VAS-slot one - the self-heal archive runs and a skipped Agent
+         List spends the one-shot "effective from" */
+      await st.page.evaluate(() => { window.__mtd.state().settings.rosterAsOf = '2026-12-01'; });
+      await st.reset(); net.length = 0;
+      await st.page.evaluate(async ([txt, s]) => { window.__toasts = []; await window.handleFiles([new File([txt], 'Matrix - Agent List.csv')], s); if (typeof window.ingestIdle === 'function') await window.ingestIdle(); }, [LIST, 'vtSchedMissed']);
+      const r4b = await st.read(); const asOf = await st.page.evaluate(() => window.__mtd.state().settings.rosterAsOf);
+      ok(r4b.vt === 0 && r4b.spy.archiveUpload > 0 && asOf === '', 'H4b · that skip runs the self-heal archive and spends the Agent List "effective from" (O1)', JSON.stringify([r4b.vt, r4b.spy, asOf]));
+      ok(JSON.stringify(r4b.files) === JSON.stringify(regBefore) && r4b.spy.regFile === 0 && r4b.spy.rebuild === 0 && vtUp().length === 0, 'H4b · still nothing ingested, the registry unchanged', JSON.stringify([r4b.files, r4b.spy]));
     }
     ok(!st.errs.length, 'H · no page errors', st.errs.join(' ; '));
     await st.page.close();

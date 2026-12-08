@@ -1148,7 +1148,7 @@ function guardUpload(kind, cases, lastCount, quietAck, prevMonthCount) {
   if (kind === 'bi' && (lastCount == null || !(lastCount > 0)) && prevMonthCount > 0 && cases < G.thinBiShare * prevMonthCount) {
     var fmt = function (n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); };
     if (!quietAck) return { ok: false, ask: true, reason: 'This is the first BI file of the business month and carries ' + fmt(cases) + ' Vehicle Tracking cases against '
-      + fmt(prevMonthCount) + ' on the last BI file of the previous month. Check it is the BI Active Fitted export (not the VAS BI Active one); if it is, confirm to load it.' };
+      + fmt(prevMonthCount) + ' on the last BI file of the previous month. Check it is the full daily BI Active export (not a filtered or partial copy); if it is, confirm to load it.' };   // N1 (2026-12-08): the VT BI file IS "BI Active" since spec 079
     return { ok: true, reason: 'Loaded after the uploader confirmed it: the first BI file of the business month with ' + fmt(cases) + ' Vehicle Tracking cases against ' + fmt(prevMonthCount) + ' on the previous month\'s last.', quietDay: true };
   }
   if (lastCount == null || !(lastCount > 0)) return { ok: true, reason: null };

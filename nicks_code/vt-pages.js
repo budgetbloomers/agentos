@@ -40,6 +40,14 @@ function E() { return root.VTEngine || (typeof require === 'function' ? require(
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function num(n) { return n == null ? '—' : Number(n).toLocaleString('en-ZA'); }
 function sastToday(nowMs) { return new Date((nowMs == null ? Date.now() : nowMs) + 2 * 3600000).toISOString().slice(0, 10); }
+var SAVED_DAY_MAX_AGE = 45;            // O2: a file saved longer ago than this is not trusted for its extract day
+/* the SAST day a file was saved (File.lastModified), or null when there is none, it is in the future, or it is too old */
+function savedDay(fileMs, today) {
+  if (fileMs == null || !isFinite(+fileMs) || +fileMs <= 0) return null;
+  var d = sastToday(+fileMs);
+  if (d > today || (Date.parse(today) - Date.parse(d)) / 864e5 > SAVED_DAY_MAX_AGE) return null;
+  return d;
+}
 
 /* ---------------------------------------------------------------- pure helpers (Node-tested) ---- */
 /* engine row → the vt_cases columns (plan DB-2). The Worker and SQL never see a field the engine did not keep. */
@@ -324,8 +332,14 @@ async function ingest(name, buf, hash, expected, found, opts) {
     if (parsed.duplicates && parsed.duplicates.length) return fail('This file carries ' + num(parsed.duplicates.length)
       + ' case number' + (parsed.duplicates.length === 1 ? '' : 's') + ' more than once (' + parsed.duplicates.slice(0, 5).join(', ')
       + (parsed.duplicates.length > 5 ? ', …' : '') + '). One row is one case, so nothing was sent. Fix the sheet and drop it again.');
-    var ex = eng.extractDate(name, sastToday(opts.now)), cyc = eng.periods.cycleOf(ex.date), nCases = Object.keys(parsed.cases).length;
-    var warnings = ex.assumed ? ['extract date assumed (' + ex.date + '): the file name carries no ddmmyy date'] : [];
+    /* THE EXTRACT DAY (review 2026-12-08, O2): the ddmmyy in the name; else the day the file was SAVED on this computer
+       (File.lastModified, handed over as opts.fileMs, in SAST) when that is not in the future and not over 45 days old;
+       else today. "Scheduled & Missed (2).xlsx" (no date) was stamped with the upload day, so a file exported one day and
+       loaded the next put its sales a day late. The receipt says which source gave the day. */
+    var today = sastToday(opts.now), saved = savedDay(opts.fileMs, today);
+    var ex = eng.extractDate(name, saved || today), cyc = eng.periods.cycleOf(ex.date), nCases = Object.keys(parsed.cases).length;
+    var warnings = !ex.assumed ? [] : saved ? ['extract date ' + ex.date + ' taken from the day the file was saved on this computer: the file name carries no ddmmyy date']
+      : ['extract date assumed (' + ex.date + '): the file name carries no ddmmyy date'];
     /* (task C1, 30 Nov 2026, held a BI file not named "Fitted" and asked; RETIRED by spec 079.) SPEC 079 (owner, 2026-12-07: "make it not ask about Fitted for BI Active"). The Vehicle Tracking BI file IS the daily
        "BI Active ddmmyy.xlsx" export, so the 30 Nov question ("does not say Fitted … load it?") is gone: a BI file that
        reaches this intake was dropped on a Vehicle Tracking slot (any of them - index.html ingestText, review R1) or inside the Vehicle Tracking station, and that is the uploader's
@@ -336,7 +350,7 @@ async function ingest(name, buf, hash, expected, found, opts) {
       var g = eng.guardUpload(GUARD_KIND[kind], nCases, lastCountFor(kind, cyc.key, rec.uploads), opts.quietAck,
         kind === 'vtBiFitted' ? prevMonthCountFor(cyc.key, rec.uploads) : null);   // task B5: the first BI file of a month meets the previous month's last
       if (!g.ok) {
-        var label = g.ask ? 'Yes, it is the BI Active Fitted export — load it' : 'This is a genuine quiet day — load it';
+        var label = g.ask ? 'Yes, it is the full BI Active export — load it' : 'This is a genuine quiet day — load it';   // N1 (review 2026-12-08): the file is "BI Active" since spec 079
         var again = (kind !== 'vtBiFitted' || g.ask) && nCases > 0 ? '<button type="button" class="btn small" onclick="VTStation.retryQuiet()">' + label + '</button>' : '';
         if (again) root.__vtQuietRetry = function () { banner(null); return ingest(name, buf, hash, expected, found, Object.assign({}, opts, { quietAck: true })); };
         return fail(g.reason, again);

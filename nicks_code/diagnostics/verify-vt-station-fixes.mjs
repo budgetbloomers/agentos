@@ -151,5 +151,25 @@ head('F8 · the receipt says what was cancelled, in words');
     cancelNote: 'Waiting for the Scheduled & Missed file of 2026-11-10: one file alone never marks a sale cancelled.' }).join('\n');
   ok(/one file alone never marks a sale cancelled/.test(one) && !/dropped out of both files of/.test(one), 'one file of a day: the receipt says it is waiting for the other file', one); }
 
+/* review 2026-12-08 O2: "Scheduled & Missed (2).xlsx" carries no ddmmyy, so its extract day was the UPLOAD day. It is now
+   the day the file was saved on this PC (File.lastModified, SAST) when that is a sane day, and the receipt says which. */
+head('F7 · a file name with no date takes the day the file was saved (O2)');
+{ const undated = (fileMs, now) => { const w = worker(base());
+    return ST.ingest('BI Active.xlsx', BUF, HASH, 'vtBiFitted', FOUND, { fetch: w.fetch, XLSX, now, fileMs }).then(() => ({
+      on: (w.calls.find((c) => c.p === '/api/vt/upload/begin') || {}).body?.p_extract_on,
+      warn: ((w.calls.find((c) => c.p === '/api/vt/upload/commit') || {}).body?.p_warnings || []).join(' | ') })); };
+  const NOW = Date.parse('2026-12-08T10:00:00Z');
+  let r = await undated(Date.parse('2026-12-06T21:30:00Z'), NOW);   // 23:30 SAST on 6 Dec
+  ok(r.on === '2026-12-06', 'saved 23:30 SAST on 6 Dec, uploaded 8 Dec → extract day 6 Dec (SAST, not UTC)', r.on);
+  ok(/saved on this computer/.test(r.warn) && /2026-12-06/.test(r.warn), 'the receipt says the day came from the file\'s saved time', r.warn);
+  r = await undated(Date.parse('2026-12-09T08:00:00Z'), NOW);
+  ok(r.on === '2026-12-08' && /assumed/.test(r.warn), 'a saved time in the future is not trusted → today, assumed', JSON.stringify(r));
+  r = await undated(Date.parse('2026-09-01T08:00:00Z'), NOW);
+  ok(r.on === '2026-12-08' && /assumed/.test(r.warn), 'a saved time more than 45 days old is not trusted → today, assumed', JSON.stringify(r));
+  r = await undated(undefined, NOW);
+  ok(r.on === '2026-12-08' && /assumed/.test(r.warn), 'no saved time at all → today, assumed (as before)', JSON.stringify(r));
+  const w = worker(base()); await ST.ingest('BI Active 061226.xlsx', BUF, HASH, 'vtBiFitted', FOUND, { fetch: w.fetch, XLSX, now: NOW, fileMs: Date.parse('2026-12-08T08:00:00Z') });
+  ok((w.calls.find((c) => c.p === '/api/vt/upload/begin') || {}).body?.p_extract_on === '2026-12-06', 'a date in the name still wins over the saved time'); }
+
 console.log(`\n==== ${pass} passed, ${fail} failed ====`);
 process.exit(fail ? 1 : 0);

@@ -302,7 +302,7 @@ ok('the refusal names both counts in words', /89.*100|100.*89/.test(E.guardUploa
    November's last (1,104) and it loaded unquestioned. The first BI file of a month now meets the previous month's last. */
 { const g = E.guardUpload('bi', 166, null, false, 1104);
   ok('first BI file of a month far below the previous month\'s last → held, asking the uploader to confirm (not a silent load)', g.ok === false && g.ask === true, JSON.stringify(g));
-  ok('…the question names both counts and the export to check', /166/.test(g.reason) && /1,?104/.test(g.reason) && /first BI file/i.test(g.reason) && /BI Active Fitted/.test(g.reason), g.reason);
+  ok('…the question names both counts and the export to check', /166/.test(g.reason) && /1,?104/.test(g.reason) && /first BI file/i.test(g.reason) && /full daily BI Active export/.test(g.reason) && !/Fitted|not the VAS/.test(g.reason), g.reason);   // N1 2026-12-08
   const c = E.guardUpload('bi', 166, null, true, 1104);
   ok('…confirmed by the uploader → loaded, and the receipt says it was confirmed', c.ok === true && /confirmed/i.test(c.reason || ''), JSON.stringify(c));
   eq('a normal first file of the month (1,050 vs 1,104) passes silently', [E.guardUpload('bi', 1050, null, false, 1104).ok, E.guardUpload('bi', 1050, null, false, 1104).reason], [true, null]);

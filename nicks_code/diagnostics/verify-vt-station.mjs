@@ -178,7 +178,7 @@ try {
   await dismiss(); resetWorker(); W.log = [];
   W.uploads.push({ id: 900, sha256: 'f'.repeat(64), kind: 'bi_fitted', file_name: 'BI Active Fitted 201026.xlsx', extract_on: '2026-10-20', cycle_key: 'cycle-2026-10', state: 'committed', counts: { cases: 1104 }, committed_at: '2026-10-20T08:00:00Z' });
   const r4b = await drop('BI Active Fitted 101126.xlsx', xlsxBytes(biFile([{ cn: 90000031 }, { cn: 90000032 }])));
-  ok(/first BI file of the business month/.test(r4b.banner) && /1,104/.test(r4b.banner) && /Yes, it is the BI Active Fitted export/.test(r4b.banner) && calls('/api/vt/upload/begin') === 0,
+  ok(/first BI file of the business month/.test(r4b.banner) && /1,104/.test(r4b.banner) && /Yes, it is the full BI Active export/.test(r4b.banner) && !/Fitted export|not the VAS BI Active/.test(r4b.banner) && calls('/api/vt/upload/begin') === 0,
     'a first file far below last month\'s 1,104 is held with both counts and a confirm button — nothing begun', r4b.banner);
   await page.evaluate(() => window.VTStation.retryQuiet());
   await page.waitForFunction(() => (window.__vtReceipts || [])[0] && /confirmed/.test(JSON.stringify(window.__vtReceipts[0])), null, { timeout: 20000 }).catch(() => {});
