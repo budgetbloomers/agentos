@@ -110,10 +110,23 @@ for (const l of added) {
 }
 
 // 2b. A test file deleted, or an assertion removed from a test file that still exists.
+// PROJECT: .floor-accepted lists removals a PERSON accepted, one exact line each: `<path> <hash>  # why`,
+// the hash being the first 16 hex of sha256 over the removed line's trimmed text. Any other removal,
+// even in the same file, still blocks, and every new entry is itself a new-exception for a human
+// (PROJECT 3 below). `node tools/floor-guard.mjs --hash-removed` prints the entries for this diff.
+const { createHash } = await import('node:crypto');
+const lineHash = (t) => createHash('sha256').update(t.trim()).digest('hex').slice(0, 16);
+let accepted = new Set();
+try {
+  accepted = new Set((await import('node:fs')).readFileSync('.floor-accepted', 'utf8').split('\n')
+    .map((x) => x.replace(/#.*/, '').trim()).filter(Boolean).map((x) => x.split(/\s+/).slice(0, 2).join(' ')));
+} catch { /* optional file: nothing accepted */ }
 for (const f of deleted) if (isTest(f)) flag('test-deleted', `${f} (file deleted)`);
 for (const l of removed) {
   if (isTest(l.file) && !deleted.includes(l.file) && /\b(expect|assert|should)\b|\bok\(|\bcheck\(/.test(l.text)) {
-    flag('assertion-removed', atBase(l));
+    const key = `${l.oldPath} ${lineHash(l.text)}`;
+    if (process.argv.includes('--hash-removed')) console.log(key + '  # ' + atBase(l));
+    if (!accepted.has(key)) flag('assertion-removed', atBase(l));
   }
 }
 
@@ -134,9 +147,9 @@ const listedNow = new Set(added.filter((l) => wf(l.file)).flatMap((l) => l.text.
 for (const l of removed.filter((x) => wf(x.file))) {
   for (const s of l.text.match(SUITE) ?? []) if (!listedNow.has(s)) flag('suite-unlisted', `${s} removed at ${atBase(l)}`);
 }
-// PROJECT 3. A finding waved through: a new .gitleaksignore fingerprint or .constraintsignore path, or any change
+// PROJECT 3. A finding waved through: a new .gitleaksignore fingerprint, .constraintsignore path or .floor-accepted line, or any change
 // to a gitleaks config (one can allowlist every path).
-for (const l of added) if ((l.file === '.gitleaksignore' || l.file === '.constraintsignore') && l.text.trim() && !l.text.trim().startsWith('#')) flag('new-exception', at(l));
+for (const l of added) if ((l.file === '.gitleaksignore' || l.file === '.constraintsignore' || l.file === '.floor-accepted') && l.text.trim() && !l.text.trim().startsWith('#')) flag('new-exception', at(l));
 
 for (const f of new Set([...added, ...removed].map((l) => l.file))) if (/(^|\/)\.gitleaks\.toml$/.test(f)) flag('new-exception', `${f}: gitleaks config changed`);
 

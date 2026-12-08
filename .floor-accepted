@@ -1,0 +1,10 @@
+# Assertion removals a person accepted (tools/floor-guard.mjs 2b). One exact removed line each: <path> <hash>  # why.
+# Every new entry is reported as a new-exception for a human. Record the decision in CONSTRAINTS.md Exceptions.
+# E4 — spec 079 (VT BI slot takes BI Active without the "does not say Fitted" question); accepted by Aarav 2026-12-08.
+nicks_code/diagnostics/verify-vt-engine.mjs a2d57e135e9578c5  # E4 spec 079: nicks_code/diagnostics/verify-vt-engine.mjs:305 (removed)
+nicks_code/diagnostics/verify-vt-station.mjs 83ebc782eec22fe6  # E4 spec 079: nicks_code/diagnostics/verify-vt-station.mjs:181 (removed)
+nicks_code/diagnostics/verify-vt-station.mjs a8bb7ba76a894019  # E4 spec 079: nicks_code/diagnostics/verify-vt-station.mjs:193 (removed)
+nicks_code/diagnostics/verify-vt-station.mjs 5f197cd830ef3bc4  # E4 spec 079: nicks_code/diagnostics/verify-vt-station.mjs:198 (removed)
+nicks_code/diagnostics/verify-vt-station.mjs d208d38d4b16e27a  # E4 spec 079: nicks_code/diagnostics/verify-vt-station.mjs:204 (removed)
+nicks_code/diagnostics/verify-vt-station.mjs f353b8d894acf776  # E4 spec 079: nicks_code/diagnostics/verify-vt-station.mjs:208 (removed)
+nicks_code/diagnostics/verify-vt-station.mjs c4c6ca8ddd8ba005  # E4 spec 079: nicks_code/diagnostics/verify-vt-station.mjs:214 (removed)
