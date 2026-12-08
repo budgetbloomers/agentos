@@ -1,0 +1,22 @@
+# Quickstart: validating spec 080
+
+Prerequisites:
+- `nicks_code/diagnostics/node_modules` (run `npm ci` there);
+- `node tools/prepare-site.js` (builds `site/agent/`).
+
+1. **Positions**: `node nicks_code/diagnostics/verify-vt-position.mjs`. It fails on today's build and passes after.
+   - Ties share a position.
+   - Schedulers have none and don't count in `n`.
+   - Team and floor sizes are right.
+   - The boxes appear on Today and Projected Commission.
+   - The Where-you-stand card compares with the agent's sheet.
+   - A VAS agent's page is unchanged.
+2. **Calculator**: `node nicks_code/diagnostics/verify-vt-portal.mjs`, §B3b.
+   - A Digital agent with 4.75 SPD reads FPD 4.04 → 80.75 fitments → R0, and +0.25 sales a day to bracket 1.
+   - Every ladder row's SPD, fitments and commission equals the model.
+3. **Drift**: `node nicks_code/diagnostics/verify-vt-rules.mjs`, then `verify-comm-model.mjs` (§8 needs the workbook from `../reference/docs`, so run it on the office machine).
+4. **VAS untouched**: `node nicks_code/diagnostics/verify-vt-vas-golden.mjs`.
+5. **Live check** (staff sign-in): `node tools/digest-republish.mjs --vt-dump=<dir>` (dry run).
+   - Every seller has a position.
+   - `sheetAvg` covers the 5 sheets.
+   - Each agent's projection equals SPD × fitRate × 20.

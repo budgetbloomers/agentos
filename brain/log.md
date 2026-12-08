@@ -65,3 +65,4 @@
 - [2026-12-08] spec | 080 VT floor position + commission calculator: specified; Q1 group, Q2 basis, Q3 commission symptom open. Live calc renders for all sampled agents.
 - [2026-12-08] clarify | 080: group = team, basis = fitments done; calculator R0 cause = projection on fitted only (installs lag sales; 14/28 agents); fix = fitted + waiting × sheet rate.
 - [2026-12-08] clarify | 080 session 2: projection = done + waiting×rate + future pace; missed counts as waiting; schedulers unranked; Where-you-stand compares same commission sheet.
+- [2026-12-08] plan | 080 planned: workbook projection (SPD x fit% x DD via mtd.spd + commCalc), positions + sheetAvg in VTEngine.digest, ladder in workbook columns.

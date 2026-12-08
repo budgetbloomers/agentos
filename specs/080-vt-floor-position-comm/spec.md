@@ -19,7 +19,7 @@
   - For an agent whose sub-campaign has no sheet (the 6 Scheduling agents), it says so in words.
   - No page error was seen, and the related suites pass (verify-vt-portal 248/248, verify-vt-today 73/73).
   - Digital's first bracket is 85 fitments in the business month. So, by the workbook, most Digital agents are projected below bracket 1 and see "R0 below the first bracket".
-  - **Root cause of "R0 / wrong amount" (found 2026-12-08)**: the calculator projects from fitments done so far, and installs lag sales by days. Example: 56 sales and 22 fitted after 8 days projects to 55 fitments (R0), but the workbook's own basis (85% of sales fitted) gives 119. 14 of the 28 agents on a sheet see R0 only because of this.
+  - **Root cause of "R0 / wrong amount" (found 2026-12-08)**: the calculator projects from fitments DONE (installs lag sales by days), which is not how the workbook projects. The workbook projects from sales per day × the sheet's fitment %. Example (Digital, 8 of 20 days): 22 fitted projects to 55 fitments today, but the workbook gives 38 new sales ÷ 8 = 4.75 SPD × 85% × 20 = 80.75 fitments. It is still under bracket 1 (SPD 5), but on the workbook's own terms and 0.25 sales a day away.
 
 ## Clarifications
 
@@ -28,11 +28,12 @@
 - Q1: Which group is a VT agent ranked in? → A: **their team** (under their team leader), as on VAS.
 - Q2: What is the ranking basis? → A: **fitments done**, business month to date: what VT commission pays on, and what Top performers already uses.
 - Q3: What goes wrong on the commission calculator? → A: **it shows R0 or a wrong amount**.
-- Q4: How should it project? → A: **fitments done + sales still waiting to be fitted (not cancelled; missed counts, see Q6) counted at the sheet's fitment rate**, paced over the month. (Refined by Q5.)
-- Q5: How are projected fitments built, given that carried-over sales must not be paced as if repeated daily? → A: **fitted so far + waiting × sheet rate + the agent's own new-sales pace for the remaining working days × sheet rate**. Each part is shown on the page.
-- Q6: Do sales with a MISSED install appointment count toward projected fitments? → A: **yes, as still waiting, at the sheet's fitment rate**: a missed appointment is often rebooked. Only cancelled sales add nothing.
+- Q4: How should it project? → A: **fitments done + sales still waiting to be fitted (not cancelled; missed counts, see Q6) counted at the sheet's fitment rate**, paced over the month. **(Superseded by Q9.)**
+- Q5: How are projected fitments built, given that carried-over sales must not be paced as if repeated daily? → A: **fitted so far + waiting × sheet rate + the agent's own new-sales pace for the remaining working days × sheet rate**. Each part is shown on the page. **(Superseded by Q9.)**
+- Q6: Do sales with a MISSED install appointment count toward projected fitments? → A: **yes, as still waiting, at the sheet's fitment rate**: a missed appointment is often rebooked. Only cancelled sales add nothing. **(Superseded by Q9.)**
 - Q7: Are the Scheduling agents in the fitments ranking? → A: **no**. Only selling agents (Digital, Referral, Predictive) are ranked, and team and floor sizes count sellers only. A Scheduling agent sees no position and a sentence saying why.
 - Q8: On the VT "Where you stand" card, who is an agent's fitments compared with? → A: **agents on the same commission sheet** (e.g. Digital Exp, Predictive M1), who work to the same brackets. This mirrors VAS's campaign + tenure comparison.
+- Q9 (plan, 2026-12-08 — owner: "all the information for the comms structure was in the excel for vt, build it out for them exactly like that"): Should the calculator project exactly as the VT commission workbook does? → A: **yes, exactly the workbook**: projected fitments = this business month's new sales ÷ days worked (SPD) × the sheet's fitment % × the sheet's dialling days (20). **This SUPERSEDES Q4–Q6**: fitments done, waiting and missed sales are shown beside the projection, never used in it. The calculator shows the workbook's own columns, SPD → FPD → Fitments → Comm, and its modifiers as the sheet writes them.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -69,7 +70,7 @@ On Today, a VT agent gets the VAS "Where you stand" card in the same layout: the
 
 ---
 
-### User Story 3 - The VT commission calculator projects what the agent will be paid (Priority: P1)
+### User Story 3 - The VT commission calculator is the VT commission workbook (Priority: P1)
 
 A VT agent opening Projected Commission always gets one of two things:
 - a working calculator for their sheet, with every section filled in;
@@ -83,9 +84,9 @@ A VT agent opening Projected Commission always gets one of two things:
 
 1. **Given** any VT agent with a commission sheet, **When** they open Projected Commission, **Then** every section shows a figure: the hero, their figures, what-if, top performers and bracket gaps.
 2. **Given** a VT agent whose sub-campaign has no sheet, **When** they open it, **Then** they read why, never a blank or broken page.
-3. **Given** a Digital (85%) agent after 8 of 20 days with 22 fitted, 23 still waiting to be fitted and 38 new sales this month, **When** they open Projected Commission, **Then** the projection is 22 + 23 × 0.85 + 12 × 4.75 × 0.85 ≈ 90 fitments (22 fitted, 23 waiting with no missed appointments in this example, 38 new sales in 8 days = 4.75 a day, 12 days left), and bracket 1 is shown, not R0. A check fails on the old projection and passes on the new one.
-4. **Given** a sale whose install appointment was missed, **When** projecting, **Then** it counts as waiting at the sheet's rate. **Given** a cancelled sale, **Then** it adds nothing.
-5. **Given** the calculator, **When** it shows the projection, **Then** it says in words what it counts ("fitted so far, plus N sales waiting to be fitted counted at the sheet's X%").
+3. **Given** a Digital agent (sheet: 85%, 20 days) with 38 new sales in 8 worked days, **When** they open Projected Commission, **Then** the projection reads SPD 4.75 → FPD 4.04 → 80.75 fitments, which is under Digital's first bracket (SPD 5 → 85 fitments), so R0. The page shows the bracket table in the workbook's columns, and what it takes: +0.25 sales a day for bracket 1.
+4. **Given** the same agent, **When** they read the projection, **Then** fitments done (22), sales waiting to be fitted, missed and cancelled are shown beside it, labelled as not part of the workbook projection.
+5. **Given** any VT sheet, **When** the calculator's bracket table is compared with that sheet of the workbook, **Then** every row's SPD, fitments and commission match to the cent, and the modifiers (Ins opt-in, Referral %, average-premium floor) are the sheet's.
 
 ### Edge Cases
 
@@ -107,8 +108,8 @@ A VT agent opening Projected Commission always gets one of two things:
 - **FR-006**: Ties MUST share a position. A Scheduling agent MUST see a reason instead of a position.
 - **FR-007**: The VT rating card's sentence "It is never a ranking against your colleagues" stays true of the SCORE, and MUST NOT be contradicted. The positions are a separate measure, labelled as such.
 - **FR-008**: Projected Commission MUST render for every VT agent on the live business month, with a full calculator or a "why not" sentence, and no page error.
-- **FR-010**: The projected fitments MUST be fitments done + (sales still waiting to be fitted × the sheet's fitment rate) + (the agent's new sales this business month ÷ days worked × remaining working days × the sheet's fitment rate). Sales carried over from an earlier month count only through "waiting", never through the pace. "Waiting" means scheduled or missed (a missed appointment may be rebooked); cancelled sales add nothing. The bracket, the gap and the what-if all work from that projection.
-- **FR-011**: The engine decides the projection and its parts and publishes them (fitted, waiting, rate, projection). The page only paints them and says what was counted.
+- **FR-010**: The projection MUST be the workbook's: SPD = this business month's new sales ÷ the agent's worked days; FPD = SPD × the sheet's fitment %; projected fitments = FPD × the sheet's dialling days; commission = the sheet's bracket for those fitments, then the modifiers summed (comm × (1 + opt-in + referral + premium floor)). Sales carried over from an earlier month are not in SPD. The bracket, the gap and the what-if all work from that projection.
+- **FR-011**: The engine publishes the agent's projection inputs (new sales, worked days, SPD), and the model publishes each sheet's DD, fitment %, brackets (SPD, fitments, commission) and modifiers. The page only paints them and says what was counted.
 - **FR-012**: The ranking by fitments done uses fitments done (actual), never the projection: a position reflects what has happened.
 - **FR-009**: VAS agents' pages and figures MUST be byte-identical before and after.
 
@@ -116,7 +117,7 @@ A VT agent opening Projected Commission always gets one of two things:
 
 - **VT position**: an agent's place within a set of agents for the business month to date (position, set size, basis, as-of date).
 - **Group**: the agent's team, counting selling agents only; the floor is every selling agent on the VT digest.
-- **Commission projection**: fitted so far, sales waiting to be fitted, the sheet's fitment rate, days worked and working days, giving the projected fitments.
+- **Commission projection**: the workbook's chain for one agent: new sales, worked days → SPD → FPD → projected fitments → bracket → modifiers → commission.
 
 ## Success Criteria *(mandatory)*
 
@@ -125,7 +126,7 @@ A VT agent opening Projected Commission always gets one of two things:
 - **SC-001**: 100% of selling VT agents see both positions on Today and on Projected Commission, and every position matches the engine's published ordering.
 - **SC-002**: 0 VT agents get a blank, broken or error page on Projected Commission across the whole live floor.
 - **SC-003**: 0 changes to any VAS agent's page or figures.
-- **SC-005**: An agent whose sales are on pace for a bracket under the sheet's fitment rate is shown that bracket, not R0, even when installs lag. Checked on the live month of 2026-12-08, where 14 of 28 agents were shown R0.
+- **SC-005**: For every VT agent, the calculator's projection equals what the workbook gives for the same SPD on their sheet, to the cent. Installs lagging behind sales no longer pull an agent to R0.
 - **SC-004**: An agent can answer "where am I on the floor and in my group?" from either page without opening another.
 
 ## Assumptions
@@ -134,6 +135,5 @@ A VT agent opening Projected Commission always gets one of two things:
 - The window is the business month to date, the same window the commission page uses.
 - The positions are computed where the digest is built, so Agent Analytics never ranks on its own.
 - Other agents' names appear only where VAS already names them (Top performers).
-- Sales still waiting at the end of the business month may be fitted after it closes. The projection counts them at the sheet's rate anyway, and the page says the bracket depends on installs landing by the 25th.
 - Fitments done count by the day the unit was fitted (the rule book's `fitDone`), so a sale carried over from last month and fitted this month counts this month, in the position and in the commission.
 - The VAS card's trend arrow and badges are carried over only where a VT measure exists for them (trend = fitments this week against last week); nothing is invented to fill a VAS slot.
