@@ -6,11 +6,11 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Confirm the baseline: run `node tools/prepare-site.js`, then `verify-vt-portal`, `verify-vt-rules`, `verify-vt-today`, `verify-vt-digest` and `verify-vt-vas-golden` (all in `nicks_code/diagnostics/`). Record the pass counts in `specs/080-vt-floor-position-comm/quickstart.md` under a "Baseline" line.
+- [X] T001 Confirm the baseline: run `node tools/prepare-site.js`, then `verify-vt-portal`, `verify-vt-rules`, `verify-vt-today`, `verify-vt-digest` and `verify-vt-vas-golden` (all in `nicks_code/diagnostics/`). Record the pass counts in `specs/080-vt-floor-position-comm/quickstart.md` under a "Baseline" line.
 
 ## Phase 2: Foundational (blocks US1–US3)
 
-- [ ] T002 Add the rule `commission.projection = "workbook-spd"` (SPD × sheet fitRate × sheet dd) with a dated `_changes[]` entry (2026-12-08, spec 080 Q9) to `specs/vt_engine_rules.json`, and the same value to `VT_RULES` in `nicks_code/vt-engine.js` (`verify-vt-rules` fails on drift).
+- [X] T002 Add the rule `commission.projection = "workbook-spd"` (SPD × sheet fitRate × sheet dd) with a dated `_changes[]` entry (2026-12-08, spec 080 Q9) to `specs/vt_engine_rules.json`, and the same value to `VT_RULES` in `nicks_code/vt-engine.js` (`verify-vt-rules` fails on drift).
 - [ ] T003 Add each bracket row's `spd` (the workbook's column A) to `VT_COMM_RULES.brackets[*][]` in `nicks_code/vt-engine.js` (inside `@vt-comm start/end`), and emit it from `tools/gen-comm-model.mjs`. Values: fitments ÷ (fitRate × 20) as `verify-comm-model.mjs` `VT_EXPECT` already lists them (e.g. Digital 5, 6, 6.5, 7, 7.5, 8, 9). Add `projection: 'workbook-spd'` to what `vtCommFor()` publishes.
 
 ## Phase 3: User Story 1 — position in team and on the VT floor (P1) 🎯 MVP
@@ -18,7 +18,7 @@
 **Goal**: every selling VT agent sees "#pos of n in team" and "#pos of n on floor", by fitments done, on Today and Projected Commission.
 **Independent test**: `node nicks_code/diagnostics/verify-vt-position.mjs` passes. It is red before T005.
 
-- [ ] T004 [US1] Write `nicks_code/diagnostics/verify-vt-position.mjs` (engine half plus a browser half modelled on `verify-vt-portal.mjs` `pageAs`). Assert:
+- [X] T004 [US1] Write `nicks_code/diagnostics/verify-vt-position.mjs` (engine half plus a browser half modelled on `verify-vt-portal.mjs` `pageAs`). Assert:
   - `VTEngine.digest` rows carry `position {team:{pos,n}, floor:{pos,n}, basis:'fitDone'}` for sellers (`commPlan != null`).
   - Competition ties share a position (1, 1, 3).
   - A seller with 0 fitments is ranked.
@@ -27,9 +27,9 @@
   - An empty month gives `position:null, positionWhy:'empty'`.
   - The boxes "#… OF … IN TEAM · BY FITMENTS" and "… ON FLOOR · BY FITMENTS" render in the VT head on Today and on Projected Commission; a Scheduling agent reads the "not ranked" line.
   - A VAS agent's page is unchanged.
-- [ ] T005 [US1] In `nicks_code/vt-engine.js` `digest()`, add `position` / `positionWhy` per row, computed over the model's agents before `compact`, using `mtd.fitDone`, sellers = `vtCommPlan(sub, tenure) != null`, and team = `tlCode`. Keep `emptyCyclePayload` rows position-free.
-- [ ] T006 [US1] In `agent/vt-view.js` `vtHead()`, paint two `.ac-box` boxes from `me.position` (VAS `agentHead` wording, "BY FITMENTS"). When `me.positionWhy === 'scheduling'`, add one line to `.ac-meta` instead. Make sure `calcHTML()`'s head (`vtComsTop`) shows the same boxes.
-- [ ] T007 [US1] Register `verify-vt-position` in `.github/workflows/verify.yml`.
+- [X] T005 [US1] In `nicks_code/vt-engine.js` `digest()`, add `position` / `positionWhy` per row, computed over the model's agents before `compact`, using `mtd.fitDone`, sellers = `vtCommPlan(sub, tenure) != null`, and team = `tlCode`. Keep `emptyCyclePayload` rows position-free.
+- [X] T006 [US1] In `agent/vt-view.js` `vtHead()`, paint two `.ac-box` boxes from `me.position` (VAS `agentHead` wording, "BY FITMENTS"). When `me.positionWhy === 'scheduling'`, add one line to `.ac-meta` instead. Make sure `calcHTML()`'s head (`vtComsTop`) shows the same boxes.
+- [X] T007 [US1] Register `verify-vt-position` in `.github/workflows/verify.yml`.
 
 ## Phase 4: User Story 3 — the calculator is the workbook (P1)
 
@@ -56,15 +56,15 @@
 **Goal**: the VAS card on VT Today: the two positions, the trend, and the sheet average.
 **Independent test**: `verify-vt-position.mjs` §US2.
 
-- [ ] T013 [US2] Add §US2 to `nicks_code/diagnostics/verify-vt-position.mjs` (red first):
+- [X] T013 [US2] Add §US2 to `nicks_code/diagnostics/verify-vt-position.mjs` (red first):
   - the digest has `sheetAvg[plan] = {n, fitDone}`;
   - Today shows a card "Where you stand" with the `.rankrow` boxes;
   - the comparison line names the sheet average and ahead/behind;
   - no average when n ≤ 1;
   - the trend arrow appears only with two weeks of `weeks[].fitDone`;
   - no other individual's figure is shown.
-- [ ] T014 [US2] In `nicks_code/vt-engine.js` `digest()`, add the top-level `sheetAvg`: sellers grouped by commPlan, the mean `mtd.fitDone` to 1 decimal place, and `n`.
-- [ ] T015 [US2] In `agent/vt-view.js`, add `vtStandHTML(d, me, back)`, the VAS "Where you stand" layout (`.rankrow`/`.rank` classes, VAS sentence style, worded with `who(back)`). Insert it in the Today block (line ~603) after the tiles; it is not on a leader's view when `back`.
+- [X] T014 [US2] In `nicks_code/vt-engine.js` `digest()`, add the top-level `sheetAvg`: sellers grouped by commPlan, the mean `mtd.fitDone` to 1 decimal place, and `n`.
+- [X] T015 [US2] In `agent/vt-view.js`, add `vtStandHTML(d, me, back)`, the VAS "Where you stand" layout (`.rankrow`/`.rank` classes, VAS sentence style, worded with `who(back)`). Insert it in the Today block (line ~603) after the tiles; it is not on a leader's view when `back`.
 
 ## Phase 6: Polish
 

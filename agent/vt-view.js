@@ -485,10 +485,37 @@ function vtHead(d, me) {
     + '<div class="ac-nm">' + esc(me.name || d.name || '') + ' <span class="ac-cd">' + esc(me.code || '') + '</span></div>'
     + '<div class="ac-meta">Vehicle Tracking' + (me.sub ? ' · ' + esc(subLabel(me.sub)) : '') + (me.tenure ? ' · ' + esc(me.tenure) : '')
     + (me.tl ? ' · Team leader: ' + esc(me.tl) : '') + ' · ' + esc(day(d.period && d.period.from)) + ' – ' + esc(day(d.period && d.period.to))
-    + (n.daysTotal != null ? ' · ' + n0(n.daysDone) + ' of ' + n0(n.daysTotal) + ' working days worked' : '') + '</div></div>'
+    + (n.daysTotal != null ? ' · ' + n0(n.daysDone) + ' of ' + n0(n.daysTotal) + ' working days worked' : '') + '</div>'
+    + (me.positionWhy === 'scheduling' ? '<div class="ac-meta vt-nopos">Schedulers book installs, so they are not ranked on fitments.</div>' : '') + '</div>'
+    + posBoxes(me)
     + (r.rated ? '<div class="ac-box"><div class="v">' + esc(n1(r.adj)) + '</div><div class="k">OUT OF 100' + (r.band ? ' · ' + esc(String(r.band).toUpperCase()) : '') + '</div></div>' : '')
     + '<div class="ac-box"><div class="v">' + esc(n0(n.sales)) + '</div><div class="k">SALES THIS MONTH</div></div>'
     + '</div>';
+}
+/* where the agent stands (spec 080): the VAS agentHead boxes, by FITMENTS — the engine ranked, this only paints */
+function posBoxes(me) {
+  var P = me.position; if (!P || !P.team || !P.floor) return '';
+  var box = function (x, where) { return x && x.pos ? '<div class="ac-box vt-pos"><div class="v">#' + n0(x.pos) + '</div><div class="k">OF ' + n0(x.n) + ' ' + where + ' · BY FITMENTS</div></div>' : ''; };
+  return box(P.team, 'IN TEAM') + box(P.floor, 'ON FLOOR');
+}
+/* "Where you stand" on Today (spec 080 US2): the VAS standHTML card, by fitments done. Colleagues are never named; the
+   comparison is the anonymous mean of the sellers on the agent's OWN commission sheet (the engine's sheetAvg), left
+   out when nobody else is on it. The trend is the engine's verdict (rule `position.trendBand`). */
+function vtStandHTML(d, me, back) {
+  var P = me.position; if (back || !P || !P.team || !P.floor) return '';
+  var t = (P.trend && P.trend.dir) || 'flat', tl = { up: 'Climbing', down: 'Off last week\'s pace', flat: 'Steady' }[t] || 'Steady', ti = { up: '▲', down: '▼', flat: '▬' }[t] || '▬';
+  var g = me.commPlan && d.sheetAvg ? d.sheetAvg[me.commPlan] : null, mine = (me.mtd && me.mtd.fitDone) || 0, cmp = '';
+  if (g && g.n > 1) {
+    var diff = Math.round((mine - g.fitDone) * 10) / 10, abs = Math.abs(diff), f = function (v) { return v % 1 ? n1(v) : n0(v); };
+    cmp = '<p class="why vt-stand-avg" style="margin:14px 0 0">Others on your sheet (' + esc(planLabel(me.commPlan)) + ') are averaging ' + f(g.fitDone) + ' ' + fitWord(g.fitDone) + ' this month. '
+      + (diff >= 0 ? 'You are <b style="color:var(--green)">' + f(abs) + ' ahead</b> of that.' : 'You are ' + f(abs) + ' off that pace — very catchable.') + '</p>';
+  }
+  return '<div class="card vt-stand"><h2>Where you stand</h2>'
+    + '<p class="why">Your position by fitments done this business month, among the agents on a commission sheet. Everyone else\'s figures stay private.</p>'
+    + '<div class="rankrow">'
+    + '<div class="rank"><div class="pos num">' + n0(P.team.pos) + '<small> of ' + n0(P.team.n) + '</small></div><div class="lab">in your team</div></div>'
+    + '<div class="rank"><div class="pos num">' + n0(P.floor.pos) + '<small> of ' + n0(P.floor.n) + '</small></div><div class="lab">across the VT floor</div></div>'
+    + '</div><div class="trend ' + esc(t) + '">' + ti + ' ' + esc(tl) + '</div>' + cmp + '</div>';
 }
 /* the six month-to-date tiles (spec 075): the VAS tile set with its money tiles swapped for VT's */
 var TILE_LABELS = { targetAch: 'Target achieved', fitted: 'Fitments done', fitRate: 'Fitment rate', avgPremium: 'Average premium', qa: 'QA score', attendance: 'Attendance' };
@@ -600,7 +627,7 @@ function vtCommPointer(d, me) {
 }
 function todayTopHTML(d, me, back) {
   if (!me.today) return '';
-  return '<div class="vt-today">' + vtHead(d, me) + vtTiles(d, me, back) + vtNumberHTML(d, me, back) + vtTrackHTML(d, me, back) + (back ? '' : vtCommPointer(d, me)) + '</div>';
+  return '<div class="vt-today">' + vtHead(d, me) + vtTiles(d, me, back) + vtNumberHTML(d, me, back) + vtTrackHTML(d, me, back) + vtStandHTML(d, me, back) + (back ? '' : vtCommPointer(d, me)) + '</div>';
 }
 /* the drill-down: the VAS overlay's own markup, worded from the engine's tile */
 function vtDrillHTML(k) {
@@ -988,7 +1015,7 @@ function calcHTML(d, me) {
   if (!comm || !comm.brackets || !comm.brackets[plan]) return '<div class="card vt-calc"><h2>Projected commission</h2><p class="why">The commission model for '
     + esc(mon) + ' has not been published yet, so this page has nothing to work from.</p></div>';
   var r = vtComm(plan, comm, inp, VT.extra || 1, VT.optIn);
-  return '<div class="vt-calc">' + vtComsTop(d, me, plan, inp) + vtFreshNotice(r, mon, inp) + vtComsExplain()
+  return '<div class="vt-calc">' + (me.today && !(r && r.newMonth) ? vtHead(d, me) : '') + vtComsTop(d, me, plan, inp) + vtFreshNotice(r, mon, inp) + vtComsExplain()
     + '<div class="coms-hero" id="comsHero">' + (r ? vtHeroInner(r, inp, mon)
       : '<div class="lab">Bracket you are on pace for</div><div class="amt">—</div><div class="line">This business month has no working days to project over.</div>') + '</div>'
     + vtComsFigures(r, inp, comm, plan, mon) + vtWhatIf(r) + vtTopHTML(d, plan) + vtComsTable(r, comm, plan) + '</div>';
@@ -1022,7 +1049,7 @@ window.VTView = {
   state: function () { return { team: VT.team, cycle: VT.cycle, back: VT.back || '' }; },
   _cardHTML: cardHTML, _howHTML: howHTML, _report: report, _table: table, _dayRow: dayRow,
   _vtComm: vtComm, _commInputs: commInputs, _commMods: commMods, _calcHTML: calcHTML, _optInAdj: optInAdj,
-  _todayTopHTML: todayTopHTML, _vtDrillHTML: vtDrillHTML,
+  _todayTopHTML: todayTopHTML, _vtDrillHTML: vtDrillHTML, _vtStandHTML: vtStandHTML,
   _setCalc: function (optIn, extra, referral) { VT.optIn = optIn; VT.extra = extra || 0; VT.referral = referral == null ? null : referral; }
 };
 })();

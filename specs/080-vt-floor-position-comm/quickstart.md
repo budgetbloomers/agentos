@@ -20,3 +20,7 @@ Prerequisites:
    - Every seller has a position.
    - `sheetAvg` covers the 5 sheets.
    - Each agent's projection equals SPD × fitRate × 20.
+
+## Baseline before spec 080 (T001, 2026-12-08)
+
+`verify-vt-portal` 248 · `verify-vt-rules` 78 · `verify-vt-today` 73 · `verify-vt-digest` 142 · `verify-vt-vas-golden` 32 · `verify-vt-engine` 198 · `verify-vt-rating` 68 — all passing. `verify-comm-model` needs the commission workbook (not in the cloud container) and runs on the owner's machine.

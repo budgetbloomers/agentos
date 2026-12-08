@@ -498,7 +498,9 @@ var VT_RULES = {
       "fitted": "A sale only counts here once the unit is fitted — confirm the fitment date and that the customer will be there on every sale you close.",
       "avgPremium": "Sell the full product on every call — an average premium under the floor takes a fifth off your whole commission, not just one sale."
     }
-  }
+  },
+  "commission": { "projection": "workbook-spd" },
+  "position": { "basis": "fitDone", "sellersOnly": true, "ties": "competition", "trendBand": 0.07 }
 };
 /* @vt-rules end */
 
@@ -1698,13 +1700,55 @@ function digestRow(a) {
   r.commPlan = vtCommPlan(a.sub, a.tenure);
   return r;
 }
+/* WHERE A VT AGENT STANDS (spec 080, rule book `position`): rank by fitments done in the business month to date among
+   SELLERS only — an agent on a commission sheet; the Scheduling sub-campaign books installs and is neither ranked nor
+   counted — in the agent's team (tlCode) and on the VT floor. Equal figures share a position and the next one skips
+   (competition ranking: 1, 1, 3). A seller with 0 fitments is ranked: with data loaded a zero is an outcome. An empty
+   month ranks nobody. Shown, never scored. The page paints these; it never ranks. */
+function positionsFor(agents, empty) {
+  var P = R.position, fit = function (a) { var v = a.mtd && a.mtd[P.basis]; return typeof v === 'number' ? v : 0; };
+  var sellers = agents.filter(function (a) { return !P.sellersOnly || vtCommPlan(a.sub, a.tenure) != null; });
+  var rankIn = function (list, a) { var f = fit(a); return 1 + list.filter(function (x) { return fit(x) > f; }).length; };
+  var out = {};
+  agents.forEach(function (a) {
+    if (empty) { out[a.code] = { position: null, why: 'empty' }; return; }
+    if (sellers.indexOf(a) < 0) { out[a.code] = { position: null, why: 'scheduling' }; return; }
+    var team = sellers.filter(function (x) { return (x.tlCode || '') === (a.tlCode || ''); });
+    out[a.code] = { position: { team: { pos: rankIn(team, a), n: team.length }, floor: { pos: rankIn(sellers, a), n: sellers.length }, basis: P.basis, trend: trendFor(a) }, why: null };
+  });
+  return out;
+}
+/* this week against last, as VAS trendOf (7% band, rule `position.trendBand`): the newest week with a working day so far (a
+   week still ahead has wd 0) against the one before it, fitments done per working day (raw counts when a week carries no `wd`) */
+function trendFor(a) {
+  var band = R.position.trendBand, ws = (a.weeks || []).filter(function (w) { return typeof w[R.position.basis] === 'number' && w.wd !== 0; });
+  if (ws.length < 2) return { dir: 'flat', pct: null };
+  var rate = function (w) { var v = w[R.position.basis]; return typeof w.wd === 'number' ? (w.wd > 0 ? v / w.wd : null) : v; };
+  var r = rate(ws[ws.length - 1]), p = rate(ws[ws.length - 2]);
+  if (r == null || p == null || p === 0) return { dir: 'flat', pct: null };
+  var pc = (r - p) / p;
+  return { dir: pc > band ? 'up' : (pc < -band ? 'down' : 'flat'), pct: Math.round(pc * 1000) / 1000 };
+}
+/* the mean fitments done of the sellers on each commission sheet — "Where you stand" compares like for like (spec 080 Q8) */
+function sheetAverages(agents) {
+  var acc = {};
+  agents.forEach(function (a) {
+    var plan = vtCommPlan(a.sub, a.tenure); if (!plan) return;
+    var v = a.mtd && typeof a.mtd.fitDone === 'number' ? a.mtd.fitDone : 0;
+    (acc[plan] = acc[plan] || { n: 0, sum: 0 }); acc[plan].n++; acc[plan].sum += v;
+  });
+  var out = {}; Object.keys(acc).forEach(function (k) { out[k] = { n: acc[k].n, fitDone: Math.round(acc[k].sum / acc[k].n * 10) / 10 }; });
+  return out;
+}
 /* digest(model, {updatedAt}) — `empty` is DERIVED (no in-play sale anywhere on the floor), never the caller's say-so */
 function digest(M, opts) {
   opts = opts || {};
   var fl = M.floor && M.floor.mtd, empty = !(fl && fl.sales > 0) && !M.agents.some(function (a) { return a.mtd && a.mtd.sales > 0; });
+  var POS = positionsFor(M.agents, empty);
   return { scorecard: 'vt', version: R.version, rulesVersion: R.version, period: M.period, empty: empty, updatedAt: opts.updatedAt || null,
     workingDays: M.workingDays, workingDaysElapsed: M.workingDaysElapsed, trackFrom: M.trackFrom, weeks: M.weeks, dates: M.dates, drivers: driversOnce(),
-    agents: compact(M.agents.map(digestRow)), notRated: M.notRated, tlAgg: compact(M.tlAgg), subAgg: compact(M.subAgg), leadAgg: compact(M.leadAgg),
+    agents: compact(M.agents.map(function (a) { var r = digestRow(a), p = POS[a.code] || { position: null, why: null }; r.position = p.position; r.positionWhy = p.why; return r; })),
+    sheetAvg: empty ? {} : sheetAverages(M.agents), notRated: M.notRated, tlAgg: compact(M.tlAgg), subAgg: compact(M.subAgg), leadAgg: compact(M.leadAgg),
     floor: compact(M.floor), budgets: M.budgets, gaps: M.gaps || null, dayCols: DAY_COLS, minima: { cases: R.rating.minCases, trackedDays: R.rating.minTrackedDays, floor: R.rating.floor },
     vtComm: vtCommFor(M.period && M.period.key) };
 }

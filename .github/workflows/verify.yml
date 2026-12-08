@@ -90,7 +90,7 @@ jobs:
                    verify-vt-views verify-vt-report-oracle verify-vt-export \
                    verify-vt-db verify-vt-worker verify-vt-station verify-vt-isolation verify-vt-build verify-vt-pages \
                    verify-vt-digest verify-vt-portal verify-vt-vas-golden verify-vt-station-fixes \
-                   verify-vt-health verify-vt-validate verify-vt-dashboard verify-vt-tabs verify-vt-bi-two-files verify-vt-today; do
+                   verify-vt-health verify-vt-validate verify-vt-dashboard verify-vt-tabs verify-vt-bi-two-files verify-vt-today verify-vt-position; do
             echo "== $t =="; node nicks_code/diagnostics/$t.mjs
           done
           echo "== verify-agent-card (VT fixture mode) =="; CBX_VT_FIXTURE=1 node nicks_code/diagnostics/verify-agent-card.mjs
