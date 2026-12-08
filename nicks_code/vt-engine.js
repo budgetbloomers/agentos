@@ -499,7 +499,7 @@ var VT_RULES = {
       "avgPremium": "Sell the full product on every call — an average premium under the floor takes a fifth off your whole commission, not just one sale."
     }
   },
-  "commission": { "projection": "workbook-spd" },
+  "commission": { "projection": "workbook-spd", "spdDays": "worked" },
   "position": { "basis": "fitDone", "sellersOnly": true, "ties": "competition", "trendBand": 0.07 }
 };
 /* @vt-rules end */
@@ -1334,6 +1334,15 @@ function model(book, roster, opts) {
     row.rated = row.rating.rated;
     /* the Today page (owner 2026-12-02), decided here beside the card it is read off. daysTotal is the agent's own
        working days from their start to the cycle's end — the same count the daily target is multiplied out over. */
+    /* THE COMMISSION'S SALES A DAY IS OVER DAYS WORKED (rule commission.spdDays, spec 080 I1): the workbook's SPD is
+       sales per dialling day, so a working day the attendance register shows the agent did NOT work (on leave, absent:
+       no activity) leaves the denominator. A day the register does not cover yet counts as worked, as before — never a
+       guess that would raise the figure. Scoring keeps mtd.spd (rule spd) untouched; only the calculator reads these. */
+    var regW = registerOf(a.code, opts.vas, maxD(cyc.from, start), asOf), off = 0;
+    if (R.commission.spdDays === 'worked' && regW) regW.forEach(function (r) { if (wd(r.d, r.d) === 1 && !(+r.act > 0)) off++; });
+    W.mtd.daysOff = regW ? off : null;
+    W.mtd.workedDays = Math.max(0, wdays - off);
+    W.mtd.commSpd = W.mtd.workedDays > 0 ? (W.mtd.current || 0) / W.mtd.workedDays : null;
     var cm = vtCommFor(cyc.key), cp = vtCommPlan(a.sub, a.tenure);
     row.today = todayFor(row, { daysTotal: wd(start, cyc.to), register: registerOf(a.code, opts.vas, cyc.from, asOf), registerAll: registerOf(a.code, opts.vas, cyc.from, cyc.to),
       evals: ((opts.vas && opts.vas.evals) || {})[a.code] || [], targets: (opts.vas && opts.vas.targets) || {}, fitBudget: fb,
@@ -1717,20 +1726,22 @@ function positionsFor(agents, empty) {
   var out = {};
   agents.forEach(function (a) {
     if (empty) { out[a.code] = { position: null, why: 'empty' }; return; }
-    if (sellers.indexOf(a) < 0) { out[a.code] = { position: null, why: 'scheduling' }; return; }
+    if (sellers.indexOf(a) < 0) { out[a.code] = { position: null, why: String(a.sub || '').toLowerCase() === 'scheduling' ? 'scheduling' : 'nosheet' }; return; }
     var team = sellers.filter(function (x) { return (x.tlCode || '') === (a.tlCode || ''); });
     out[a.code] = { position: { team: { pos: rankIn(team, a), n: team.length }, floor: { pos: rankIn(sellers, a), n: sellers.length }, basis: P.basis, trend: trendFor(a) }, why: null };
   });
   return out;
 }
 /* this week against last, as VAS trendOf (7% band, rule `position.trendBand`): the newest week with a working day so far (a
-   week still ahead has wd 0) against the one before it, fitments done per working day (raw counts when a week carries no `wd`) */
+   week still ahead has wd 0) against the one before it, fitments done per working day (raw counts when a week carries no `wd`).
+   null — no trend shown — until both weeks exist (spec 080 research R5). */
 function trendFor(a) {
   var band = R.position.trendBand, ws = (a.weeks || []).filter(function (w) { return typeof w[R.position.basis] === 'number' && w.wd !== 0; });
-  if (ws.length < 2) return { dir: 'flat', pct: null };
+  if (ws.length < 2) return null;                                   // one week so far: nothing to compare, so no trend is shown
   var rate = function (w) { var v = w[R.position.basis]; return typeof w.wd === 'number' ? (w.wd > 0 ? v / w.wd : null) : v; };
   var r = rate(ws[ws.length - 1]), p = rate(ws[ws.length - 2]);
-  if (r == null || p == null || p === 0) return { dir: 'flat', pct: null };
+  if (r == null || p == null) return null;
+  if (p === 0) return { dir: r > 0 ? 'up' : 'flat', pct: null };    // from nothing last week: any fitment is a climb
   var pc = (r - p) / p;
   return { dir: pc > band ? 'up' : (pc < -band ? 'down' : 'flat'), pct: Math.round(pc * 1000) / 1000 };
 }

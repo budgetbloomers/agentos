@@ -8,7 +8,7 @@
 
 ## R2. Where the agent's SPD comes from
 
-- **Decision**: the engine's existing `mtd.spd` (rule `spd` = `current / workingDays`: this business month's new sales ÷ worked days).
+- **Decision**: the engine's `mtd.commSpd` (rule `commission.spdDays = worked`: this business month's new sales ÷ days WORKED — working days less register days with no activity). Superseded the first choice, `mtd.spd`, whose denominator is every working day since the agent's start, leave included (analysis I1, 2026-12-08). Scoring keeps `mtd.spd`.
 - **Rationale**: this is one number with one verdict. It is already published, already behind Target Achievement, excludes sales carried over from last month (`current`), and matches the workbook's "sales per day". Live check, 2026-12-08: 4.75 for 38 new sales in 8 days.
 - **Alternatives considered**: a second SPD in the page. Rejected: Principle I, and two SPDs on one screen could disagree.
 
@@ -34,7 +34,7 @@
 - **Decision**: in `VTEngine.digest`, among SELLERS only (`commPlan != null`, i.e. not the Scheduling sub-campaign), rank by `mtd.fitDone` descending, with standard competition ties (1, 1, 3).
   - `position.team` = rank among sellers sharing the agent's `tlCode`, and `n` = that team's seller count.
   - `position.floor` = rank among all sellers, and `n` = the seller count.
-  - Schedulers get `position: null, positionWhy: 'scheduling'`.
+  - Schedulers get `position: null, positionWhy: 'scheduling'`; a seller with no commission sheet gets `'nosheet'` (analysis U1).
 - **Rationale**: Q1 (team), Q2 (fitments done), Q7 (schedulers out). The basis matches `vtTop` and what commission pays on.
 - **Alternatives considered**: computing it in the Worker. Rejected: the engine decides, and the Worker stays a server of rows under the FREE-plan CPU limit.
 
@@ -43,5 +43,5 @@
 - **Decision**: a top-level `sheetAvg[plan] = { n, fitDone }`, the mean fitments done of sellers on that sheet.
   - The card says "Others on your sheet are averaging N fitments", ahead or behind.
   - It is omitted when n ≤ 1.
-- **Trend**: this week's fitments against last week's, from the row's `weeks[]` (already published). It is shown only when both weeks exist.
+- **Trend**: this week's fitments against last week's, from the row's `weeks[]` (already published). It is shown only when both weeks exist: the engine publishes `trend: null` until then (analysis I3), and "from nothing last week" reads as climbing.
 - **Badges**: none. There is no VT badge rule, and nothing is invented.

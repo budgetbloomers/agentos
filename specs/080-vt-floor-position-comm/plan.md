@@ -7,7 +7,7 @@
 
 Two changes to the VT agent's pages in Agent Analytics, both VT-only:
 - **Where you stand**: VT agents see where they stand, laid out like VAS. Each digest row gains a `position` (team and floor, by fitments done, sellers only, ties shared), and the digest gains sheet averages. The page paints the VAS position boxes on Today and Projected Commission, plus a VT "Where you stand" card on Today.
-- **The calculator projects exactly as the VT commission workbook does**: SPD × the sheet's fitment % × the sheet's DD. It reuses the engine's existing `mtd.spd` (this month's new sales ÷ worked days, the figure behind Target Achievement), never fitments done, and shows the workbook's own columns: SPD → FPD → Fitments → Comm.
+- **The calculator projects exactly as the VT commission workbook does**: SPD × the sheet's fitment % × the sheet's DD. It reads the engine's `mtd.commSpd` (this month's new sales ÷ days WORKED, rule `commission.spdDays`, analysis I1; scoring keeps `mtd.spd`, the figure behind Target Achievement), never fitments done, and shows the workbook's own columns: SPD → FPD → Fitments → Comm.
 
 ## Technical Context
 
@@ -37,7 +37,7 @@ Two changes to the VT agent's pages in Agent Analytics, both VT-only:
 | Principle | How this plan meets it |
 |-----------|------------------------|
 | I. Engine decides, page paints | `position` and `sheetAvg` are computed in `VTEngine.digest`. The projection's input, `mtd.spd`, is the engine's own rule `spd`, and the model's DD, fitment % and brackets come from `VT_COMM_RULES` (generated from the workbook). The page holds no threshold or bracket. The rule book gains `commission.projection: "workbook-spd"` with a dated `_changes[]` entry, in both copies. |
-| II. Absence is not a nought | A Scheduling agent has `position: null`, with the reason `scheduling`. An agent with no worked day keeps VAS's one-virtual-day baseline (spec 075). A missing SPD reads "—" and says why, never 0 fitments. |
+| II. Absence is not a nought | A Scheduling agent has `position: null`, with the reason `scheduling`. An agent with no worked day keeps VAS's one-virtual-day baseline (spec 075). A missing SPD reads "—" and says why (`noCommWhy`: "your sales a day is not in the figures yet"), never 0 fitments and never the wrong reason (analysis C1). |
 | III. The Agent List is the record | The team is the agent's current team leader (`tlCode`) as the digest already resolves it. No new identity join. |
 | IV. Like for like | The **score** is untouched. "Where you stand" compares like for like (same commission sheet). The floor position mixes sheets by the owner's choice (Q1 = team, floor = all sellers). It mirrors VAS's company-wide rank, is labelled "by fitments done", and is never used in a score. Recorded under Complexity Tracking. |
 | V. Locked down | Positions travel inside the agent's own row; no colleague figure is added beyond the existing `vtTop` names. The Worker's role scoping is unchanged. |
@@ -76,7 +76,7 @@ nicks_code/diagnostics/verify-vt-portal.mjs     # B3b: workbook chain, columns, 
 .github/workflows/verify.yml                    # register verify-vt-position
 ```
 
-**Structure Decision**: no new module. The engine gets the two published fields; the VT view gets the painting and its input switch. `worker/src/vt.mjs` is unchanged: it serves the row as published.
+**Structure Decision**: no new module. The engine gets the two published fields; the VT view gets the painting and its input switch. `worker/src/vt.mjs` serves the row as published; its `frame()` allow-list gains `sheetAvg` (found at implementation — analysis I2 — without it the field never reaches the page).
 
 ## Complexity Tracking
 

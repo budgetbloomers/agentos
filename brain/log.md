@@ -67,3 +67,4 @@
 - [2026-12-08] clarify | 080 session 2: projection = done + waiting×rate + future pace; missed counts as waiting; schedulers unranked; Where-you-stand compares same commission sheet.
 - [2026-12-08] plan | 080 planned: workbook projection (SPD x fit% x DD via mtd.spd + commCalc), positions + sheetAvg in VTEngine.digest, ladder in workbook columns.
 - [2026-12-08] implement | 080 built: VTEngine positionsFor/trendFor/sheetAverages (rule position.trendBand), Worker frame sheetAvg, vt-view posBoxes/vtStandHTML/vtComm on SPD x fit% x DD (rung EPS for float dust); guards verify-vt-position (42), verify-vt-portal (256), verify-comm-model §8/§9.
+- [2026-12-08] analyze-fix | 080 analysis fixed: commission SPD over days worked (commSpd/workedDays/daysOff, rule commission.spdDays), positionWhy nosheet/empty sentences, noCommWhy, trend null until 2 weeks, FR-007 guard; verify-vt-position 56.

@@ -486,12 +486,18 @@ function vtHead(d, me) {
     + '<div class="ac-meta">Vehicle Tracking' + (me.sub ? ' · ' + esc(subLabel(me.sub)) : '') + (me.tenure ? ' · ' + esc(me.tenure) : '')
     + (me.tl ? ' · Team leader: ' + esc(me.tl) : '') + ' · ' + esc(day(d.period && d.period.from)) + ' – ' + esc(day(d.period && d.period.to))
     + (n.daysTotal != null ? ' · ' + n0(n.daysDone) + ' of ' + n0(n.daysTotal) + ' working days worked' : '') + '</div>'
-    + (me.positionWhy === 'scheduling' ? '<div class="ac-meta vt-nopos">Schedulers book installs, so they are not ranked on fitments.</div>' : '') + '</div>'
+    + (POS_WHY[me.positionWhy] ? '<div class="ac-meta vt-nopos">' + esc(POS_WHY[me.positionWhy](d)) + '</div>' : '') + '</div>'
     + posBoxes(me)
     + (r.rated ? '<div class="ac-box"><div class="v">' + esc(n1(r.adj)) + '</div><div class="k">OUT OF 100' + (r.band ? ' · ' + esc(String(r.band).toUpperCase()) : '') + '</div></div>' : '')
     + '<div class="ac-box"><div class="v">' + esc(n0(n.sales)) + '</div><div class="k">SALES THIS MONTH</div></div>'
     + '</div>';
 }
+/* why there is no position (the engine's positionWhy), in words — never a blank or a "0 of M" */
+var POS_WHY = {
+  scheduling: function () { return 'Schedulers book installs, so they are not ranked on fitments.'; },
+  nosheet: function () { return 'Your sub-campaign has no commission sheet, so you are not ranked on fitments. Your team leader can check your sub-campaign on the Agent List.'; },
+  empty: function (d) { return 'No ' + monthOf(d && d.period && d.period.key) + ' fitments are in yet, so nobody is ranked yet.'; }
+};
 /* where the agent stands (spec 080): the VAS agentHead boxes, by FITMENTS — the engine ranked, this only paints */
 function posBoxes(me) {
   var P = me.position; if (!P || !P.team || !P.floor) return '';
@@ -503,7 +509,7 @@ function posBoxes(me) {
    out when nobody else is on it. The trend is the engine's verdict (rule `position.trendBand`). */
 function vtStandHTML(d, me, back) {
   var P = me.position; if (back || !P || !P.team || !P.floor) return '';
-  var t = (P.trend && P.trend.dir) || 'flat', tl = { up: 'Climbing', down: 'Off last week\'s pace', flat: 'Steady' }[t] || 'Steady', ti = { up: '▲', down: '▼', flat: '▬' }[t] || '▬';
+  var t = P.trend ? P.trend.dir || 'flat' : null, tl = { up: 'Climbing', down: 'Off last week\'s pace', flat: 'Steady' }[t] || 'Steady', ti = { up: '▲', down: '▼', flat: '▬' }[t] || '▬';
   var g = me.commPlan && d.sheetAvg ? d.sheetAvg[me.commPlan] : null, mine = (me.mtd && me.mtd.fitDone) || 0, cmp = '';
   if (g && g.n > 1) {
     var diff = Math.round((mine - g.fitDone) * 10) / 10, abs = Math.abs(diff), f = function (v) { return v % 1 ? n1(v) : n0(v); };
@@ -515,7 +521,7 @@ function vtStandHTML(d, me, back) {
     + '<div class="rankrow">'
     + '<div class="rank"><div class="pos num">' + n0(P.team.pos) + '<small> of ' + n0(P.team.n) + '</small></div><div class="lab">in your team</div></div>'
     + '<div class="rank"><div class="pos num">' + n0(P.floor.pos) + '<small> of ' + n0(P.floor.n) + '</small></div><div class="lab">across the VT floor</div></div>'
-    + '</div><div class="trend ' + esc(t) + '">' + ti + ' ' + esc(tl) + '</div>' + cmp + '</div>';
+    + '</div>' + (t ? '<div class="trend ' + esc(t) + '">' + ti + ' ' + esc(tl) + '</div>' : '') + cmp + '</div>';
 }
 /* the six month-to-date tiles (spec 075): the VAS tile set with its money tiles swapped for VT's */
 var TILE_LABELS = { targetAch: 'Target achieved', fitted: 'Fitments done', fitRate: 'Fitment rate', avgPremium: 'Average premium', qa: 'QA score', attendance: 'Attendance' };
@@ -691,10 +697,14 @@ function commInputs(d, me) {
        sheet's fitment % × the sheet's DD. mtd.spd is the engine's own figure (this business month's new sales ÷ the
        working days counted) — rollover is not a new sale. Fitments done lag the sale by the install queue, so they
        are shown, never projected from. */
-    spd: m.spd == null ? null : m.spd,
+    /* over days WORKED (rule commission.spdDays, published as commSpd / workedDays); an older payload without them
+       falls back to the scoring SPD over working days */
+    spd: m.workingDays === 0 ? 0 : m.commSpd !== undefined ? m.commSpd : (m.spd == null ? null : m.spd),
+    daysOff: m.daysOff == null ? null : m.daysOff,
     fitments: m.fitDone == null ? null : m.fitDone,
     waiting: m.scheduled == null ? null : m.scheduled, missed: m.missed == null ? null : m.missed, cancelled: m.cancelled == null ? null : m.cancelled,
-    completedDays: m.workingDays == null ? null : m.workingDays,
+    /* days worked can never exceed the working days counted, so the smaller wins */
+    completedDays: m.workedDays != null ? (m.workingDays != null ? Math.min(m.workedDays, m.workingDays) : m.workedDays) : (m.workingDays == null ? null : m.workingDays),
     totalDays: d.workingDays == null ? null : d.workingDays,
     /* REFERRAL % IS NOT MEASURED, deliberately (2026-12-01). The workbook writes "Referral % (based on total comm
        earnings) < 25% → −20%" and never says what the share is OF. The obvious measure — this agent's sales that came
@@ -920,7 +930,8 @@ function vtComsFigures(r, inp, comm, plan, mon) {
     + (done ? ' ' + esc(mon) + '’s working days are counted, so there are no remaining days left to add sales to.' : '') + '</p>'
     + '<div class="coms-rows">'
     + '<div><span>Sheet</span><b>' + esc(planLabel(plan)) + '</b></div>'
-    + '<div><span>Working days worked (days whose files have landed)</span><b class="num">' + esc(n0(w)) + '</b></div>'
+    + '<div><span>Days worked (days whose files have landed)</span><b class="num">' + esc(n0(w)) + '</b></div>'
+    + (!fresh && inp.daysOff > 0 ? '<div class="vt-daysoff"><span>Working days you did not work (leave or absence on the register) — left out of your sales a day</span><b class="num">' + esc(n0(inp.daysOff)) + '</b></div>' : '')
     + '<div><span>Working days in ' + esc(mon) + '</span><b class="num">' + esc(n0(inp.totalDays)) + '</b></div>'
     + '<div><span>Dialling days your sheet is built on</span><b class="num">' + esc(n0(r ? r.dd : comm.dd)) + '</b></div>'
     + '</div>'
@@ -1055,6 +1066,11 @@ function vtCalcRefresh() {
   });
 }
 /* the page, in the VAS order */
+/* why the calculator has no projection, in words (constitution II: an absence says why, never a zero) */
+function noCommWhy(inp, mon) {
+  if (inp.completedDays > 0 && inp.spd == null) return 'Your sales a day is not in the ' + mon + ' figures yet, so the sheet cannot be worked out. It fills in on the next refresh — if it stays like this, tell your team leader.';
+  return 'This business month has no working days to project over.';
+}
 function calcHTML(d, me) {
   var comm = d.vtComm, plan = me.commPlan, inp = commInputs(d, me), mon = monthOf(d.period && d.period.key);
   inp.referralPct = VT.referral;   // entered, never measured — see commInputs
@@ -1065,7 +1081,7 @@ function calcHTML(d, me) {
   var r = vtComm(plan, comm, inp, VT.extra || 1, VT.optIn);
   return '<div class="vt-calc">' + (me.today && !(r && r.newMonth) ? vtHead(d, me) : '') + vtComsTop(d, me, plan, inp) + vtFreshNotice(r, mon, inp) + vtComsExplain()
     + '<div class="coms-hero" id="comsHero">' + (r ? vtHeroInner(r, inp, mon)
-      : '<div class="lab">Bracket you are on pace for</div><div class="amt">—</div><div class="line">This business month has no working days to project over.</div>') + '</div>'
+      : '<div class="lab">Bracket you are on pace for</div><div class="amt">—</div><div class="line">' + esc(noCommWhy(inp, mon)) + '</div>') + '</div>'
     + vtComsFigures(r, inp, comm, plan, mon) + vtWhatIf(r) + vtTopHTML(d, plan) + vtComsTable(r, comm, plan) + '</div>';
 }
 

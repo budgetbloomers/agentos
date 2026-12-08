@@ -40,7 +40,8 @@ const AGENTS = [
   ag('CB9105', 'Eve Test', 'referral', 'Exp', 'T2', 25, 30),
   ag('CB9106', 'Fay Test', 'predictive', 'M1', 'T2', 12, 14),     // alone on her sheet
   ag('CB9107', 'Gus Test', 'scheduling', 'Exp', 'T2', 0, 0),
-  ag('CB9108', 'Hal Test', 'scheduling', 'Exp', 'T2', 0, 0)
+  ag('CB9108', 'Hal Test', 'scheduling', 'Exp', 'T2', 0, 0),
+  ag('CB9109', 'Ivy Test', '', 'Exp', 'T2', 5, 6)                 // no sub-campaign on the Agent List: no sheet, so not ranked
 ];
 AGENTS.forEach((a) => { a.today = E.todayFor(a, { daysTotal: 20 }); });   // as the model attaches it (vt-engine.js todayFor)
 const MODEL = { period: PERIOD, workingDays: 20, workingDaysElapsed: 8, weeks: [], dates: [], agents: AGENTS, notRated: [], tlAgg: [], subAgg: {}, leadAgg: {},
@@ -69,10 +70,34 @@ if (want('E')) {
   ok('trend: this week vs last (15 vs 15 → flat; 20 vs 20 → flat)', pos('CB9102').trend && pos('CB9102').trend.dir === 'flat', JSON.stringify(pos('CB9102').trend));
   { const t = E.digest(Object.assign({}, MODEL, { agents: [Object.assign({}, AGENTS[0], { weeks: [{ k: 'w1', fitDone: 10, wd: 5 }, { k: 'w2', fitDone: 12, wd: 5 }, { k: 'w3', fitDone: 0, wd: 0 }] })] }), {});
     const tr = ((t.agents || [])[0] || {}).position; ok('trend is per working day and skips a week still ahead (10/5 → 12/5 = +20% → up)', tr && tr.trend && tr.trend.dir === 'up' && tr.trend.pct === 0.2, JSON.stringify(tr && tr.trend)); }
+  ok('an agent with NO sub-campaign is not ranked, with the reason "nosheet" — never the scheduler\'s reason (spec 080 U1)',
+    row('CB9109').position === null && row('CB9109').positionWhy === 'nosheet', JSON.stringify([row('CB9109').position, row('CB9109').positionWhy]));
+  { const one = E.digest(Object.assign({}, MODEL, { agents: [Object.assign({}, AGENTS[0], { weeks: [{ k: 'w1', fitDone: 10, wd: 5 }, { k: 'w2', fitDone: 0, wd: 0 }] })] }), {});
+    const p1 = ((one.agents || [])[0] || {}).position;
+    ok('one week so far: no trend at all (null), never a made-up "Steady" (spec 080 I3, research R5)', p1 && p1.trend === null, JSON.stringify(p1 && p1.trend));
+    const z = E.digest(Object.assign({}, MODEL, { agents: [Object.assign({}, AGENTS[0], { weeks: [{ k: 'w1', fitDone: 0, wd: 5 }, { k: 'w2', fitDone: 3, wd: 5 }] })] }), {});
+    const pz = ((z.agents || [])[0] || {}).position;
+    ok('from nothing last week to 3 this week: climbing', pz && pz.trend && pz.trend.dir === 'up', JSON.stringify(pz && pz.trend)); }
   ok('a seller carries no positionWhy', row('CB9101').positionWhy == null);
   { const em = E.digest(Object.assign({}, MODEL, { floor: { mtd: { sales: 0 } }, agents: AGENTS.map((a) => Object.assign({}, a, { mtd: Object.assign({}, a.mtd, { sales: 0, current: 0, fitDone: 0 }) })) }), {});
     const r = (em.agents || [])[0] || {};
     ok('an EMPTY month publishes no position, with the reason "empty"', em.empty === true && r.position === null && r.positionWhy === 'empty', JSON.stringify([em.empty, r.position, r.positionWhy])); }
+}
+
+if (want('E')) {
+  head('E · the commission\'s sales a day is over days WORKED (spec 080 I1, rule commission.spdDays)');
+  const fx = await import('./vt-digest-fixture.mjs');
+  const base = (fx.VAS_FX.days.CB9101 || []).map((r) => Object.assign({}, r));
+  const a0 = fx.vtDigest('cycle-2026-11', { vas: fx.VAS_FX }).agents.find((x) => x.code === 'CB9101').mtd;
+  const leave = base.map((r) => r.d === '2026-11-03' ? Object.assign({}, r, { act: 0, talk: 0 }) : r)
+    .concat([{ d: '2026-11-07', emp: 0, act: 0 }, { d: '2026-10-20', emp: 1, act: 0 }]);   // a Saturday and a day before the month: neither counts
+  const a1 = fx.vtDigest('cycle-2026-11', { vas: Object.assign({}, fx.VAS_FX, { days: Object.assign({}, fx.VAS_FX.days, { CB9101: leave }) }) }).agents.find((x) => x.code === 'CB9101').mtd;
+  ok('the rule book says so: commission.spdDays = worked', E.VT_RULES.commission.spdDays === 'worked');
+  ok('a register with every day worked: workedDays = workingDays, commSpd = the scoring SPD', a0.daysOff === 0 && a0.workedDays === a0.workingDays && Math.abs(a0.commSpd - a0.spd) < 1e-6, JSON.stringify([a0.daysOff, a0.workedDays, a0.workingDays, a0.commSpd, a0.spd]));
+  ok('one working day with no activity leaves the denominator: workedDays one less, commSpd = new sales ÷ that',
+    a1.daysOff === 1 && a1.workedDays === a0.workingDays - 1 && Math.abs(a1.commSpd - a1.current / a1.workedDays) < 1e-6, JSON.stringify([a1.daysOff, a1.workedDays, a1.commSpd, a1.current]));
+  ok('…a weekend day and a day before the business month never count', a1.daysOff === 1);
+  ok('…and the SCORING sales a day is untouched (rule spd: current ÷ working days)', Math.abs(a1.spd - a0.spd) < 1e-9 && a1.workingDays === a0.workingDays, JSON.stringify([a1.spd, a0.spd]));
 }
 
 if (want('E')) {
@@ -115,6 +140,12 @@ if (want('C')) {
   ok('selling each rung\'s SPD for the sheet\'s 20 days pays that rung, to the cent (every row of every sheet)', !off.length, off.slice(0, 3).join('; '));
   ok('more days counted than the sheet has: capped at the sheet\'s DD (no remaining days, no negative gap per day)',
     (() => { const x = V._vtComm('VT_DIGITAL_EXP', C, { spd: 5, completedDays: 22, totalDays: 22 }, 0, null); return x && x.daysCounted === 20 && x.metrics.remainingDays === 0 && near(x.gross, 2500); })());
+  ok('the page reads the worked-day figures when the engine sent them (commSpd over workedDays), else the old pair',
+    (() => { const i = V._commInputs({ workingDays: 22 }, { mtd: { spd: 4, commSpd: 5, workingDays: 10, workedDays: 8, daysOff: 2, fitDone: 3 } }), o = V._commInputs({ workingDays: 22 }, { mtd: { spd: 4, workingDays: 10, fitDone: 3 } });
+      return i.spd === 5 && i.completedDays === 8 && i.daysOff === 2 && o.spd === 4 && o.completedDays === 10; })());
+  ok('with days worked and no sales a day, the page says WHY — not "no working days" (spec 080 C1)',
+    (() => { const h = V._calcHTML({ vtComm: C, workingDays: 22, period: { key: 'cycle-2026-12' } }, { code: 'CB9101', name: 'A', commPlan: 'VT_DIGITAL_EXP', mtd: { workingDays: 5, workedDays: 5, commSpd: null, fitDone: 2 } });
+      return /sales a day is not in the/.test(h) && !/no working days to project over/.test(h); })());
   ok('days worked but no sales-a-day figure → null (never a guessed zero)', V._vtComm('VT_DIGITAL_EXP', C, { spd: null, completedDays: 5, totalDays: 22 }, 0, null) === null);
   { const f = V._vtComm('VT_DIGITAL_EXP', C, { spd: null, completedDays: 0, totalDays: 22 }, 0, null);
     ok('no worked day still answers with the first payout over the sheet\'s 20 days', f && f.newMonth && f.nextMove && f.nextMove.nextComm === 2500 && f.metrics.remainingDays === 20, f && JSON.stringify([f.nextMove, f.metrics.remainingDays])); }
@@ -171,6 +202,14 @@ if (want('P')) {
       ok('no page error (scheduler)', !errs.length, errs.join(' | '));
       await page.close(); }
 
+    { const { page, errs } = await pageFor('CB9109');
+      await tab(page, 'Today$');
+      const b = await boxes(page), t = await text(page);
+      ok('no sub-campaign: no position box and the "no commission sheet" reason, not the scheduler\'s (U1)',
+        !b.some((x) => /IN TEAM|ON FLOOR/i.test(x)) && /no commission sheet, so you are not ranked/i.test(t) && !/Schedulers book installs/.test(t), t.slice(0, 300));
+      ok('no page error (no sheet)', !errs.length, errs.join(' | '));
+      await page.close(); }
+
     head('P · "Where you stand" on Today (US2)');
     { const { page } = await pageFor('CB9102');
       await tab(page, 'Today$');
@@ -181,6 +220,11 @@ if (want('P')) {
       ok('it compares with the agent\'s own sheet: Digital averages 25 and 30 is 5 ahead', card && /Digital/.test(card.t) && /25(\.0)? fitments/.test(card.t) && /5(\.0)? ahead/.test(card.t), card && card.t);
       ok('no colleague is named on it', card && !/Ava|Cal Test|Dee/.test(card.t), card && card.t);
       ok('the trend reads from this week against last (15 vs 15 → steady)', card && /Steady/i.test(card.t), card && card.t);
+      /* FR-007: the rating card's promise stays true of the SCORE; the position is a separate, labelled measure */
+      ok('FR-007: the position card labels itself as a position by fitments done, not the score', card && /Your position by fitments done/.test(card.t) && !/out of 100/i.test(card.t), card && card.t);
+      await tab(page, 'My Progress');
+      const prog = await text(page);
+      ok('FR-007: My Progress still says the SCORE "is never a ranking against your colleagues"', /never a ranking against your colleagues/i.test(prog), prog.slice(0, 300));
       await page.close(); }
     { const { page } = await pageFor('CB9106');
       await tab(page, 'Today$');

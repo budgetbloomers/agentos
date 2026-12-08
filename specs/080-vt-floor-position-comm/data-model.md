@@ -5,9 +5,11 @@
 | Field | Type | Meaning |
 |-------|------|---------|
 | `position` | `{ team: {pos, n}, floor: {pos, n}, basis: 'fitDone' } \| null` | Sellers only. `pos` uses competition ranking (ties share). `n` counts sellers. |
-| `positionWhy` | `'scheduling' \| null` | Why there is no position (Scheduling sub-campaign). |
+| `positionWhy` | `'scheduling' \| 'nosheet' \| 'empty' \| null` | Why there is no position: Scheduling sub-campaign; a seller with no commission sheet; an empty month. |
+| `position.trend` | `{dir, pct} \| null` | This week against last (fitments per working day); null until both weeks exist. |
+| `mtd.workedDays`, `mtd.daysOff`, `mtd.commSpd` | numbers (`daysOff` null without a register) | The commission's sales a day over days WORKED (rule `commission.spdDays`). |
 
-Existing fields read, unchanged: `mtd.spd`, `mtd.current`, `mtd.workingDays`, `mtd.fitDone`, `tlCode`, `commPlan`, `weeks[]`.
+Existing fields read, unchanged: `mtd.spd` (scoring only), `mtd.current`, `mtd.workingDays`, `mtd.fitDone`, `tlCode`, `commPlan`, `weeks[]`.
 
 ## Digest top level, added
 

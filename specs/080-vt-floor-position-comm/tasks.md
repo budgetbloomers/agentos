@@ -69,6 +69,7 @@
 ## Phase 6: Polish
 
 - [X] T016 Run `node tools/prepare-site.js`, then every suite named in T001 plus `verify-vt-position`, `verify-vt-build` and `verify-vt-pages`. All must be green; record the counts in quickstart.md.
+- [X] T019 Fix the `/speckit-analyze` findings (owner: "yes fix them all"): I1 the commission's SPD over days WORKED (`mtd.commSpd`/`workedDays`/`daysOff`, rule `commission.spdDays`, `nicks_code/vt-engine.js` + `specs/vt_engine_rules.json`, read by `agent/vt-view.js` `commInputs`); U1 `positionWhy 'nosheet'`; U2 the empty-month sentence (`POS_WHY`); C1 `noCommWhy`; I3 `trend: null` until two weeks; FR-007 guard; I2/T1/T2/S1 docs. Guard: `verify-vt-position` (E, C, P).
 - [ ] T017 Live dry run: render the live VT payload through the built page (staff session, the quickstart step 5). Every seller has a position, `sheetAvg` covers each sheet, and each agent's projection = SPD × fitRate × 20.
 - [X] T018 Write the `graphify save-result` note (files and functions changed, guards) and the `brain/log.md` line. Run `npm run brain:update` if the Stop hook could not.
 

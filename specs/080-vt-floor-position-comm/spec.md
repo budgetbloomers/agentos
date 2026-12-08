@@ -2,7 +2,7 @@
 
 **Feature Branch**: `ccr-04debbd5-mvcshc`
 **Created**: 2026-12-08
-**Status**: Draft
+**Status**: Implemented (live check T017 pending)
 **Input**: User description: "the VT agents scorecard, it needs to be like vas showing their postion on the floor and in the group, like how its on today and the comms calculator, look at the comms calculator not workign as well"
 
 ## Context (what is there today)
@@ -19,7 +19,7 @@
   - For an agent whose sub-campaign has no sheet (the 6 Scheduling agents), it says so in words.
   - No page error was seen, and the related suites pass (verify-vt-portal 248/248, verify-vt-today 73/73).
   - Digital's first bracket is 85 fitments in the business month. So, by the workbook, most Digital agents are projected below bracket 1 and see "R0 below the first bracket".
-  - **Root cause of "R0 / wrong amount" (found 2026-12-08)**: the calculator projects from fitments DONE (installs lag sales by days), which is not how the workbook projects. The workbook projects from sales per day × the sheet's fitment %. Example (Digital, 8 of 20 days): 22 fitted projects to 55 fitments today, but the workbook gives 38 new sales ÷ 8 = 4.75 SPD × 85% × 20 = 80.75 fitments. It is still under bracket 1 (SPD 5), but on the workbook's own terms and 0.25 sales a day away.
+  - **Root cause of "R0 / wrong amount" (found 2026-12-08)**: the calculator projects from fitments DONE (installs lag sales by days), which is not how the workbook projects. The workbook projects from sales per day × the sheet's fitment %. Example (Digital, 8 of 20 days): 22 fitted projects to 55 fitments today, but the workbook gives 38 new sales ÷ 8 = 4.75 SPD × 85% × 20 = 80.75 fitments. It is still under bracket 1 (SPD 5), but on the workbook's own terms and 0.25 sales a day away over the whole month (5.17 a day for the remaining 12 days, counted from what is sold so far).
 
 ## Clarifications
 
@@ -34,6 +34,12 @@
 - Q7: Are the Scheduling agents in the fitments ranking? → A: **no**. Only selling agents (Digital, Referral, Predictive) are ranked, and team and floor sizes count sellers only. A Scheduling agent sees no position and a sentence saying why.
 - Q8: On the VT "Where you stand" card, who is an agent's fitments compared with? → A: **agents on the same commission sheet** (e.g. Digital Exp, Predictive M1), who work to the same brackets. This mirrors VAS's campaign + tenure comparison.
 - Q9 (plan, 2026-12-08 — owner: "all the information for the comms structure was in the excel for vt, build it out for them exactly like that"): Should the calculator project exactly as the VT commission workbook does? → A: **yes, exactly the workbook**: projected fitments = this business month's new sales ÷ days worked (SPD) × the sheet's fitment % × the sheet's dialling days (20). **This SUPERSEDES Q4–Q6**: fitments done, waiting and missed sales are shown beside the projection, never used in it. The calculator shows the workbook's own columns, SPD → FPD → Fitments → Comm, and its modifiers as the sheet writes them.
+
+### Analysis 2026-12-08 (owner: "yes fix them all")
+
+- I1: the commission's SPD is over days WORKED, not every working day (rule `commission.spdDays`); scoring is unchanged.
+- U1/C1/U2: every missing position or projection says its own reason (no sheet, scheduler, empty month, sales a day not in yet).
+- I3: no trend until two weeks exist.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -92,7 +98,9 @@ A VT agent opening Projected Commission always gets one of two things:
 
 - **Scheduling agents** are not ranked: they see a sentence saying why (they book installs, they don't sell), never "0 of M".
 - **A seller with no figures yet this business month** is ranked at 0 fitments with everyone else, and ties at the bottom share one position.
-- **Stale or empty business month** (rollover, no VT upload yet): no positions are shown and the page says why, as Today already does for stale months.
+- **Stale or empty business month** (rollover, no VT upload yet): no positions are shown and the head says "No <month> fitments are in yet, so nobody is ranked yet"; a stale month also keeps Today's existing notice.
+- **A seller with no commission sheet** (no sub-campaign on the Agent List): not ranked, and told their sub-campaign has no sheet, never the scheduler's reason.
+- **Leave or absence days**: they leave the commission's sales-a-day denominator, and the figures card names how many; the score is not affected.
 - **An agent who moved team or sub-campaign mid-month**: they are ranked in the group they are in now.
 - **A team leader or campaign manager viewing a VT agent**: they see the same positions the agent sees.
 
@@ -101,17 +109,17 @@ A VT agent opening Projected Commission always gets one of two things:
 ### Functional Requirements
 
 - **FR-001**: Every VT agent's published figures MUST carry their position in their group and on the VT floor, with each group's size. The positions are decided by the engine and the page only paints them (one number, one verdict).
-- **FR-002**: The ranking basis is **fitments done, business month to date**, and it MUST be named wherever a position is shown ("by fitments done").
+- **FR-002**: The ranking basis is **fitments done, business month to date**, and it MUST be named wherever a position is shown: "by fitments done" in sentences, "BY FITMENTS" in the head boxes (the VAS boxes' short form, "BY GWP").
 - **FR-003**: "Group" means the agent's **team** (their current team leader), and the floor means **every selling agent on the VT digest** (Digital, Referral, Predictive). Scheduling agents are not ranked and do not count in either size.
 - **FR-004**: The positions MUST appear on Today and on Projected Commission for VT agents, in the same place and style as the VAS position boxes.
 - **FR-005**: Today MUST carry a VT "Where you stand" card (US2) comparing the agent's fitments with the average of agents on the same commission sheet. It shows no other individual's figures, apart from the named top performers; the engine publishes the sheet averages.
-- **FR-006**: Ties MUST share a position. A Scheduling agent MUST see a reason instead of a position.
+- **FR-006**: Ties MUST share a position. An agent with no position MUST see the reason instead: a Scheduling agent that schedulers are not ranked; a seller with no commission sheet (e.g. no sub-campaign on the Agent List) that their sub-campaign has no sheet; on an empty month, that no fitments are in yet.
 - **FR-007**: The VT rating card's sentence "It is never a ranking against your colleagues" stays true of the SCORE, and MUST NOT be contradicted. The positions are a separate measure, labelled as such.
 - **FR-008**: Projected Commission MUST render for every VT agent on the live business month, with a full calculator or a "why not" sentence, and no page error.
-- **FR-010**: The projection MUST be the workbook's: SPD = this business month's new sales ÷ the agent's worked days; FPD = SPD × the sheet's fitment %; projected fitments = FPD × the sheet's dialling days; commission = the sheet's bracket for those fitments, then the modifiers summed (comm × (1 + opt-in + referral + premium floor)). Sales carried over from an earlier month are not in SPD. The bracket, the gap and the what-if all work from that projection.
+- **FR-009**: VAS agents' pages and figures MUST be byte-identical before and after.
+- **FR-010**: The projection MUST be the workbook's: SPD = this business month's new sales ÷ the days the agent WORKED (working days less those the attendance register shows with no activity — leave or absence; a day the register does not cover yet counts as worked); FPD = SPD × the sheet's fitment %; projected fitments = FPD × the sheet's dialling days; commission = the sheet's bracket for those fitments, then the modifiers summed (comm × (1 + opt-in + referral + premium floor)). Sales carried over from an earlier month are not in SPD. The bracket, the gap and the what-if all work from that projection.
 - **FR-011**: The engine publishes the agent's projection inputs (new sales, worked days, SPD), and the model publishes each sheet's DD, fitment %, brackets (SPD, fitments, commission) and modifiers. The page only paints them and says what was counted.
 - **FR-012**: The ranking by fitments done uses fitments done (actual), never the projection: a position reflects what has happened.
-- **FR-009**: VAS agents' pages and figures MUST be byte-identical before and after.
 
 ### Key Entities
 
@@ -126,8 +134,8 @@ A VT agent opening Projected Commission always gets one of two things:
 - **SC-001**: 100% of selling VT agents see both positions on Today and on Projected Commission, and every position matches the engine's published ordering.
 - **SC-002**: 0 VT agents get a blank, broken or error page on Projected Commission across the whole live floor.
 - **SC-003**: 0 changes to any VAS agent's page or figures.
-- **SC-005**: For every VT agent, the calculator's projection equals what the workbook gives for the same SPD on their sheet, to the cent. Installs lagging behind sales no longer pull an agent to R0.
 - **SC-004**: An agent can answer "where am I on the floor and in my group?" from either page without opening another.
+- **SC-005**: For every VT agent, the calculator's projection equals what the workbook gives for the same SPD on their sheet, to the cent. Installs lagging behind sales no longer pull an agent to R0.
 
 ## Assumptions
 
@@ -136,4 +144,4 @@ A VT agent opening Projected Commission always gets one of two things:
 - The positions are computed where the digest is built, so Agent Analytics never ranks on its own.
 - Other agents' names appear only where VAS already names them (Top performers).
 - Fitments done count by the day the unit was fitted (the rule book's `fitDone`), so a sale carried over from last month and fitted this month counts this month, in the position and in the commission.
-- The VAS card's trend arrow and badges are carried over only where a VT measure exists for them (trend = fitments this week against last week); nothing is invented to fill a VAS slot.
+- The VAS card's trend arrow and badges are carried over only where a VT measure exists for them (trend = fitments per working day this week against last week, 7 % band as VAS; no trend is shown until both weeks exist); nothing is invented to fill a VAS slot.
