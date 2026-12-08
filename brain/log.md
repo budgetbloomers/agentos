@@ -63,3 +63,4 @@
 - [2026-12-08] fix | digest-republish builds the VT digest in --history mode too (GitHub tick); verify-vt-digest D6 guards it. Main fast-forwarded to a52fb02.
 - [2026-12-08] findings | spec 078 US2: 5 live alerts read, all true conditions (no false alarms); VT scores current to 2026-12-07 via the local tick; December VT budgets missing.
 - [2026-12-08] spec | 080 VT floor position + commission calculator: specified; Q1 group, Q2 basis, Q3 commission symptom open. Live calc renders for all sampled agents.
+- [2026-12-08] clarify | 080: group = team, basis = fitments done; calculator R0 cause = projection on fitted only (installs lag sales; 14/28 agents); fix = fitted + waiting × sheet rate.

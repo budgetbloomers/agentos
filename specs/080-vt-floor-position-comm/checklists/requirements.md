@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain — Q1 group, Q2 ranking basis, Q3 commission symptom
+- [x] No [NEEDS CLARIFICATION] markers remain (Q1–Q4 answered 2026-12-08)
 - [x] Requirements are testable and unambiguous (once Q1–Q3 are answered)
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,4 +31,4 @@
 
 ## Notes
 
-- Three clarifications are open (Q1–Q3). Resolve them before `/speckit-plan`.
+- All items pass. Ready for `/speckit-plan`.

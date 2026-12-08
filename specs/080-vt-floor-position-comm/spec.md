@@ -19,7 +19,16 @@
   - For an agent whose sub-campaign has no sheet (the 6 Scheduling agents), it says so in words.
   - No page error was seen, and the related suites pass (verify-vt-portal 248/248, verify-vt-today 73/73).
   - Digital's first bracket is 85 fitments in the business month. So, by the workbook, most Digital agents are projected below bracket 1 and see "R0 below the first bracket".
-  - The reported failure was not reproduced (see Q3).
+  - **Root cause of "R0 / wrong amount" (found 2026-12-08)**: the calculator projects from fitments done so far, and installs lag sales by days. Example: 56 sales and 22 fitted after 8 days projects to 55 fitments (R0), but the workbook's own basis (85% of sales fitted) gives 119. 14 of the 28 agents on a sheet see R0 only because of this.
+
+## Clarifications
+
+### Session 2026-12-08
+
+- Q1: Which group is a VT agent ranked in? → A: **their team** (under their team leader), as on VAS.
+- Q2: What is the ranking basis? → A: **fitments done**, business month to date: what VT commission pays on, and what Top performers already uses.
+- Q3: What goes wrong on the commission calculator? → A: **it shows R0 or a wrong amount**.
+- Q4: How should it project? → A: **fitments done + sales still waiting to be fitted (not missed or cancelled) counted at the sheet's fitment rate**, paced over the month.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -33,7 +42,7 @@ A VT agent opens Today or Projected Commission. The header shows their position 
 
 **Acceptance Scenarios**:
 
-1. **Given** a VT agent with figures this business month, **When** they open Today, **Then** they see their position in their group and on the VT floor, with the number of people in each and the ranking basis named.
+1. **Given** a VT agent with figures this business month, **When** they open Today, **Then** they see their position in their team and on the VT floor by fitments done, with the number of people in each.
 2. **Given** the same agent, **When** they open Projected Commission, **Then** the same two positions appear in the same place as on VAS.
 3. **Given** two agents with equal figures, **When** positions are shown, **Then** both get the same position (a tie) and the next position is skipped, every time.
 4. **Given** a VAS agent, **When** they open any page, **Then** nothing on their page changes.
@@ -55,7 +64,7 @@ On Today, a VT agent gets the VAS "Where you stand" card in the same layout: the
 
 ---
 
-### User Story 3 - The VT commission calculator works for every VT agent (Priority: P1)
+### User Story 3 - The VT commission calculator projects what the agent will be paid (Priority: P1)
 
 A VT agent opening Projected Commission always gets one of two things:
 - a working calculator for their sheet, with every section filled in;
@@ -69,7 +78,9 @@ A VT agent opening Projected Commission always gets one of two things:
 
 1. **Given** any VT agent with a commission sheet, **When** they open Projected Commission, **Then** every section shows a figure: the hero, their figures, what-if, top performers and bracket gaps.
 2. **Given** a VT agent whose sub-campaign has no sheet, **When** they open it, **Then** they read why, never a blank or broken page.
-3. **Given** the failure the owner sees (Q3), **When** it is fixed, **Then** a check reproduces it on the old build and passes on the new one.
+3. **Given** an agent with 56 sales, 22 fitted and 34 still waiting to be fitted after 8 of 20 days, on the Digital sheet (85%), **When** they open Projected Commission, **Then** the projection is (22 + 34 × 0.85) ÷ 8 × 20 ≈ 127 fitments, and the bracket for that is shown, not R0. A check fails on the old projection and passes on the new one.
+4. **Given** a sale that is missed or cancelled, **When** projecting, **Then** it adds nothing. Only fitted and still-waiting sales count.
+5. **Given** the calculator, **When** it shows the projection, **Then** it says in words what it counts ("fitted so far, plus N sales waiting to be fitted counted at the sheet's X%").
 
 ### Edge Cases
 
@@ -83,19 +94,23 @@ A VT agent opening Projected Commission always gets one of two things:
 ### Functional Requirements
 
 - **FR-001**: Every VT agent's published figures MUST carry their position in their group and on the VT floor, with each group's size. The positions are decided by the engine and the page only paints them (one number, one verdict).
-- **FR-002**: The ranking basis MUST be named wherever a position is shown. [NEEDS CLARIFICATION: ranked by what? See Q2]
-- **FR-003**: "Group" MUST mean one defined set of agents. [NEEDS CLARIFICATION: team, commission sheet or tenure? See Q1]
+- **FR-002**: The ranking basis is **fitments done, business month to date**, and it MUST be named wherever a position is shown ("by fitments done").
+- **FR-003**: "Group" means the agent's **team** (their current team leader), and the floor means **every agent on the VT digest**.
 - **FR-004**: The positions MUST appear on Today and on Projected Commission for VT agents, in the same place and style as the VAS position boxes.
 - **FR-005**: Today MUST carry a VT "Where you stand" card (US2) that shows no other agent's figures, apart from the named top performers.
 - **FR-006**: Ties MUST share a position, and an agent with nothing to rank MUST show "—" with a reason.
 - **FR-007**: The VT rating card's sentence "It is never a ranking against your colleagues" stays true of the SCORE, and MUST NOT be contradicted. The positions are a separate measure, labelled as such.
-- **FR-008**: Projected Commission MUST render for every VT agent on the live business month, with a full calculator or a "why not" sentence, and no page error. [NEEDS CLARIFICATION: what does "not working" look like? See Q3]
+- **FR-008**: Projected Commission MUST render for every VT agent on the live business month, with a full calculator or a "why not" sentence, and no page error.
+- **FR-010**: The projected fitments MUST be (fitments done + sales still waiting to be fitted × the sheet's fitment rate) ÷ days worked × the month's working days. Missed and cancelled sales add nothing. The bracket, the gap and the what-if all work from that projection.
+- **FR-011**: The engine decides the projection and its parts and publishes them (fitted, waiting, rate, projection). The page only paints them and says what was counted.
+- **FR-012**: The ranking by fitments done uses fitments done (actual), never the projection: a position reflects what has happened.
 - **FR-009**: VAS agents' pages and figures MUST be byte-identical before and after.
 
 ### Key Entities
 
 - **VT position**: an agent's place within a set of agents for the business month to date (position, set size, basis, as-of date).
-- **Group**: the set of agents a VT agent is compared with (see Q1).
+- **Group**: the agent's team; the floor is every agent on the VT digest.
+- **Commission projection**: fitted so far, sales waiting to be fitted, the sheet's fitment rate, days worked and working days, giving the projected fitments.
 
 ## Success Criteria *(mandatory)*
 
@@ -104,6 +119,7 @@ A VT agent opening Projected Commission always gets one of two things:
 - **SC-001**: 100% of rated VT agents see both positions on Today and on Projected Commission, and every position matches the engine's published ordering.
 - **SC-002**: 0 VT agents get a blank, broken or error page on Projected Commission across the whole live floor.
 - **SC-003**: 0 changes to any VAS agent's page or figures.
+- **SC-005**: The 14 agents shown R0 on 2026-12-08 only because their sales were not yet fitted see the bracket their projection reaches.
 - **SC-004**: An agent can answer "where am I on the floor and in my group?" from either page without opening another.
 
 ## Assumptions
