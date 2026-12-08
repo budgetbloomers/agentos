@@ -61,3 +61,4 @@
 - [2026-12-08] deploy | Merged feature/vt-dashboard (spec 079 + VT reviews) into the spec 078 branch; ported live-only VAS_STATE_MAX; restored PULSE CRLF; deploying Worker + Pages.
 - [2026-12-08] constraints | E4: Aarav accepted spec 079's seven VT assertion removals; floor guard gains exact-line .floor-accepted (each entry raises new-exception).
 - [2026-12-08] fix | digest-republish builds the VT digest in --history mode too (GitHub tick); verify-vt-digest D6 guards it. Main fast-forwarded to a52fb02.
+- [2026-12-08] findings | spec 078 US2: 5 live alerts read, all true conditions (no false alarms); VT scores current to 2026-12-07 via the local tick; December VT budgets missing.
