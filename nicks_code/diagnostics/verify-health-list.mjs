@@ -162,16 +162,17 @@ if (want('us3')) {
 const PULSE = path.join(ROOT, 'nicks_code', 'index.html');
 const OPS = path.join(ROOT, 'Chatterbox_AgentOS_Analytics.html');
 const BEGIN = '/* HEALTH-BANNER BEGIN (spec 078) */', END = '/* HEALTH-BANNER END */';
-const block = (file) => { const s = fs.readFileSync(file, 'utf8'); const a = s.indexOf(BEGIN), b = s.indexOf(END); return a >= 0 && b > a ? s.slice(a, b + END.length) : null; };
+/* line endings are normalised: PULSE is saved with CRLF and Ops with LF, and that difference is the editor's, not the code's */
+const block = (file) => { const s = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n'); const a = s.indexOf(BEGIN), b = s.indexOf(END); return a >= 0 && b > a ? s.slice(a, b + END.length) : null; };
 
 if (want('us1') || want('us3')) {
   head('US1 · ONE BANNER BLOCK, BOTH APPS');
   const bp = block(PULSE), bo = block(OPS);
   ok(bp, 'PULSE carries the HEALTH-BANNER block');
   ok(bo, 'Ops carries the HEALTH-BANNER block');
-  ok(bp && bo && bp === bo, 'the two blocks are byte-identical (no drift)');
+  ok(bp && bo && bp === bo, 'the two blocks are identical apart from line endings (no drift)');
   for (const [label, f] of [['PULSE', PULSE], ['Ops', OPS]]) {
-    const s = fs.readFileSync(f, 'utf8');
+    const s = fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
     ok((s.match(/HEALTH-BANNER BEGIN/g) || []).length === 1, label + ' has exactly one block');
     ok(!/function __healthPoll\(\)/.test(s.replace(bp || '\u0000', '')), label + ' has no second (old) banner outside the block');
   }
