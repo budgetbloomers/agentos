@@ -4,6 +4,7 @@
  *   E  the engine (VTEngine.digest) publishes position {team, floor} by fitments done, SELLERS only, competition ties,
  *      positionWhy 'scheduling' for the Scheduling sub-campaign and 'empty' on an empty month; sheetAvg per commission
  *      sheet (spec 080 Q1, Q2, Q7, Q8; rule book `position`)
+ *   C  the Projected Commission maths is the workbook's chain — SPD × fitment % × DD — through the real commCalc (US3)
  *   P  the VT agent pages paint it: two VAS boxes in the head on Today AND on Projected Commission, a "not ranked" line
  *      for a scheduler, and the VAS "Where you stand" card on Today (US2) comparing with the agent's own sheet
  *
@@ -80,6 +81,43 @@ if (want('E')) {
   ok('sheetAvg is published per commission sheet', !!SA.VT_DIGITAL_EXP && !!SA.VT_REF_EXP && !!SA.VT_PRED_M1, JSON.stringify(SA));
   ok('Digital: 4 sellers averaging 25 fitments ((40+30+30+0)/4)', SA.VT_DIGITAL_EXP && SA.VT_DIGITAL_EXP.n === 4 && SA.VT_DIGITAL_EXP.fitDone === 25, JSON.stringify(SA.VT_DIGITAL_EXP));
   ok('no sheet entry for the schedulers (no commission sheet)', !Object.keys(SA).some((k) => /sched/i.test(k)) && Object.keys(SA).length === 3, Object.keys(SA).join(','));
+}
+
+/* ---------------------------------------------------------------- C · the calculator maths ---- */
+if (want('C')) {
+  head('C · the VT calculator works the workbook chain, through the real commCalc (spec 080 US3, FR-010)');
+  const vm = await import('node:vm');
+  const AGENT = fs.readFileSync(path.join(ROOT, 'agent', 'index.html'), 'utf8');
+  const grab = (name) => (AGENT.match(new RegExp('function ' + name + '\\([^)]*\\)\\{[\\s\\S]*?\\n\\}')) || [])[0];
+  const ctx = { num: (v, dp) => (v == null || isNaN(v) ? '—' : Number(v).toFixed(dp || 0)), R: String, esc: (x) => String(x), ICON: {}, TL_VIEWS: [], LIVE_SAFE_VIEWS: [], CM_VIEWS: [], MONTHS: ['Jan'], console, Math, isNaN, Number, String, JSON };
+  ctx.window = ctx; vm.createContext(ctx);
+  vm.runInContext(grab('commissionFor') + '\n' + grab('commCalc'), ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'agent', 'vt-view.js'), 'utf8'), ctx);
+  const V = ctx.VTView, C = E.VT_COMM_RULES, near = (a, b, e) => a != null && Math.abs(a - b) < (e || 0.005);
+  ok('the commission model says how it projects: workbook-spd, and VT_RULES agrees', C.projection === 'workbook-spd' && E.VT_RULES.commission && E.VT_RULES.commission.projection === 'workbook-spd');
+  ok('every bracket row carries its SPD, and fitments = SPD × fitment % × DD on every row',
+    Object.keys(C.brackets).every((p) => C.brackets[p].every((b) => typeof b.spd === 'number' && near(b.spd * C.fitRate[p] * C.dd, b.fitments, 1e-6))));
+  /* the acceptance example (spec 080 US3): a Digital agent selling 38 new sales in 8 days */
+  const inp = { spd: 38 / 8, fitments: 20, completedDays: 8, totalDays: 22, referralPct: null, avgPremium: null };
+  const r = V._vtComm('VT_DIGITAL_EXP', C, inp, 1, null);
+  ok('4.75 a day × 85 % × 20 days projects 80.75 fitments, under the 85 of bracket 1: R0, honestly', r && near(r.metrics.premiumProjected, 80.75) && r.projection === 0, r && r.metrics.premiumProjected + ' / ' + r.projection);
+  ok('…it is NOT paced on fitments done (20 done would have projected 50)', r && !near(r.metrics.premiumProjected, 50));
+  ok('…the days are the sheet\'s 20, not the business month\'s 22: 12 remain', r && r.dd === 20 && r.metrics.remainingDays === 12, r && [r.dd, r.metrics.remainingDays].join('/'));
+  ok('…the gap counts from the fitments the sales so far make (8 × 4.0375 = 32.3): 52.7 to bracket 1', r && r.nextMove && near(r.nextMove.gap, 52.7), r && r.nextMove && r.nextMove.gap);
+  ok('…and asks 5.17 sales a day for the remaining 12 days (0.42 more than now)', r && r.nextMove && near(r.nextMove.neededSalesPerDay, 5.1667, 0.001) && near(r.nextMove.neededSalesPerDay - r.spd, 0.4167, 0.001),
+    r && r.nextMove && r.nextMove.neededSalesPerDay);
+  ok('…the ladder rows carry SPD, FPD and the gap in sales a day', r && r.table[0].spd === 5 && near(r.table[0].fpd, 4.25) && near(r.table[0].gapSalesPerDay, 5.1667, 0.001), r && JSON.stringify(r.table[0]));
+  ok('+1 sale a day adds 85 % of a fitment a day for 12 days (10.2 fitments): 90.95, bracket 1 (R2 500)', r && near(r.whatIf.newPremium, 90.95) && r.whatIf.newComm > 0, r && r.whatIf.newPremium);
+  /* standing exactly on each rung's SPD over the whole sheet pays that rung, to the cent — the workbook's own rows */
+  const off = [];
+  for (const p of Object.keys(C.brackets)) C.brackets[p].forEach((b, i) => { const x = V._vtComm(p, C, { spd: b.spd, completedDays: C.dd, totalDays: C.dd, referralPct: null, avgPremium: null }, 0, null);
+    if (!x || !near(x.gross, b.comm)) off.push(p + ' row ' + (i + 1) + ' → ' + (x && x.gross) + ' want ' + b.comm); });
+  ok('selling each rung\'s SPD for the sheet\'s 20 days pays that rung, to the cent (every row of every sheet)', !off.length, off.slice(0, 3).join('; '));
+  ok('more days counted than the sheet has: capped at the sheet\'s DD (no remaining days, no negative gap per day)',
+    (() => { const x = V._vtComm('VT_DIGITAL_EXP', C, { spd: 5, completedDays: 22, totalDays: 22 }, 0, null); return x && x.daysCounted === 20 && x.metrics.remainingDays === 0 && near(x.gross, 2500); })());
+  ok('days worked but no sales-a-day figure → null (never a guessed zero)', V._vtComm('VT_DIGITAL_EXP', C, { spd: null, completedDays: 5, totalDays: 22 }, 0, null) === null);
+  { const f = V._vtComm('VT_DIGITAL_EXP', C, { spd: null, completedDays: 0, totalDays: 22 }, 0, null);
+    ok('no worked day still answers with the first payout over the sheet\'s 20 days', f && f.newMonth && f.nextMove && f.nextMove.nextComm === 2500 && f.metrics.remainingDays === 20, f && JSON.stringify([f.nextMove, f.metrics.remainingDays])); }
 }
 
 /* ---------------------------------------------------------------- P · the pages ---- */

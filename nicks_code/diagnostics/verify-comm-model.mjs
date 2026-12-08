@@ -320,6 +320,7 @@ console.log('\n8 · the published VT model (VT_COMM_RULES) is the December workb
   ok('vt-engine.js carries VT_COMM_RULES for December', !!VTC && VTC.version === '2026-12', VTC && VTC.version);
   if (VTC) {
     ok('VT_COMM_RULES.dd is the workbook\'s 20 dialling days', VTC.dd === 20, String(VTC.dd));
+    ok('VT_COMM_RULES.projection is the workbook\'s own: workbook-spd (spec 080)', VTC.projection === 'workbook-spd', String(VTC.projection));
     for (const p of VT_PLANS) {
       const want = vt[p], got = (VTC.brackets || {})[p] || [];
       ok(p + ': published fitment % = the workbook\'s', (VTC.fitRate || {})[p] === want.fitRate,
@@ -328,6 +329,10 @@ console.log('\n8 · the published VT model (VT_COMM_RULES) is the December workb
         got.length === want.rows.length && want.rows.every((r, i) => got[i]
           && cents(got[i].fitments) === r.fitments && cents(got[i].comm) === r.comm),
         got.length + ' vs ' + want.rows.length + ' rows');
+      /* spec 080: the calculator projects from SALES a day, so each row carries the sheet's column A too */
+      ok(p + ': every published bracket carries the workbook\'s SPD (column A)',
+        got.length === want.rows.length && want.rows.every((r, i) => got[i] && got[i].spd === r.spd),
+        JSON.stringify(got.map((b) => b.spd)) + ' vs ' + JSON.stringify(want.rows.map((r) => r.spd)));
     }
     /* the modifiers, and WHICH plans each one touches — the Digital omission is the one that would go unnoticed */
     ok('opt-in: a penalty strictly under 70 %, then +5 / +7.5 / +10 by upper bound',
@@ -405,7 +410,9 @@ console.log('\n9 · the VT calculator (agent/vt-view.js) pays the workbook, thro
   if (V && V._vtComm) {
     const VTC2 = (() => { const VTE = createRequire(import.meta.url)(path.join(ROOT, 'nicks_code', 'vt-engine.js')); return VTE.VT_COMM_RULES; })();
     /* nothing measured and nothing typed → no modifier applies, so the projection is the bracket itself */
-    const bare = (plan, fit) => ({ fitments: fit, completedDays: VTC2.dd, totalDays: VTC2.dd, referralPct: null, avgPremium: null });
+    /* spec 080: the calculator projects from SALES a day, as the workbook does, so an agent "on a bracket" sells that
+       bracket's SPD (fitments ÷ fitment % ÷ DD) */
+    const bare = (plan, fit) => ({ spd: fit / ((VTC2.fitRate[plan] || 1) * VTC2.dd), fitments: fit, completedDays: VTC2.dd, totalDays: VTC2.dd, referralPct: null, avgPremium: null });
     for (const p of VT_PLANS) {
       const rows = VTC2.brackets[p];
       const off = rows.map((b, i) => {
@@ -425,7 +432,7 @@ console.log('\n9 · the VT calculator (agent/vt-view.js) pays the workbook, thro
     /* THE MODIFIERS SUM, THEY DO NOT COMPOUND. The workbook words all three "based on total comm earnings", and the
        worst case is the proof: +10 % − 20 % − 20 % is × 0.70, where compounding would give × 0.704. */
     {
-      const inp = { fitments: 40, completedDays: VTC2.dd, totalDays: VTC2.dd, referralPct: 0.1, avgPremium: 100 };
+      const inp = { spd: 40 / (VTC2.fitRate.VT_REF_EXP * VTC2.dd), fitments: 40, completedDays: VTC2.dd, totalDays: VTC2.dd, referralPct: 0.1, avgPremium: 100 };
       const r = V._vtComm('VT_REF_EXP', VTC2, inp, 0, 1);
       ok('Referrals with every modifier against them is × 0.70 — summed, not compounded (× 0.704 would be compounding)',
         r && Math.abs(r.factor - 0.70) < 1e-9, r && r.factor);
@@ -433,9 +440,9 @@ console.log('\n9 · the VT calculator (agent/vt-view.js) pays the workbook, thro
     }
     /* Digital has NO premium floor, so the same bad premium costs it nothing */
     {
-      const inp = { fitments: 85, completedDays: VTC2.dd, totalDays: VTC2.dd, referralPct: 0.1, avgPremium: 100 };
+      const inp = { spd: 85 / (VTC2.fitRate.VT_DIGITAL_EXP * VTC2.dd), fitments: 85, completedDays: VTC2.dd, totalDays: VTC2.dd, referralPct: 0.1, avgPremium: 100 };
       const dig = V._vtComm('VT_DIGITAL_EXP', VTC2, inp, 0, 1);
-      const pre = V._vtComm('VT_PRED_EXP', VTC2, { ...inp, fitments: 32, referralPct: null }, 0, 1);
+      const pre = V._vtComm('VT_PRED_EXP', VTC2, { ...inp, spd: 32 / (VTC2.fitRate.VT_PRED_EXP * VTC2.dd), fitments: 32, referralPct: null }, 0, 1);
       ok('Digital: a premium under the floor costs nothing (its sheet has no floor) — opt-in + referral only, × 0.90',
         dig && Math.abs(dig.factor - 0.90) < 1e-9, dig && dig.factor);
       ok('Predictive: the same premium DOES bite — +10 % − 20 % = × 0.90, with no referral rule on that sheet',
@@ -500,7 +507,7 @@ console.log('\n9 · the VT calculator (agent/vt-view.js) pays the workbook, thro
     }
     /* the page renders for a VT agent on every sheet, and says so plainly when there is nothing to price */
     if (V._calcHTML) {
-      const me = { code: 'CB1', name: 'A', mtd: { fitDone: 40, workingDays: 10, sales: 50, value: 12000 }, leads: { referral: { sales: 30 } }, commPlan: 'VT_REF_EXP' };
+      const me = { code: 'CB1', name: 'A', mtd: { fitDone: 40, workingDays: 10, sales: 50, current: 50, spd: 5, value: 12000 }, leads: { referral: { sales: 30 } }, commPlan: 'VT_REF_EXP' };
       const d = { vtComm: VTC2, workingDays: VTC2.dd, period: { key: '2026-12', from: '2026-11-26', to: '2026-12-25' } };
       V._setCalc(null, 0);
       const h = V._calcHTML(d, me);
@@ -519,7 +526,7 @@ console.log('\n9 · the VT calculator (agent/vt-view.js) pays the workbook, thro
          sheets the rule sits on. So it is typed, and an untyped value stays out of the sum. */
       ok('referral % is NOT measured — the workbook does not define it, so it is typed and left out until it is',
         inp.referralPct === null, String(inp.referralPct));
-      const dg = V._vtComm('VT_DIGITAL_EXP', VTC2, { fitments: 85, completedDays: VTC2.dd, totalDays: VTC2.dd, referralPct: null, avgPremium: 100 }, 0, null);
+      const dg = V._vtComm('VT_DIGITAL_EXP', VTC2, { spd: 85 / (VTC2.fitRate.VT_DIGITAL_EXP * VTC2.dd), fitments: 85, completedDays: VTC2.dd, totalDays: VTC2.dd, referralPct: null, avgPremium: 100 }, 0, null);
       ok('a Digital agent with no referral typed is NOT docked 20 % — a guessed measure must never become a silent cut',
         dg && dg.factor === 1, dg && dg.factor);
       /* the referral box is offered only where the rule exists */

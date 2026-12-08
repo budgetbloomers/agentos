@@ -119,6 +119,13 @@ ok(r.j.me && !r.j.me.checks && !r.j.me.drill && !('comm' in r.j) && !('nba' in r
 }
 ok(r.j.vtComm && r.j.vtComm.brackets && r.j.me && r.j.me.commPlan && r.j.vtComm.brackets[r.j.me.commPlan],
   'the VT answer carries its own commission model (vtComm) and the agent\'s plan, never under the VAS key', JSON.stringify([!!r.j.vtComm, r.j.me && r.j.me.commPlan]));
+/* spec 080: where the agent stands travels — their own position on their own row, the per-sheet means in the frame
+   (the frame is an allow-list, so a field left out of it never reaches the page) */
+ok(r.j.me && r.j.me.position && r.j.me.position.team && r.j.me.position.floor && r.j.me.position.basis === 'fitDone',
+  'the agent\'s own row carries their team and floor position by fitments (spec 080)', JSON.stringify(r.j.me && r.j.me.position));
+ok(r.j.sheetAvg && r.j.me && r.j.sheetAvg[r.j.me.commPlan] && typeof r.j.sheetAvg[r.j.me.commPlan].fitDone === 'number'
+  && Object.values(r.j.sheetAvg).every((g) => Object.keys(g).sort().join() === 'fitDone,n'),
+  'the frame carries each sheet\'s mean fitments and head count — numbers only, nobody named (spec 080)', JSON.stringify(r.j.sheetAvg));
 ok(JSON.stringify(codesIn(r.t)) === '["CB9101","CB9190"]', 'the answer names nobody else (only their own CB and their leader\'s)', JSON.stringify(codesIn(r.t)));
 ok(!r.j.floor && !r.j.tlAgg && !r.j.agents && !/nobody on the list/i.test(r.t), 'no floor, team blocks, other rows or unmatched names');
 ok(r.j.drivers.length === 6 && r.j.dayCols && r.j.minima && Array.isArray(r.j.cycles), 'the dictionary travels: drivers, dayCols, minima, the published months');
@@ -594,6 +601,24 @@ publish();
     const miss = (model.brackets[plan] || []).filter((b) => !ui.text.includes(nf(b.fitments, 2)));
     ok(!miss.length, 'every rung on the agent\'s sheet is shown, in fitments', miss.map((b) => b.fitments).join(', '));
     ok(/fitments/i.test(ui.text) && !/nothing to project from/i.test(ui.text), 'it speaks in fitments and never says "nothing to project from"');
+    /* spec 080 US3: THE WORKBOOK'S CHAIN — SPD × the sheet's fitment % × the sheet's DD, never fitments done paced */
+    {
+      const me = VT.agents.find((a) => a.code === 'CB9101') || {}, m = me.mtd || {}, fr = model.fitRate[plan];
+      const chain = await page.evaluate(() => ({
+        heads: [...document.querySelectorAll('.vt-ladder-tbl thead th')].map((t) => t.textContent.trim()),
+        rows: [...document.querySelectorAll('.card.figures .vt-chain > div')].map((d) => d.innerText.replace(/\s+/g, ' ')),
+        unproj: [...document.querySelectorAll('.card.figures .vt-unproj > div span')].map((d) => d.textContent.trim()),
+        hero: (document.querySelector('#comsHero') || {}).innerText || '' }));
+      ok(JSON.stringify(chain.heads) === JSON.stringify(['#', 'SPD', 'FPD', 'Fitments', 'Commission', 'After modifiers', 'Gap (fitments)', 'Gap (sales a day)', 'Status']),
+        'the ladder carries the workbook\'s own columns: SPD · FPD · Fitments · Commission, then the gaps in fitments and in sales a day', JSON.stringify(chain.heads));
+      const proj = m.spd * fr * model.dd;
+      ok(chain.rows.length === 4 && chain.rows[0].includes(nf(m.spd, 2)) && chain.rows[1].includes(nf(m.spd * fr, 2)) && chain.rows[2].includes(nf(proj, 1)),
+        'the figures show the chain: sales a day ' + nf(m.spd, 2) + ' → fitments a day → ' + nf(proj, 1) + ' projected over the sheet\'s ' + model.dd + ' days', JSON.stringify(chain.rows));
+      ok(/dialling days your sheet is built on/.test(chain.hero) && chain.hero.includes(nf(proj, 1)), 'the hero names the projection and the sheet\'s dialling days', chain.hero.slice(0, 240));
+      ok(JSON.stringify(chain.unproj) === JSON.stringify(['Fitments done', 'Waiting to be fitted', 'Missed', 'Cancelled']),
+        'fitments done, waiting, missed and cancelled are shown — and said to be outside the workbook projection', JSON.stringify(chain.unproj));
+      ok(/not in the workbook projection/i.test(ui.text), '…in those words');
+    }
     /* the entered opt-in moves the money by the model's own band (the workbook's input, empty until entered) */
     const box = await page.evaluate(() => { const i = document.querySelector('[data-vtcalc="optIn"]'); return i ? i.value : null; });
     ok(box === '', 'the opt-in box starts empty — the agent enters it, it is in no VT file', JSON.stringify(box));
@@ -646,6 +671,9 @@ publish();
     ok(/your first payout/i.test(fresh.amt) && fresh.amt.replace(/[^0-9]/g, '').startsWith(String(b0.comm)), 'no worked day: the hero is the first payout on the sheet (' + b0.comm + ')', fresh.amt);
     ok(fresh.t.includes(nf(b0.fitments, 0) + ' fitments') && fresh.t.includes('about ' + nf(Math.ceil(b0.fitments / fresh.days), 0) + ' a day'),
       '…the fitments it takes and about how many a day over the month', fresh.t.slice(0, 400));
+    /* spec 080: spread over the SHEET'S dialling days (the workbook's DD), never the business month's working days */
+    ok(fresh.t.includes('about ' + nf(Math.ceil(b0.fitments / model.dd), 0) + ' a day') && fresh.t.includes(nf(model.dd, 0) + ' dialling days your sheet is built on'),
+      '…spread over the sheet\'s ' + model.dd + ' dialling days', fresh.t.slice(0, 400));
     ok(!/nothing to project from/i.test(fresh.t) && /has just started/.test(fresh.t), '…with the VAS "has just started" notice, never "nothing to project from"');
   }
 

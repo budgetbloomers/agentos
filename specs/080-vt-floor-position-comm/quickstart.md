@@ -12,7 +12,7 @@ Prerequisites:
    - The Where-you-stand card compares with the agent's sheet.
    - A VAS agent's page is unchanged.
 2. **Calculator**: `node nicks_code/diagnostics/verify-vt-portal.mjs`, §B3b.
-   - A Digital agent with 4.75 SPD reads FPD 4.04 → 80.75 fitments → R0, and +0.25 sales a day to bracket 1.
+   - A Digital agent with 4.75 SPD reads FPD 4.04 → 80.75 fitments → R0, and 5.17 sales a day for the remaining 12 days (0.42 more than now) to bracket 1 (`verify-vt-position` §C).
    - Every ladder row's SPD, fitments and commission equals the model.
 3. **Drift**: `node nicks_code/diagnostics/verify-vt-rules.mjs`, then `verify-comm-model.mjs` (§8 needs the workbook from `../reference/docs`, so run it on the office machine).
 4. **VAS untouched**: `node nicks_code/diagnostics/verify-vt-vas-golden.mjs`.

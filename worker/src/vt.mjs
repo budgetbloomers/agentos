@@ -331,7 +331,10 @@ const frame = (d) => ({ scorecard: 'vt', period: d.period, updatedAt: d.updatedA
   /* the COMMISSION model for this business month. Agent Analytics loads vt-view.js and not the engine, so the model
      has to travel or the Projected Commission page has nothing to price from; this frame is a whitelist, so leaving
      it out is exactly how the page went blank. Brackets and percentages only — nobody is named in it. */
-  vtComm: d.vtComm || null });
+  vtComm: d.vtComm || null,
+  /* spec 080: the mean fitments done on each commission sheet, for "Where you stand" — anonymous means and head counts
+     only, nobody named (the agent's own team and floor position travel on their own row as `position`) */
+  sheetAvg: d.sheetAvg || null });
 const portalFloor = (fl, staff) => {
   if (!fl) return null;
   if (staff || !fl.unmatched) return fl;

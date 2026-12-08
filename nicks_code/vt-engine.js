@@ -517,6 +517,10 @@ var VT_RULES = {
  * genuinely disagree on Referral (0.80 here, 0.85 there) and Predictive M2 (0.80 here, 0.75 there). Never "fix" one
  * to match the other; the suite asserts both.
  *
+ * Each row keeps the sheet's column A, `spd` (sales a day), beside its fitments (spec 080): the workbook projects
+ * from SALES, so the calculator does too — fitments done lag the sale by the install queue and pacing them showed
+ * R0 to agents the sheet pays.
+ *
  * THE BRACKET KEY IS FITMENTS, not a premium — the whole structural difference from VAS. The workbook derives
  *   FPD = SPD × fitment %   and   Fitments = FPD × DD
  * as live formulas, while Comm is a pasted value, so a bracket is READ as {fitments, comm} and never recomputed.
@@ -534,6 +538,7 @@ var VT_RULES = {
 var VT_COMM_RULES = {
   version: '2026-12',           // Matrix VT Comm Model_December26.xlsx (reference/docs)
   dd: 20,                       // the dialling days the thresholds were built on (the workbook's DD)
+  projection: 'workbook-spd',   // spec 080: projected fitments = SPD x fitment % x DD, as the sheet (VT_RULES.commission)
   fitRate: { VT_PRED_M1: 0.7, VT_PRED_M2: 0.8, VT_PRED_EXP: 0.8, VT_REF_EXP: 0.8, VT_DIGITAL_EXP: 0.85 },
   optIn: { label: 'Ins Opt in', penaltyUnder: 0.70, penalty: -0.2,
     bands: [{ upTo: 0.85, adj: 0.05 }, { upTo: 0.95, adj: 0.075 }, { upTo: 1, adj: 0.1, open: true }] },
@@ -541,21 +546,21 @@ var VT_COMM_RULES = {
   premiumFloor: { label: 'Average premium', penaltyUnder: 189, penalty: -0.2,
     plans: ['VT_PRED_M1', 'VT_PRED_M2', 'VT_PRED_EXP', 'VT_REF_EXP'] },
   brackets: {
-    VT_PRED_M1: [{ fitments: 21, comm: 1499.59 }, { fitments: 24.5, comm: 1750 }, { fitments: 28, comm: 2000 },
-      { fitments: 31.5, comm: 2811.38 }, { fitments: 35, comm: 4529.44 }, { fitments: 38.5, comm: 5497.8 },
-      { fitments: 42, comm: 6372.45 }, { fitments: 49, comm: 8090.51 }, { fitments: 56, comm: 9996 }],
-    VT_PRED_M2: [{ fitments: 28, comm: 1749.3 }, { fitments: 32, comm: 2142 }, { fitments: 36, comm: 3213 },
-      { fitments: 40, comm: 5176.5 }, { fitments: 44, comm: 6283.2 }, { fitments: 48, comm: 7282.8 },
-      { fitments: 56, comm: 9246.3 }, { fitments: 64, comm: 11424 }],
-    VT_PRED_EXP: [{ fitments: 32, comm: 2142 }, { fitments: 36, comm: 3213 }, { fitments: 40, comm: 5176.5 },
-      { fitments: 44, comm: 6283.2 }, { fitments: 48, comm: 7282.8 }, { fitments: 56, comm: 9246.3 },
-      { fitments: 64, comm: 11424 }],
-    VT_REF_EXP: [{ fitments: 40, comm: 2126.25 }, { fitments: 44, comm: 3150 }, { fitments: 48, comm: 5024.25 },
-      { fitments: 56, comm: 6048 }, { fitments: 64, comm: 7497 }, { fitments: 72, comm: 9324 },
-      { fitments: 80, comm: 12600 }],
-    VT_DIGITAL_EXP: [{ fitments: 85, comm: 2500 }, { fitments: 102, comm: 4000 }, { fitments: 110.5, comm: 5500 },
-      { fitments: 119, comm: 6750 }, { fitments: 127.5, comm: 8000 }, { fitments: 136, comm: 9500 },
-      { fitments: 153, comm: 11250 }]
+    VT_PRED_M1: [{ spd: 1.5, fitments: 21, comm: 1499.59 }, { spd: 1.75, fitments: 24.5, comm: 1750 }, { spd: 2, fitments: 28, comm: 2000 },
+      { spd: 2.25, fitments: 31.5, comm: 2811.38 }, { spd: 2.5, fitments: 35, comm: 4529.44 }, { spd: 2.75, fitments: 38.5, comm: 5497.8 },
+      { spd: 3, fitments: 42, comm: 6372.45 }, { spd: 3.5, fitments: 49, comm: 8090.51 }, { spd: 4, fitments: 56, comm: 9996 }],
+    VT_PRED_M2: [{ spd: 1.75, fitments: 28, comm: 1749.3 }, { spd: 2, fitments: 32, comm: 2142 }, { spd: 2.25, fitments: 36, comm: 3213 },
+      { spd: 2.5, fitments: 40, comm: 5176.5 }, { spd: 2.75, fitments: 44, comm: 6283.2 }, { spd: 3, fitments: 48, comm: 7282.8 },
+      { spd: 3.5, fitments: 56, comm: 9246.3 }, { spd: 4, fitments: 64, comm: 11424 }],
+    VT_PRED_EXP: [{ spd: 2, fitments: 32, comm: 2142 }, { spd: 2.25, fitments: 36, comm: 3213 }, { spd: 2.5, fitments: 40, comm: 5176.5 },
+      { spd: 2.75, fitments: 44, comm: 6283.2 }, { spd: 3, fitments: 48, comm: 7282.8 }, { spd: 3.5, fitments: 56, comm: 9246.3 },
+      { spd: 4, fitments: 64, comm: 11424 }],
+    VT_REF_EXP: [{ spd: 2.5, fitments: 40, comm: 2126.25 }, { spd: 2.75, fitments: 44, comm: 3150 }, { spd: 3, fitments: 48, comm: 5024.25 },
+      { spd: 3.5, fitments: 56, comm: 6048 }, { spd: 4, fitments: 64, comm: 7497 }, { spd: 4.5, fitments: 72, comm: 9324 },
+      { spd: 5, fitments: 80, comm: 12600 }],
+    VT_DIGITAL_EXP: [{ spd: 5, fitments: 85, comm: 2500 }, { spd: 6, fitments: 102, comm: 4000 }, { spd: 6.5, fitments: 110.5, comm: 5500 },
+      { spd: 7, fitments: 119, comm: 6750 }, { spd: 7.5, fitments: 127.5, comm: 8000 }, { spd: 8, fitments: 136, comm: 9500 },
+      { spd: 9, fitments: 153, comm: 11250 }]
   }
 };
 /* @vt-comm end */

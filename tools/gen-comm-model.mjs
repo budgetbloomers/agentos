@@ -99,7 +99,7 @@ export function readVt(file) {
 
 const VT_ORDER = ['VT_PRED_M1', 'VT_PRED_M2', 'VT_PRED_EXP', 'VT_REF_EXP', 'VT_DIGITAL_EXP'];
 const vtLines = (key, list) => {
-  const cells = list.map((b) => `{fitments:${b.fitments},comm:${b.comm}}`), lines = [];
+  const cells = list.map((b) => `{spd:${b.spd},fitments:${b.fitments},comm:${b.comm}}`), lines = [];
   for (let i = 0; i < cells.length; i += 3) lines.push(cells.slice(i, i + 3).join(','));
   return `    ${key}:[${lines.join(',\n        ')}]`;
 };
@@ -144,6 +144,7 @@ if (isMain) {
   console.log(`const VT_COMM_RULES={
   version:'${month}',            // Matrix VT Comm Model_${tag}.xlsx (reference/docs)
   dd:${vt.dd[plans[0]]},                        // the dialling days the thresholds were built on (the workbook's DD)
+  projection:'workbook-spd',   // spec 080: projected fitments = SPD x fitment % x DD, as the sheet
   /* THE BRACKET KEY IS FITMENTS, not a premium: Fitments = SPD × fitment % × DD, and Comm is a pasted value in the
      workbook, so a bracket is read, never recomputed. */
   fitRate:{${plans.map((k) => `${k}:${vt.fitRate[k]}`).join(',')}},

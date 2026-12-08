@@ -11,7 +11,7 @@
 ## Phase 2: Foundational (blocks US1–US3)
 
 - [X] T002 Add the rule `commission.projection = "workbook-spd"` (SPD × sheet fitRate × sheet dd) with a dated `_changes[]` entry (2026-12-08, spec 080 Q9) to `specs/vt_engine_rules.json`, and the same value to `VT_RULES` in `nicks_code/vt-engine.js` (`verify-vt-rules` fails on drift).
-- [ ] T003 Add each bracket row's `spd` (the workbook's column A) to `VT_COMM_RULES.brackets[*][]` in `nicks_code/vt-engine.js` (inside `@vt-comm start/end`), and emit it from `tools/gen-comm-model.mjs`. Values: fitments ÷ (fitRate × 20) as `verify-comm-model.mjs` `VT_EXPECT` already lists them (e.g. Digital 5, 6, 6.5, 7, 7.5, 8, 9). Add `projection: 'workbook-spd'` to what `vtCommFor()` publishes.
+- [X] T003 Add each bracket row's `spd` (the workbook's column A) to `VT_COMM_RULES.brackets[*][]` in `nicks_code/vt-engine.js` (inside `@vt-comm start/end`), and emit it from `tools/gen-comm-model.mjs`. Values: fitments ÷ (fitRate × 20) as `verify-comm-model.mjs` `VT_EXPECT` already lists them (e.g. Digital 5, 6, 6.5, 7, 7.5, 8, 9). Add `projection: 'workbook-spd'` to what `vtCommFor()` publishes.
 
 ## Phase 3: User Story 1 — position in team and on the VT floor (P1) 🎯 MVP
 
@@ -34,22 +34,22 @@
 ## Phase 4: User Story 3 — the calculator is the workbook (P1)
 
 **Goal**: projected fitments = `mtd.spd` × sheet fitRate × sheet dd. The ladder is in the workbook's columns; fitments done, waiting, missed and cancelled are shown beside it, not in it.
-**Independent test**: `verify-vt-portal.mjs` §B3b. A Digital agent with SPD 4.75 reads FPD 4.04 → 80.75 fitments → R0 and "+0.25 sales a day" to bracket 1. The table matches `vtComm.brackets` row for row.
+**Independent test**: `verify-vt-portal.mjs` §B3b. A Digital agent with SPD 4.75 reads FPD 4.04 → 80.75 fitments → R0 and "5.17 sales a day for the remaining 12 days (0.42 more than now)" to bracket 1 (maths: `verify-vt-position` §C). The table matches `vtComm.brackets` row for row.
 
-- [ ] T008 [US3] Extend `nicks_code/diagnostics/verify-vt-portal.mjs` §B3b (red first):
+- [X] T008 [US3] Extend `nicks_code/diagnostics/verify-vt-portal.mjs` §B3b (red first):
   - the hero and figures show SPD, FPD = SPD × fitRate, and projected fitments = FPD × `vtComm.dd`;
   - the ladder headers are `SPD · FPD · Fitments · Commission · After modifiers · Gap · Status`, and every row's SPD, fitments and commission equals the model;
   - the gap to the next bracket is stated in sales a day;
   - "Fitments done" is shown and labelled as not in the projection;
   - an agent with no SPD reads "—", never 0;
   - update the earlier B3b expectations that assumed fitments-done pacing.
-- [ ] T009 [US3] In `agent/vt-view.js` `commInputs()`, add `spd: m.spd`, and keep `fitments` (fitDone) for display only. In `vtComm()`:
+- [X] T009 [US3] In `agent/vt-view.js` `commInputs()`, add `spd: m.spd`, and keep `fitments` (fitDone) for display only. In `vtComm()`:
   - call `commCalc(plan, cd, comm.dd, spd × fitRate × cd, extraSales, rules)` so the projection is FPD × dd (research R3);
   - keep the fresh-month baseline (no worked day, so one virtual day, as today);
   - return `spd`, `fpd`, `dd` on `r`, and per table row `spd` (from the model) and `gapSalesPerDay = gapPerDay ÷ fitRate`.
-- [ ] T010 [US3] In `agent/vt-view.js`, rewrite `vtHeroInner` / `vtComsFigures` to show the workbook chain: SPD → FPD → projected fitments (× dd) → bracket → after modifiers. Show fitments done, waiting (`mtd.scheduled`), missed and cancelled as a "not in the workbook projection" block. Name "the sheet is built on N dialling days".
-- [ ] T011 [US3] In `agent/vt-view.js` `vtLadderInner` / `vtComsTable`, use the columns `# · SPD · FPD · Fitments · Commission · After modifiers · Gap (fitments) · Gap (sales a day) · Status`. Rewrite the `.why` sentence for the workbook basis. No literal: every value comes from `vtComm` or `r`.
-- [ ] T012 [US3] In `agent/vt-view.js`, check the what-if (+1/+2/+3 sales a day) still reads correctly: per-sale = fitRate, so one extra sale a day adds fitRate × remaining days. Reword it in SPD terms.
+- [X] T010 [US3] In `agent/vt-view.js`, rewrite `vtHeroInner` / `vtComsFigures` to show the workbook chain: SPD → FPD → projected fitments (× dd) → bracket → after modifiers. Show fitments done, waiting (`mtd.scheduled`), missed and cancelled as a "not in the workbook projection" block. Name "the sheet is built on N dialling days".
+- [X] T011 [US3] In `agent/vt-view.js` `vtLadderInner` / `vtComsTable`, use the columns `# · SPD · FPD · Fitments · Commission · After modifiers · Gap (fitments) · Gap (sales a day) · Status`. Rewrite the `.why` sentence for the workbook basis. No literal: every value comes from `vtComm` or `r`.
+- [X] T012 [US3] In `agent/vt-view.js`, check the what-if (+1/+2/+3 sales a day) still reads correctly: per-sale = fitRate, so one extra sale a day adds fitRate × remaining days. Reword it in SPD terms.
 
 ## Phase 5: User Story 2 — "Where you stand" on Today (P2)
 
@@ -68,9 +68,9 @@
 
 ## Phase 6: Polish
 
-- [ ] T016 Run `node tools/prepare-site.js`, then every suite named in T001 plus `verify-vt-position`, `verify-vt-build` and `verify-vt-pages`. All must be green; record the counts in quickstart.md.
+- [X] T016 Run `node tools/prepare-site.js`, then every suite named in T001 plus `verify-vt-position`, `verify-vt-build` and `verify-vt-pages`. All must be green; record the counts in quickstart.md.
 - [ ] T017 Live dry run: render the live VT payload through the built page (staff session, the quickstart step 5). Every seller has a position, `sheetAvg` covers each sheet, and each agent's projection = SPD × fitRate × 20.
-- [ ] T018 Write the `graphify save-result` note (files and functions changed, guards) and the `brain/log.md` line. Run `npm run brain:update` if the Stop hook could not.
+- [X] T018 Write the `graphify save-result` note (files and functions changed, guards) and the `brain/log.md` line. Run `npm run brain:update` if the Stop hook could not.
 
 ## Dependencies
 
