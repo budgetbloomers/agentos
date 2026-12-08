@@ -86,6 +86,9 @@ const KV_WRITING_TTL_MS = 120000;
    (132.7 MB). Since spec 031 vas-state is never unpacked at all (it is kept as it arrives), so the line applies to the
    other keys only. */
 const KV_INFLATE_MAX = 32 * 1048576;
+/* vas-state alone may unpack to 64 MB when the page declares both sizes (gz + size): it is streamed and checked
+   against the trailer, never inflated whole here. Ported from the deployed Worker so a deploy from git keeps it. */
+const VAS_STATE_MAX = 64 * 1048576;
 /* Unpack only the START of a gzip body — enough to see its first characters — and stop. A corrupt gzip throws here.
    ONLY THE FIRST 16 KB GO IN (Spec Kit 031). Handing the unpacker the whole body let it inflate far more than the one
    chunk read back — a 1.5 MB VAS save is 20 MB unpacked. 16 KB of gzip is at most a few hundred KB of text. */
@@ -2141,8 +2144,9 @@ export default {
               return json({ error: 'the upload arrived incomplete: ' + u8.length + ' of ' + declGz + ' bytes' }, 400);
             if (declSize != null && Number(declSize) !== isize)
               return json({ error: 'could not decompress the upload: its gzip trailer says ' + isize + ' bytes, the page compressed ' + declSize }, 400);
-            if (isize > KV_INFLATE_MAX)
-              return json({ error: 'too large: vas-state would unpack to ' + Math.round(isize / 1048576) + ' MB, over the ' + Math.round(KV_INFLATE_MAX / 1048576) + ' MB the server accepts' }, 413);
+            const capNow = declGz != null && declSize != null ? VAS_STATE_MAX : KV_INFLATE_MAX;
+            if (isize > capNow)
+              return json({ error: 'too large: vas-state would unpack to ' + Math.round(isize / 1048576) + ' MB, over the ' + Math.round(capNow / 1048576) + ' MB the server accepts' }, 413);
             if (declGz != null && declSize != null) {
               /* a current page: the cheap path — the first 16 KB say it is JSON, the declarations vouch for the rest */
               const start = await gzipStart(u8);
