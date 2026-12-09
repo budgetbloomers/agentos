@@ -30,3 +30,5 @@ nicks_code/diagnostics/verify-vt-portal.mjs 50a7730ea0a178c3  # E5 specs 080/081
 nicks_code/diagnostics/verify-vt-portal.mjs e719942125cd4f14  # E5 specs 080/081: nicks_code/diagnostics/verify-vt-portal.mjs:907 (removed)
 nicks_code/diagnostics/verify-vt-report-oracle.mjs f3c0a158c0a43f21  # E5 specs 080/081: nicks_code/diagnostics/verify-vt-report-oracle.mjs:225 (removed)
 nicks_code/diagnostics/verify-vt-today.mjs ac9efd5afb1c5a24  # E5 specs 080/081: nicks_code/diagnostics/verify-vt-today.mjs:35 (removed)
+# E6 — spec 082 M2 (the referrals row guard expects the cb field sync-referrals has written since dda2876, 2026-11-16); accepted by Aarav 2026-12-09.
+nicks_code/diagnostics/verify-referrals-schedule.mjs 5318a13a92c723c5  # E6 spec 082: nicks_code/diagnostics/verify-referrals-schedule.mjs:155 (removed)

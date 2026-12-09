@@ -317,4 +317,13 @@ fs.rmSync(path.join(outDir, 'tracker'), { recursive: true, force: true });
   console.log('Build consistency verified: all ' + shells.length + ' shells + build.txt carry ' + BUILD + '.');
 }
 
+// THE ENGINE FINGERPRINT (spec 082 M1, R1). The same source gives the same value whatever BUILD is, so the scheduled tick can
+// ask the live site "are you serving the engine I am about to publish with?" (tools/engine-match.mjs) and refuse when not.
+{
+  const { fingerprintOf } = require('./engine-fingerprint.cjs');
+  const fp = fingerprintOf(outDir, BUILD);
+  fs.writeFileSync(path.join(outDir, 'engine.txt'), fp + '\n');
+  console.log('Engine fingerprint ' + fp.slice(0, 8) + ' → site/engine.txt');
+}
+
 console.log('Next: /deploy  (npx wrangler pages deploy site --project-name chatterbox-agentos)');

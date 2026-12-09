@@ -2,6 +2,7 @@ node_modules/
 .wrangler/
 uploads/
 site/build.txt
+site/engine.txt
 
 # Secrets never enter git. The Supabase secret key stays a Worker secret
 # (wrangler secret put); a Personal Access Token, if used for a migration,
