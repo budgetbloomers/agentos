@@ -97,6 +97,38 @@ export function readVt(file) {
   return out;
 }
 
+/* SCHEDULING (spec 080, owner 2026-12-08): Matrix VT Scheduling Comm Model_<tag>.xlsx. Sheet "Scheduling Comm Model…":
+ * D2 dialling days; rows from 4: F new scheduled per day, G = F × D2 (a live formula), H Commission, I "Comm - 80% +
+ * Fitment Rate" (paid on top at an 80 %+ fitment rate), J = H + I. Sheet "Senior Scheduler…" E2:G4 = prize, 1st, 2nd.
+ * A month with no Scheduling workbook takes the newest earlier one (December 2026 rolls November's). */
+const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const tagKey = (t) => { const m = /^([A-Za-z]+)(\d{2})$/.exec(t); return m ? +m[2] * 100 + MON.indexOf(m[1]) : -1; };
+export function vtSchedFileFor(tag) {
+  const want = tagKey(tag), re = /^Matrix VT Scheduling Comm Model_([A-Za-z]+\d{2})\.xlsx$/;
+  const got = fs.readdirSync(DOCS).map((f) => re.exec(f)).filter((m) => m && tagKey(m[1]) > -1 && tagKey(m[1]) <= want)
+    .sort((a, b) => tagKey(b[1]) - tagKey(a[1]))[0];
+  return got ? path.join(DOCS, got[0]) : null;
+}
+export function readVtSched(file) {
+  const wb = XLSX.readFile(file), at = (ws, a) => (ws && ws[a] ? ws[a].v : undefined);
+  const main = wb.Sheets[wb.SheetNames.find((n) => /scheduling comm/i.test(n))], sen = wb.Sheets[wb.SheetNames.find((n) => /senior/i.test(n))];
+  const dd = at(main, 'D2'), brackets = [];
+  for (let r = 4; r <= 40 && typeof at(main, 'F' + r) === 'number'; r++) {
+    const b = { perDay: at(main, 'F' + r), scheduled: Math.round(at(main, 'G' + r) * 100) / 100, comm: at(main, 'H' + r), bonus: at(main, 'I' + r) };
+    if (Math.abs(at(main, 'J' + r) - (b.comm + b.bonus)) > 0.005) throw new Error('row ' + r + ': J is not H + I');
+    if (b.bonus !== b.comm) throw new Error('row ' + r + ': the bonus is not the commission again — the +100 % modifier no longer models it');
+    brackets.push(b);
+  }
+  const prizes = [2, 3, 4].map((r) => ({ label: String(at(sen, 'E' + r)).trim(), first: at(sen, 'F' + r), second: at(sen, 'G' + r) }));
+  return { dd, brackets, prizes };
+}
+const PRIZE_KEYS = [{ k: 'fitRate', atLeast: 0.8 }, { k: 'fitted' }, { k: 'canRate', lower: true }];
+const schedBlock = (sch, file) => `,
+  sched:{ plan:'VT_SCHED', source:'${path.basename(file)}', dd:${sch.dd},
+    brackets:[${sch.brackets.map((b) => `{perDay:${b.perDay},scheduled:${b.scheduled},comm:${b.comm},bonus:${b.bonus}}`).join(',')}],
+    bonus:{ label:'Fitment rate 80%+ on your scheduled cases', atLeast:0.8, adj:1 },
+    prizes:[${sch.prizes.map((p, i) => `{k:'${PRIZE_KEYS[i].k}',label:${JSON.stringify(p.label)},first:${p.first},second:${p.second}${PRIZE_KEYS[i].atLeast ? ',atLeast:' + PRIZE_KEYS[i].atLeast : ''}${PRIZE_KEYS[i].lower ? ',lower:true' : ''}}`).join(',')}] }`;
+
 const VT_ORDER = ['VT_PRED_M1', 'VT_PRED_M2', 'VT_PRED_EXP', 'VT_REF_EXP', 'VT_DIGITAL_EXP'];
 const vtLines = (key, list) => {
   const cells = list.map((b) => `{spd:${b.spd},fitments:${b.fitments},comm:${b.comm}}`), lines = [];
@@ -140,6 +172,8 @@ if (isMain) {
   console.log('// facts — premium floor on ' + plans.filter((k) => vt.floor[k]).join(', ')
     + ' | NO floor on ' + (plans.filter((k) => !vt.floor[k]).join(', ') || 'none'));
   console.log('// facts — Referral % on ' + (plans.filter((k) => vt.referral[k]).join(', ') || 'none'));
+  const schFile = vtSchedFileFor(tag), sch = schFile ? readVtSched(schFile) : null;
+  console.log('// facts — Scheduling ' + (sch ? path.basename(schFile) + ', ' + sch.dd + ' dialling days' : 'NO Scheduling workbook on or before ' + tag));
   console.log('\n// ---- VT_COMM_RULES ----');
   console.log(`const VT_COMM_RULES={
   version:'${month}',            // Matrix VT Comm Model_${tag}.xlsx (reference/docs)
@@ -147,16 +181,16 @@ if (isMain) {
   projection:'workbook-spd',   // spec 080: projected fitments = SPD x fitment % x DD, as the sheet
   /* THE BRACKET KEY IS FITMENTS, not a premium: Fitments = SPD × fitment % × DD, and Comm is a pasted value in the
      workbook, so a bracket is read, never recomputed. */
-  fitRate:{${plans.map((k) => `${k}:${vt.fitRate[k]}`).join(',')}},
+  fitRate:{${plans.map((k) => `${k}:${vt.fitRate[k]}`).join(',')}${sch ? ',VT_SCHED:1' : ''}},
   /* The three modifiers all read "based on total comm earnings", so they SUM:
        final = comm × (1 + optIn + referral + premiumFloor)
      The opt-in penalty is strictly UNDER 70%; 70–85% takes the +5% band (the sheet's 70–71% gap, resolved). */
-  optIn:{ penaltyUnder:0.70, penalty:${vt.optIn[0].adj}, bands:[{upTo:0.85,adj:${vt.optIn[1].adj}},{upTo:0.95,adj:${vt.optIn[2].adj}},{upTo:1,adj:${vt.optIn[3].adj},open:true}] },
+  optIn:{ plans:[${plans.map((k) => `'${k}'`).join(',')}], penaltyUnder:0.70, penalty:${vt.optIn[0].adj}, bands:[{upTo:0.85,adj:${vt.optIn[1].adj}},{upTo:0.95,adj:${vt.optIn[2].adj}},{upTo:1,adj:${vt.optIn[3].adj},open:true}] },
   referral:{ penaltyUnder:0.25, penalty:-0.2, plans:[${plans.filter((k) => vt.referral[k]).map((k) => `'${k}'`).join(',')}] },
   premiumFloor:{ penaltyUnder:189, penalty:-0.2, plans:[${plans.filter((k) => vt.floor[k]).map((k) => `'${k}'`).join(',')}] },
   brackets:{
-${plans.map((k) => vtLines(k, vt.plans[k])).join(',\n')}
-  }
+${plans.map((k) => vtLines(k, vt.plans[k])).join(',\n')}${sch ? ',\n' + vtLines('VT_SCHED', sch.brackets.map((b) => ({ spd: b.perDay, fitments: b.scheduled, comm: b.comm }))) : ''}
+  }${sch ? schedBlock(sch, schFile) : ''}
 };`);
   console.log('\n// ---- VT bracket SPDs, for the comment column ----');
   for (const k of plans) console.log('// ' + k + ': ' + vt.plans[k].map((b) => `SPD ${b.spd}→${b.fitments} fit→R${b.comm}`).join(' | '));

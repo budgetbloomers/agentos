@@ -248,7 +248,9 @@ console.log('\n== with the Schedulers Data upload (spec 072, which replaced the 
   eq('no in-play case without a sale day once the book is dated', Mo.floor.mtd.noSaleDay, 0);
   const rated = Mo.agents.filter(a => a.rating.rated);
   ok('every rated agent has a score 0–100 and a VAS band', rated.length > 0 && rated.every(a => a.rating.score >= 0 && a.rating.score <= 100 && a.rating.band), `${rated.length} rated`);
-  eq('Scheduling agents are listed not rated', Mo.notRated.filter(n => n.why === 'scheduling').length, 6);
+  /* spec 080: no agent is "not rated because scheduling" any more — the 6 schedulers are rated or wait for VAS data */
+  eq('no agent is not-rated for being a scheduler (spec 080)', Mo.notRated.filter(n => n.why === 'scheduling').length, 0);
+  eq('the 6 Scheduling agents are all on the model', Mo.agents.filter(a => a.sub === 'scheduling').length, 6);
   const rd = Mo.agents.filter(a => a.rating.rated).map(a => `${a.code}:${a.rating.score}`);
   console.log('    ratings (CB:score): ' + rd.join(' '));
   doc('Daily 10 Nov sales (whole report 127) and Weekly 2–7 Nov (500)', { day10: byDay['2026-11-10'] || 0, week2: Mo.floor.weeks[1].sales }, { day10: 127, week2: 500 },

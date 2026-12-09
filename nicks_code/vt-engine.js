@@ -158,10 +158,54 @@ var VT_RULES = {
       "lead_gen": "Lead Gen"
     }
   },
+  "derived": {
+    "campaignFromLeadSource": {
+      "revx": "Revx",
+      "tracking_empire": "Tracking Empire",
+      "jag": "Jag",
+      "afrilead": "Afrilead",
+      "predictive": "Predictive",
+      "referral": "Referral Agent",
+      "sales_enablement": "Sales Enablement"
+    },
+    "referralCampaign": "Referral Agent",
+    "gwpFromBundleStatuses": [
+      "fitted"
+    ],
+    "bundleGwp": {
+      "Beam-e Budget & MyPanic Family Hardware": 99,
+      "Beam-e Budget & MyPanic Single Hardware": 99,
+      "Beam-e Budget Hardware": 99,
+      "Beame Plus Budget & MyPanic Single Hardware": 149,
+      "Matrix Bike Budget & MyPanic Single Hardware": 189,
+      "Matrix Bike Budget & MyPanic Single Recovery Budget Hardware": 189,
+      "Matrix Bronze Budget & MyPanic Single Hardware": 189,
+      "Matrix Bronze Budget & MyPanic Single Recovery Budget Hardware": 189,
+      "Matrix Bronze Budget Hardware": 189,
+      "Matrix Bronze Recovery Budget Hardware": 179,
+      "Matrix Commercial Budget & MyPanic Single Hardware": 458,
+      "Matrix Gold Budget & MyPanic Single Hardware": 229,
+      "Matrix Gold Budget & MyPanic Single Recovery Budget Hardware": 229,
+      "Matrix Gold Budget Hardware": 219,
+      "Matrix Gold Recovery Budget Hardware": 219,
+      "Matrix Plant Budget & MyPanic Single Hardware": 199,
+      "Matrix Plant Budget & MyPanic Single Recovery Budget Hardware": 199,
+      "Matrix Silver Budget & MyPanic Family Hardware": 209,
+      "Matrix Silver Budget & MyPanic Single Hardware": 209,
+      "Matrix Silver Budget & MyPanic Single Recovery Budget Hardware": 209,
+      "Matrix Silver Budget Hardware": 199,
+      "Matrix Silver Recovery Budget Hardware": 199,
+      "Matrix Vision Budget Hardware": 359
+    },
+    "smOptional": {
+      "scheduler": "scheduled by",
+      "referring": "referring agent"
+    }
+  },
   "teams": {
     "fromCampaignRaw": "^Matrix Vehicle Tracking - (Digital|Predictive|Referral|Scheduling)\\s*$",
     "keys": {"Digital":"digital","Predictive":"predictive","Referral":"referral","Scheduling":"scheduling"},
-    "notRated": ["scheduling"],
+    "notRated": [],
     "noTarget": "Target <= 0, '-' or blank"
   },
   "periods": {
@@ -264,6 +308,7 @@ var VT_RULES = {
     "minCases": 5,
     "minTrackedDays": 5,
     "minInPlayToRate": 1,
+    "noOwnSales": ["scheduling"],
     "renormalise": true,
     "lowerIsBetter": "att = clamp(target / value, 0, 1); value 0 -> 1 (kept in the engine; no driver uses it since vt-1.2)",
     "points": "round(w * clamp((att - floor) / (1 - floor), 0, 1), 1)",
@@ -486,8 +531,9 @@ var VT_RULES = {
   "today": {
     "tlHelp": {"sessionsBelow": 3, "ofLast": 5, "paceMultiple": 1.5, "alwaysOnFocus": ["qa"], "onFocus": ["fitRate", "conv", "talk"]},
     "tiles": ["targetAch", "fitted", "fitRate", "avgPremium", "qa", "attendance"],
+    "schedTiles": ["scheduled", "schedFitted", "schedFitRate", "schedCanRate", "qa", "talk", "attendance"],
     "binaryFloor": ["avgPremium"],
-    "topics": {"fitRate": "Explain what to say", "targetAch": "Review my call", "qa": "Explain my quality result", "conv": "Explain what to say", "talk": "Review my call", "attendance": "Something else", "fitted": "Review my call", "avgPremium": "Explain the product"},
+    "topics": {"fitRate": "Explain what to say", "targetAch": "Review my call", "qa": "Explain my quality result", "conv": "Explain what to say", "talk": "Review my call", "attendance": "Something else", "fitted": "Review my call", "avgPremium": "Explain the product", "scheduled": "Something else", "schedFitRate": "Explain what to say"},
     "actions": {
       "fitRate": "Confirm the fitment date and that the customer will be there on every sale before you close — a sale only counts here once the unit is fitted.",
       "targetAch": "Every session at your daily target from here keeps the month on track — plan each shift around that number.",
@@ -495,6 +541,8 @@ var VT_RULES = {
       "conv": "A stronger close on the leads you already reach is what moves this — treat every dialled lead as a sale to win.",
       "talk": "More time talking to customers feeds every other number — keep the dialler moving between calls.",
       "attendance": "Every day on the floor protects the rest of your card — tell your team leader early if something is keeping you away.",
+      "scheduled": "Every booking counts toward your bracket — keep the dialler moving and book every customer who is ready to fit.",
+      "schedFitRate": "Confirm the fitment date, time and address with the customer on every booking — 80 % of your bookings fitted pays your commission again.",
       "fitted": "A sale only counts here once the unit is fitted — confirm the fitment date and that the customer will be there on every sale you close.",
       "avgPremium": "Sell the full product on every call — an average premium under the floor takes a fifth off your whole commission, not just one sale."
     }
@@ -539,8 +587,9 @@ var VT_COMM_RULES = {
   version: '2026-12',           // Matrix VT Comm Model_December26.xlsx (reference/docs)
   dd: 20,                       // the dialling days the thresholds were built on (the workbook's DD)
   projection: 'workbook-spd',   // spec 080: projected fitments = SPD x fitment % x DD, as the sheet (VT_RULES.commission)
-  fitRate: { VT_PRED_M1: 0.7, VT_PRED_M2: 0.8, VT_PRED_EXP: 0.8, VT_REF_EXP: 0.8, VT_DIGITAL_EXP: 0.85 },
+  fitRate: { VT_PRED_M1: 0.7, VT_PRED_M2: 0.8, VT_PRED_EXP: 0.8, VT_REF_EXP: 0.8, VT_DIGITAL_EXP: 0.85, VT_SCHED: 1 },
   optIn: { label: 'Ins Opt in', penaltyUnder: 0.70, penalty: -0.2,
+    plans: ['VT_PRED_M1', 'VT_PRED_M2', 'VT_PRED_EXP', 'VT_REF_EXP', 'VT_DIGITAL_EXP'],
     bands: [{ upTo: 0.85, adj: 0.05 }, { upTo: 0.95, adj: 0.075 }, { upTo: 1, adj: 0.1, open: true }] },
   referral: { label: 'Referral %', penaltyUnder: 0.25, penalty: -0.2, plans: ['VT_REF_EXP', 'VT_DIGITAL_EXP'] },
   premiumFloor: { label: 'Average premium', penaltyUnder: 189, penalty: -0.2,
@@ -560,14 +609,33 @@ var VT_COMM_RULES = {
       { spd: 5, fitments: 80, comm: 12600 }],
     VT_DIGITAL_EXP: [{ spd: 5, fitments: 85, comm: 2500 }, { spd: 6, fitments: 102, comm: 4000 }, { spd: 6.5, fitments: 110.5, comm: 5500 },
       { spd: 7, fitments: 119, comm: 6750 }, { spd: 7.5, fitments: 127.5, comm: 8000 }, { spd: 8, fitments: 136, comm: 9500 },
-      { spd: 9, fitments: 153, comm: 11250 }]
+      { spd: 9, fitments: 153, comm: 11250 }],
+    /* spec 080: the Scheduling sheet keys on CASES SCHEDULED a month (G = F × D2); one scheduled case per "sale" */
+    VT_SCHED: [{ spd: 18, fitments: 360, comm: 500 }, { spd: 20, fitments: 400, comm: 750 }, { spd: 23, fitments: 460, comm: 1000 },
+      { spd: 25, fitments: 500, comm: 1250 }, { spd: 27, fitments: 540, comm: 1500 }]
+  },
+  /* SCHEDULING (spec 080, owner 2026-12-08: "use the VT comms structure I gave you, and build the calculator out exactly
+     like that for vehicle tracking") — Matrix VT Scheduling Comm Model_November26.xlsx, the latest Scheduling workbook;
+     December has none, so November's rolls (the VAS precedent). Col I "Comm - 80% + Fitment Rate" equals col H on every
+     row, so the bonus is a +100 % modifier when the fitment rate on the scheduler's own scheduled cases is 80 % or more.
+     No opt-in, referral or premium floor on this sheet. The Senior Scheduler prizes rank the Scheduling agents. */
+  sched: {
+    plan: 'VT_SCHED', source: 'Matrix VT Scheduling Comm Model_November26.xlsx', dd: 20,
+    brackets: [{ perDay: 18, scheduled: 360, comm: 500, bonus: 500 }, { perDay: 20, scheduled: 400, comm: 750, bonus: 750 },
+      { perDay: 23, scheduled: 460, comm: 1000, bonus: 1000 }, { perDay: 25, scheduled: 500, comm: 1250, bonus: 1250 },
+      { perDay: 27, scheduled: 540, comm: 1500, bonus: 1500 }],
+    bonus: { label: 'Fitment rate 80%+ on your scheduled cases', atLeast: 0.8, adj: 1 },
+    prizes: [{ k: 'fitRate', label: 'Highest Fitment Rate over 80%', first: 1250, second: 1000, atLeast: 0.8 },
+      { k: 'fitted', label: 'Highest Fitments Schedules', first: 1250, second: 1000 },
+      { k: 'canRate', label: 'Lowest Cancellation %', first: 1000, second: 750, lower: true }]
   }
 };
 /* @vt-comm end */
 
 /* WHICH COMMISSION PLAN AN AGENT IS ON: the sub-campaign decides the sheet, and Predictive alone is split by tenure
    (Referrals and Digital have one Exp sheet each, whatever the tenure). Scheduling has NO December workbook, so it
-   maps to no plan and its agents are told so rather than priced on someone else's sheet. */
+   maps to no plan and its agents are told so rather than priced on someone else's sheet.
+   Spec 080 (2026-12-08): Scheduling now has its own sheet (VT_SCHED, the Scheduling workbook) — see VT_COMM_RULES.sched. */
 /* A PAID CYCLE MUST NEVER RE-PRICE. December 2026 is VT commission's first month, so there is nothing to pin yet,
    but the hook exists from day one: when a later workbook lands, the model in force stays here under its own cycle
    key and VT_COMM_RULES becomes the new one — exactly as COMM_RULES_BY_MONTH does on the VAS side. Keys are VT
@@ -579,6 +647,7 @@ function vtCommPlan(sub, tenure) {
   var s = String(sub || '').toLowerCase(), t = String(tenure || '');
   if (s === 'digital') return 'VT_DIGITAL_EXP';
   if (s === 'referral') return 'VT_REF_EXP';
+  if (s === 'scheduling') return 'VT_SCHED';                   // spec 080: the Scheduling workbook
   if (s !== 'predictive') return null;                        // scheduling, or no sub-campaign on the Agent List
   return t === 'M1' ? 'VT_PRED_M1' : t === 'M2' ? 'VT_PRED_M2' : 'VT_PRED_EXP';
 }
@@ -766,6 +835,14 @@ function parseSm(aoa) {
   var out = { kind: 'sm', rows: 0, lines: 0, skippedFooter: 0, skippedBlank: 0, missing: b.missing, cases: {}, warnings: [] };
   if (b.missing.length) return out;
   var W = makeWarn(), MAP = R.status.fromSm, PREC = R.status.sameExtractPrecedence, foot = R.detection.vtSchedMissed.footerPattern;
+  /* SPEC 081 D1: "Scheduled By" and "Referring Agent" are OPTIONAL columns the Salesforce admin adds to this export.
+     Matched by name like every other column; a file without them loads exactly as before and says so in words. */
+  var OPT = R.derived.smOptional, oi = { scheduler: H.indexOf(OPT.scheduler), referring: H.indexOf(OPT.referring) };
+  out.optional = { scheduler: oi.scheduler > -1, referring: oi.referring > -1 };
+  var absent = [oi.scheduler < 0 ? '"Scheduled By"' : null, oi.referring < 0 ? '"Referring Agent"' : null].filter(Boolean);
+  if (absent.length) W.add('this Scheduled & Missed file has no ' + absent.join(' or ') + ' column, so the report cannot name ' +
+    [oi.scheduler < 0 ? 'the scheduler' : null, oi.referring < 0 ? 'the referring agent' : null].filter(Boolean).join(' or ') +
+    ' from it (Spec Kit 081: the Salesforce admin adds ' + (absent.length > 1 ? 'them' : 'it') + ' to the export)');
   for (var n = 1; n < aoa.length; n++) {
     var r = aoa[n]; if (blankRow(r)) continue;
     if (footer(r[0], foot)) { out.skippedFooter++; continue; }
@@ -773,7 +850,9 @@ function parseSm(aoa) {
     var cn = cnKey(r[idx.caseNumber]); if (!cn) { out.skippedBlank++; continue; }
     var st = MAP[strCell(r[idx.outcome])]; if (!st) { W.add('unknown MissedAndScheduledFitment value: row skipped'); continue; }
     out.lines++;
-    var c = out.cases[cn] || (out.cases[cn] = { status: st, apptOn: null, attempt: null, products: [], bundle: null, seller: null, partner: null });
+    var c = out.cases[cn] || (out.cases[cn] = { status: st, apptOn: null, attempt: null, products: [], bundle: null, seller: null, partner: null, scheduler: null, referring: null });
+    if (oi.scheduler > -1) c.scheduler = c.scheduler || normSeller(r[oi.scheduler]) || null;
+    if (oi.referring > -1) { var rf0 = r[oi.referring]; c.referring = c.referring || (rf0 === 0 || String(rf0 == null ? '' : rf0).trim() === '0' ? null : normSeller(rf0) || null); }
     if (PREC.indexOf(st) < PREC.indexOf(c.status)) c.status = st;
     c.apptOn = maxD(c.apptOn, dateCell(r[idx.apptOn], W.add, 'Fitment Date'));
     c.attempt = c.attempt || strCell(r[idx.attempt]);
@@ -939,6 +1018,16 @@ function applyObs(prev, o, kind, ext, rel, ctx) {
   var smFirst = kind === 'sm' && wins;
   if (o.seller && (smFirst || !row.sellerName)) { var who = resolveSeller(o.seller, ctx.roster, ctx.aliases); row.sellerName = who.name; row.sellerCb = who.code; row.sellerMatch = who.method; }
   set('partnerRaw', o.partner, smFirst);
+  /* SPEC 081 D1: the two optional S&M columns fill the scheduler and the referrer through the Schedulers Data chain
+     (scheduler against the scheduling sub only, referrer against the whole list). Fill-only: a blank never erases, and
+     a value already on the row (an earlier file, or a master upload, which always wins) is never overwritten. */
+  var got = { scheduler: null, referring: null };
+  if (kind === 'sm' && o.scheduler && row.schedulerName == null) {
+    var sw = resolveSeller(o.scheduler, ctx.schedRoster, ctx.aliases); row.schedulerName = sw.name; row.schedulerCb = sw.code; got.scheduler = sw;
+  }
+  if (kind === 'sm' && o.referring && row.referringName == null) {
+    var rw = resolveSeller(o.referring, ctx.roster, ctx.aliases); row.referringName = rw.name; row.referringCb = rw.code; got.referring = rw;
+  }
   var team = row.sellerCb && ctx.subOfCode[row.sellerCb];
   row.leadSource = leadSourceOf(row.partnerRaw, team || null);
   row.firstSeen = minD(row.firstSeen, ext); row.lastSeen = maxD(row.lastSeen, ext);
@@ -949,7 +1038,7 @@ function applyObs(prev, o, kind, ext, rel, ctx) {
     event = { caseNumber: o.cn, onDate: on, from: row.status, to: next, apptOn: row.apptOn, reason: next === 'cancelled' ? st.reason : null };
     row.status = next; row.statusOn = on; row.cancelReason = next === 'cancelled' ? st.reason : null;
   }
-  return { row: row, event: event };
+  return { row: row, event: event, got: got };
 }
 /* THE STATUS ONE OBSERVATION LEADS TO (A7 + the derived-cancellation fix R2–R4). Same extract: Cancelled (deactivated) >
    Fitted > Missed > Scheduled. Newer extract: decides between Missed and Scheduled; Fitted is terminal except to an explicit
@@ -1073,11 +1162,16 @@ function merge(book, parsed, opts) {
     if (!out.openedOn) out.openedOn = ext;
     var ctx = { roster: opts.roster || [], aliases: opts.aliases || {}, openedOn: out.openedOn, subOfCode: {} };
     ctx.roster.forEach(function (r) { ctx.subOfCode[r.code] = r.sub; });
+    ctx.schedRoster = ctx.roster.filter(function (r) { return !r.sub || r.sub === 'scheduling'; });
+    var uSchD = {};
+    if (kind === 'sm') { counts.schedulersSet = 0; counts.referrersSet = 0; }
     sortedKeys(parsed.cases).forEach(function (cn) {
       counts.cases++;
       var prev = cases[cn], o = copy(parsed.cases[cn]); o.cn = cn;
       var rel = !prev ? 'new' : ext > prev.lastSeen ? 'newer' : ext === prev.lastSeen ? 'same' : 'older';
       var r = applyObs(prev, o, kind, ext, rel, ctx);
+      if (r.got.scheduler) { counts.schedulersSet++; if (!r.got.scheduler.code) uSchD[r.got.scheduler.name] = (uSchD[r.got.scheduler.name] || 0) + 1; }
+      if (r.got.referring) counts.referrersSet++;
       if (!prev) counts['new']++;
       if (r.event) { events.push(r.event); tallyEvent(r.event); }
       if (!r.row.sellerCb && r.row.sellerName) unmatched[r.row.sellerName] = (unmatched[r.row.sellerName] || 0) + 1;
@@ -1097,6 +1191,10 @@ function merge(book, parsed, opts) {
         if (seen[cn]) changed = changed.map(function (x) { return x.caseNumber === cn ? nr : x; }); else changed.push(nr);
       });
       cancel.cancelled = counts.cancelledDropped;
+    }
+    if (kind === 'sm') {
+      sch = { disagree: null, cycles: null, unmatchedSchedulers: sortedKeys(uSchD).map(function (n) { return { name: n, cases: uSchD[n] }; }) };
+      if (parsed.optional) counts.optionalColumns = copy(parsed.optional);
     }
   }
   counts.changed = changed.length;
@@ -1290,7 +1388,7 @@ function model(book, roster, opts) {
     var a = code ? byCode[code] : null, current = !!row.soldOn && row.soldOn >= cyc.from;
     var touched = (evs || []).some(function (e) { return e.onDate >= cyc.from && e.onDate <= asOf; });
     var inPlay = current || OPEN.indexOf(statusAt(row, evs, before)) > -1 || touched || inWin(row.fittedOn, { from: cyc.from, to: asOf }) || (!evs && row.lastSeen >= cyc.from);
-    var f = { cn: cn, code: code, tl: a ? a.tlCode : null, sub: a ? a.sub : null, lead: leadSourceOf(row.partnerRaw, a ? a.sub : null), st: st,
+    var f = { cn: cn, sch: row.schedulerCb || null, code: code, tl: a ? a.tlCode : null, sub: a ? a.sub : null, lead: leadSourceOf(row.partnerRaw, a ? a.sub : null), st: st,
       soldOn: row.soldOn, current: current, inPlay: inPlay, fittedOn: row.fittedOn, apptOn: row.apptOn, charge: +row.chargeEx || 0,
       /* a fitment done stays done: a unit fitted and later deactivated still counts as an install on its day (R4) */
       installed: st === 'fitted' || (st === 'cancelled' && row.cancelReason === 'deactivated' && !!row.fittedOn && R.status.cancellation.fitDoneKeepsInstall) };
@@ -1332,6 +1430,7 @@ function model(book, roster, opts) {
     row.rating = rating(row, { cycleKey: cyc.key, asOf: asOf, vas: opts.vas || null, vasRow: vasOf(a.code, opts.vas, cyc.from, vasTo, W.days, asOf),
       conv: convFor, dataDays: wd(cyc.from, asOf), vasTo: hasThrough ? vasTo : null, stale: hasThrough && !!asOf && asOf < cyc.from, newestOn: asOf || null });
     row.rated = row.rating.rated;
+    if (a.sub === 'scheduling') row.sched = schedStats(a.code, facts, cyc.from, asOf, weeks, dates);
     /* the Today page (owner 2026-12-02), decided here beside the card it is read off. daysTotal is the agent's own
        working days from their start to the cycle's end — the same count the daily target is multiplied out over. */
     /* THE COMMISSION'S SALES A DAY IS OVER DAYS WORKED (rule commission.spdDays, spec 080 I1): the workbook's SPD is
@@ -1347,7 +1446,7 @@ function model(book, roster, opts) {
     row.today = todayFor(row, { daysTotal: wd(start, cyc.to), register: registerOf(a.code, opts.vas, cyc.from, asOf), registerAll: registerOf(a.code, opts.vas, cyc.from, cyc.to),
       evals: ((opts.vas && opts.vas.evals) || {})[a.code] || [], targets: (opts.vas && opts.vas.targets) || {}, fitBudget: fb,
       floor: cp && cm.premiumFloor.plans.indexOf(cp) > -1 ? cm.premiumFloor.penaltyUnder : null,
-      windowFrom: maxD(cyc.from, start), windowTo: asOf, stale: !!asOf && asOf < cyc.from });
+      windowFrom: maxD(cyc.from, start), windowTo: asOf, stale: !!asOf && asOf < cyc.from, schedSheet: cm.sched || null });
     return row;
   });
   /* aggregates: sums of counts, rates = ratios of sums; % to target = Σ current of targeted agents ÷ Σ (target × their working days) */
@@ -1444,8 +1543,11 @@ function vasOf(code, V, from, asOf, days, vtTo) {
 /* SPEC 077: the drivers that need the Vehicle Tracking files (sales, fitments) wait IN WORDS when those files have not reached
    the business month (period stale) — never a value read off a month with no VT data, never a nought. */
 var VT_FILE_DRIVERS = ['fitRate', 'targetAch', 'conv'];
+/* spec 080: Scheduling makes no sales of its own — its sales drivers are unmeasured, in words, never a nought */
+function noOwnSales(a) { return (R.rating.noOwnSales || []).indexOf(a && a.sub) > -1; }
 function driverInputs(k, a, bud, ctx) {
   ctx = ctx || {};
+  if (noOwnSales(a) && VT_FILE_DRIVERS.indexOf(k) > -1) return { value: null, target: null, evidence: false, window: k === 'targetAch' ? 'sessions' : 'month', why: 'a scheduler makes no sales of their own', noSales: true };
   var x = driverInputs0(k, a, bud, ctx);
   if (ctx.stale && !x.evidence && VT_FILE_DRIVERS.indexOf(k) > -1)
     x = Object.assign({}, x, { value: null, shown: undefined, why: 'waiting for the Vehicle Tracking uploads' + (ctx.newestOn ? ' (newest ' + short(ctx.newestOn) + ')' : '') });
@@ -1505,7 +1607,9 @@ function rating(a, ctx) {
     convTargetCycle: ctx.conv ? ctx.conv.cycle : null, info: ratingInfo(a, bud) };
   if (ctx.vasRow) base.info.qaFails = ctx.vasRow.qa.fails;
   if (R.teams.notRated.indexOf(a.sub) > -1) { base.why = 'scheduling'; return base; }
-  if (((a.mtd || {}).sales || 0) < G.minInPlayToRate) { base.why = 'nodata'; return base; }
+  /* spec 080: a sub-campaign that makes no sales of its own (Scheduling) is rated on the drivers it does have — the
+     minimum-sales gate would hold it at "not rated" for ever; with none of its drivers measured it is still nodata (below) */
+  if (!noOwnSales(a) && ((a.mtd || {}).sales || 0) < G.minInPlayToRate) { base.why = 'nodata'; return base; }
   var X = DRV.map(function (d) { return driverInputs(d.k, a, bud, ctx); }), mm = {}, tt = {}, shownFor = {}, shownNote = {};
   DRV.forEach(function (d, i) { var x = X[i];
     if (d.dir === 'lower') { mm[d.k] = x.evidence && x.value != null && x.target != null ? (x.value === 0 ? 1 : x.target / x.value) : null; tt[d.k] = 1; }
@@ -1517,7 +1621,8 @@ function rating(a, ctx) {
     if (v != null && t != null) att = d.dir === 'lower' ? (v === 0 ? 1 : clamp01(t / v)) : (t > 0 ? clamp01(v / t) : null);
     return { k: d.k, label: d.label, w: d.w, dir: d.dir, window: x.window || null, value: v, target: t, measured: c.measured, shown: true, att: att,
       points: c.measured ? c.points : null, shownOnly: !c.measured && x.shown != null,
-      onTarget: v == null || t == null ? null : d.dir === 'lower' ? v <= t : v >= t, note: d.note, why: c.measured ? null : (x.why || 'no value yet') };
+      onTarget: v == null || t == null ? null : d.dir === 'lower' ? v <= t : v >= t, note: d.note, why: c.measured ? null : (x.why || 'no value yet'),
+      noSales: x.noSales ? true : undefined };
   });
   var ws = C.weightScored;
   parts.forEach(function (p) { p.weff = p.measured ? round(p.w / ws * 100, 1) : null; p.pointsEff = p.measured ? round(p.points * 100 / ws, 1) : null;
@@ -1641,6 +1746,29 @@ function todayFor(row, ctx) {
   /* A STALE MONTH (spec 075 US3): the newest upload predates the business month, so nothing in it has been uploaded.
      What the model still holds is ROLLOVER — sales from earlier months still in play — and painting that as this
      month's Fitment rate put "0 %, FOCUS" on the owner's screen. Every tile is NO DATA with the reason instead. */
+  /* SPEC 080 — A SCHEDULER'S TODAY (owner on CB112's page: "there is all 0"). They make no sales, so every sales tile
+     could only read 0 or no data. Their tiles are their own month off the Schedulers Data (row.sched): cases scheduled
+     against the Scheduling sheet's FIRST-bracket pace, fitted, the fitment rate on them against the sheet's 80 % bonus
+     bar, and cancelled (shown) — beside QA and Attendance. Their number and tracking are in scheduled cases against the
+     sheet's brackets. With no Schedulers Data for the month, those wait in words — never a 0. */
+  var SC = noOwnSales(row) ? (row.sched || { loaded: false }) : null, SS = ctx.schedSheet || null;
+  var waitSD = 'waiting for the Schedulers Data upload for this business month';
+  var pace0 = SS && SS.brackets && SS.brackets[0] ? SS.brackets[0].perDay : null;
+  if (SC) {
+    spec.scheduled = { unit: 'count', v: SC.loaded ? SC.scheduled : null, t: SC.loaded && hasDays && pace0 != null ? pace0 * daysDone : null, why: waitSD };
+    spec.schedFitted = { unit: 'count', v: SC.loaded ? SC.fitted : null, t: null, why: waitSD };
+    spec.schedFitRate = { unit: 'pct', v: SC.loaded && SC.fitRate != null ? SC.fitRate * 100 : null, t: SS && SS.bonus ? SS.bonus.atLeast * 100 : null,
+      why: SC.loaded ? 'none of your scheduled cases has an outcome yet' : waitSD };
+    spec.schedCanRate = { unit: 'pct', v: SC.loaded && SC.canRate != null ? SC.canRate * 100 : null, t: null,
+      why: SC.loaded ? 'none of your scheduled cases has an outcome yet' : waitSD };
+    /* owner, 8 Dec: "add talk time to the score and remove the ones that are not there". Talk Time is a third of a
+       scheduler's score, so it gets its tile (month to date: dialler minutes per worked day against the VAS talk target),
+       and the four booking tiles are drawn only once the month's Schedulers Data is in — until then they could only
+       be dashes (the number card says what they wait for, once). */
+    var wd = (regAll || []).filter(function (r) { return +r.act > 0; }), wAct = wd.reduce(function (t, r) { return t + (+r.act || 0); }, 0);
+    spec.talk = { unit: 'min', v: wAct > 0 ? wd.reduce(function (t, r) { return t + (+r.talk || 0); }, 0) / wAct : null, t: tv(TG.talk),
+      why: !regAll ? noReg : 'no worked day yet this business month' };
+  }
   if (ctx.stale) CASE_TILES.forEach(function (k) { spec[k].v = null; spec[k].why = 'nothing uploaded for this business month yet'; });   // QA and Attendance are the register's, not the VT uploads'
   var verdict = function (v, t, binary) {
     if (v == null) return 'none';
@@ -1650,7 +1778,8 @@ function todayFor(row, ctx) {
   };
   var salesBelow = tgt != null ? lastW.filter(function (x) { return x.s < tgt; }).length : null;
   var paceHard = perDay != null && (m.spd > 0 ? perDay > H.paceMultiple * m.spd : true);
-  var tiles = T.tiles.map(function (k) {
+  var SCHED_KEYS = { scheduled: 1, schedFitted: 1, schedFitRate: 1, schedCanRate: 1 };
+  var tiles = (SC ? (T.schedTiles || T.tiles).filter(function (k) { return SC.loaded || !SCHED_KEYS[k]; }) : T.tiles).map(function (k) {
     var s = spec[k], st = verdict(s.v, s.t, s.binary), attn = st === 'watch' || st === 'focus', why = null, below = null, of = null;
     if (k === 'targetAch' || k === 'fitted') {
       if (salesBelow != null) { below = salesBelow; of = lastW.length; }
@@ -1674,6 +1803,7 @@ function todayFor(row, ctx) {
     streak = 0; for (var i = worked.length - 1; i >= 0 && worked[i].s >= tgt; i--) streak++;
   }
   (row.days || []).forEach(function (r) { if (r && (r.sales || 0) > 0 && (!best || r.sales > best.sales)) best = { d: r.d, sales: r.sales }; });
+  if (SC) return schedToday(tiles, winFrom, winTo, SC, SS, pace0, daysDone, daysTotal, daysLeft, F, reg);
   return {
     tiles: tiles,
     /* the days the tiles cover — the business month so far; null when there is none, so no page prints a window whose
@@ -1688,6 +1818,26 @@ function todayFor(row, ctx) {
          and "we need a target on file" on one page */
       status: tgt == null ? 'none' : !(daysDone > 0) || ctx.stale ? 'notStarted' : m.toTarget == null ? 'none' : m.toTarget >= 1 ? 'pass' : m.toTarget >= F ? 'watch' : 'focus' },
     last: last, streak: streak, best: best, register: !!reg
+  };
+}
+
+/* the scheduler's number for today and tracking strip (spec 080), in SCHEDULED CASES against the Scheduling sheet:
+   the number is the next bracket above what they have scheduled; the strip is the first bracket's daily pace × the
+   days worked. unit:'scheduled' tells the page which words to use; waiting:true = no Schedulers Data for the month. */
+function schedToday(tiles, winFrom, winTo, SC, SS, pace0, daysDone, daysTotal, daysLeft, F, reg) {
+  var B = (SS && SS.brackets) || [], got = SC.loaded ? SC.scheduled : null;
+  var next = got == null ? B[0] || null : B.filter(function (b) { return b.scheduled > got; })[0] || null;
+  var need = got != null && next ? next.scheduled - got : null;
+  var paceT = pace0 != null && daysDone > 0 ? pace0 * daysDone : null, pct = got != null && paceT ? got / paceT : null;
+  return {
+    tiles: tiles,
+    window: winFrom && winTo && winFrom <= winTo ? { from: winFrom, to: winTo } : null,
+    number: { unit: 'scheduled', waiting: !SC.loaded, target: next ? next.scheduled : (B.length ? B[B.length - 1].scheduled : null),
+      bracketComm: next ? next.comm : null, perDayTarget: pace0, sales: got, daysDone: daysDone, daysTotal: daysTotal, daysLeft: daysLeft,
+      need: need, perDay: need != null && need > 0 && daysLeft > 0 ? Math.ceil(need / daysLeft) : null, reached: got != null && !next, top: got != null && !next },
+    track: { unit: 'scheduled', waiting: !SC.loaded, sales: got, target: paceT, pct: pct,
+      status: !SC.loaded ? 'waiting' : !(daysDone > 0) ? 'notStarted' : pct == null ? 'none' : pct >= 1 ? 'pass' : pct >= F ? 'watch' : 'focus' },
+    last: null, streak: null, best: null, register: !!reg
   };
 }
 
@@ -1706,6 +1856,29 @@ function compact(o) {
   var r = {}; for (var k in o) r[k] = k === 'days' && Array.isArray(o[k]) ? o[k].map(dayCells) : compact(o[k]);
   return r;
 }
+/* spec 080: a scheduler's own month — the cases the Schedulers Data file names them on, sold inside the business month
+   to date (soldOn, which that same file sets from its col B). NOT apptOn: the merge reads col M "Date Scheduled" but
+   stores no column for it, and the book's apptOn is the Scheduled & Missed APPOINTMENT day — a December booking for a
+   January fitting would land in January. loaded = the month has ANY scheduler-attributed sale, i.e. a Schedulers Data
+   file covers it; without one the page waits, never a R0. */
+function schedCount(list) {
+  var n = list.length, fitted = list.filter(function (f) { return f.installed; }).length, cancelled = list.filter(function (f) { return f.st === 'cancelled'; }).length;
+  return { scheduled: n, fitted: fitted, cancelled: cancelled, fitRate: n ? fitted / n : null, canRate: n ? cancelled / n : null };
+}
+/* byWeek / byDay — the scheduler's My Progress tables (never "weeks"/"days": the digest compactor rewrites a key called
+   days into the seller's day columns) */
+function schedStats(code, facts, from, to, weeks, dates) {
+  var on = function (f) { return !!f.soldOn && f.soldOn >= from && f.soldOn <= to; };
+  var loaded = facts.some(function (f) { return f.sch && on(f); }), mine = facts.filter(function (f) { return f.sch === code && on(f); });
+  var r = schedCount(mine); r.loaded = loaded;
+  /* no file for the month → nothing to tabulate (the page says so once); and only days with a booking travel, so a
+     scheduler row costs the digest a few hundred bytes, not a month of empty days (verify-vt-digest D7 size bound) */
+  r.byWeek = !loaded ? [] : (weeks || []).filter(function (w) { return w.from <= to; }).map(function (w) {
+    var x = schedCount(mine.filter(function (f) { return f.soldOn >= w.from && f.soldOn <= w.to; })); x.from = w.from; x.to = w.to; return x; });
+  r.byDay = !loaded ? [] : (dates || []).map(function (d) { var x = schedCount(mine.filter(function (f) { return f.soldOn === d; })); x.d = d; return x; })
+    .filter(function (x) { return x.scheduled > 0; });
+  return r;
+}
 function digestRow(a) {
   var r = {}; for (var k in a) if (k !== 'leadWeeks' && k !== 'leadDays') r[k] = a[k];
   r.rating = copy(a.rating); r.rating.parts = (a.rating.parts || []).map(function (p) { var q = copy(p); delete q.label; delete q.note; return q; });
@@ -1721,7 +1894,10 @@ function digestRow(a) {
    month ranks nobody. Shown, never scored. The page paints these; it never ranks. */
 function positionsFor(agents, empty) {
   var P = R.position, fit = function (a) { var v = a.mtd && a.mtd[P.basis]; return typeof v === 'number' ? v : 0; };
-  var sellers = agents.filter(function (a) { return !P.sellersOnly || vtCommPlan(a.sub, a.tenure) != null; });
+  /* a scheduler has a sheet of their own since spec 080 round 2 (VT_SCHED, paid on cases scheduled) but books installs,
+     never sells — so a sheet alone no longer makes a seller; the Scheduling sub is named out */
+  var isSched = function (a) { return String(a.sub || '').toLowerCase() === 'scheduling'; };
+  var sellers = agents.filter(function (a) { return !isSched(a) && (!P.sellersOnly || vtCommPlan(a.sub, a.tenure) != null); });
   var rankIn = function (list, a) { var f = fit(a); return 1 + list.filter(function (x) { return fit(x) > f; }).length; };
   var out = {};
   agents.forEach(function (a) {
@@ -1749,7 +1925,8 @@ function trendFor(a) {
 function sheetAverages(agents) {
   var acc = {};
   agents.forEach(function (a) {
-    var plan = vtCommPlan(a.sub, a.tenure); if (!plan) return;
+    /* fitments averaged per selling sheet; the Scheduling sheet (VT_SCHED) is paid on cases scheduled, so it has no average here */
+    var plan = vtCommPlan(a.sub, a.tenure); if (!plan || String(a.sub || '').toLowerCase() === 'scheduling') return;
     var v = a.mtd && typeof a.mtd.fitDone === 'number' ? a.mtd.fitDone : 0;
     (acc[plan] = acc[plan] || { n: 0, sum: 0 }); acc[plan].n++; acc[plan].sum += v;
   });
@@ -1830,30 +2007,67 @@ function fill(tpl, vals) { return String(tpl).replace(/\{(\w+)\}/g, function (m,
 /* one pass over the book → the dashboard's facts. Customer data is never in the book and is never
    read here; a scheduler, an agent or a referrer travels as the name the source typed (PII stays out
    of every output but the staff name the report already carries). */
+/* SPEC 081 — THE REPORT COLUMNS A DAILY FILE CAN GIVE (owner 2026-12-08: "when we upload the bi and schedulers, we build
+   the december then the next month and so on"). The ONE place Campaign and GWP are decided for a case row:
+     Campaign: a master upload (campaignRpt) → "Referral Agent" when the row has a referring agent → the label of the
+               partner's lead source (Panimax split by the seller's sub-campaign, D2) → the partner as typed → null.
+     GWP:      a master upload (gwpRpt) → for a FITTED case, the November price of its BI Product Bundle → null (an
+               unpriced bundle is named, never 0). The S&M bundle names are too coarse, so an open case is never priced.
+   Every value says where it came from (campaignBasis / gwpBasis), so a page can label a derived figure as derived. */
+function reportDerived(row, statusNow) {
+  var Dv = R.derived, out = { campaign: null, campaignBasis: null, gwp: null, gwpBasis: null, unpricedBundle: null };
+  var typed = strCell(row.campaignRpt);
+  if (typed) { out.campaign = typed; out.campaignBasis = 'master'; }
+  else if (strCell(row.referringName)) { out.campaign = Dv.referralCampaign; out.campaignBasis = 'referrer'; }
+  else if (Dv.campaignFromLeadSource[row.leadSource]) { out.campaign = Dv.campaignFromLeadSource[row.leadSource]; out.campaignBasis = 'partner'; }
+  else if (strCell(row.partnerRaw)) { out.campaign = strCell(row.partnerRaw); out.campaignBasis = 'partner'; }
+  if (row.gwpRpt != null) { out.gwp = +row.gwpRpt; out.gwpBasis = 'master'; }
+  else if (Dv.gwpFromBundleStatuses.indexOf(statusNow === undefined ? row.status : statusNow) > -1) {
+    var b = strCell(row.bundle), p = b != null && Object.prototype.hasOwnProperty.call(Dv.bundleGwp, b) ? Dv.bundleGwp[b] : null;
+    if (p != null) { out.gwp = p; out.gwpBasis = 'bundle'; } else out.unpricedBundle = b || '(no bundle)';
+  }
+  return out;
+}
+/* the GWP sentence: where each figure came from, and how many fitted cases could not be priced (named, never 0) */
+function gwpWords(F) {
+  var b = F.basis.gwp, un = F.unpricedBundles.reduce(function (s, x) { return s + x.cases; }, 0);
+  if (!F.gwpLoaded) return 'No GWP yet: no fitted case in the book is on a priced bundle and no Schedulers Data upload carries one; nothing is painted here and no figure is guessed.';
+  var parts = [];
+  if (b.bundle) parts.push(fmtN(b.bundle) + ' fitted case' + (b.bundle === 1 ? ' is' : 's are') + ' priced from the bundle list (the November master\'s most common price per BI Product Bundle: a projection, not the booked figure)');
+  if (b.master) parts.push(fmtN(b.master) + ' case' + (b.master === 1 ? '' : 's') + ' carry the GWP typed on a Schedulers Data upload, which wins');
+  var s = 'GWP: ' + parts.join('; ') + '.';
+  if (un) s += ' ' + fmtN(un) + ' fitted case' + (un === 1 ? ' is' : 's are') + ' on a bundle not on the list and show no GWP: ' + F.unpricedBundles.map(function (x) { return x.bundle; }).join(', ') + '.';
+  return s + ' Open cases are never priced from a bundle. It is not the engine\'s fitted value, which is the BI charge: see ' + R.reports.gwp.notSource;
+}
 function dashFacts(book, cyc, asOf) {
   var evBy = {}; (book.events || []).forEach(function (e) { (evBy[e.caseNumber] = evBy[e.caseNumber] || []).push(e); });
   for (var k0 in evBy) evBy[k0].sort(function (a, b) { return a.onDate < b.onDate ? -1 : a.onDate > b.onDate ? 1 : a.to === b.from ? -1 : b.to === a.from ? 1 : 0; });
-  var out = [], noSaleDay = 0, anyGwp = false, anyScheduler = false;
+  var out = [], noSaleDay = 0, anyGwp = false, anyScheduler = false, unpriced = {}, basis = { gwp: { master: 0, bundle: 0 }, campaign: { master: 0, referrer: 0, partner: 0 } };
   sortedKeys(book.cases).forEach(function (cn) {
     var row = book.cases[cn], st = statusAt(row, evBy[cn], asOf);
     if (!st) return;
-    if (row.gwpRpt != null) anyGwp = true;
+    var dv = reportDerived(row, st);                          /* spec 081: master value, else derived from the dailies */
+    if (dv.gwp != null) anyGwp = true;
     if (strCell(row.schedulerName)) anyScheduler = true;
     if (!row.soldOn) { noSaleDay++; return; }                 /* in play, never counted as a sale on any day */
     if (row.soldOn > asOf) return;
-    var campaign = strCell(row.campaignRpt);
+    var campaign = dv.campaign;
+    if (dv.gwpBasis) basis.gwp[dv.gwpBasis]++;
+    if (dv.campaignBasis) basis.campaign[dv.campaignBasis]++;
+    if (dv.unpricedBundle) unpriced[dv.unpricedBundle] = (unpriced[dv.unpricedBundle] || 0) + 1;
     out.push({
       cn: cn, st: st, soldOn: row.soldOn, apptOn: row.apptOn || null,
       current: row.soldOn >= cyc.from && row.soldOn <= cyc.to, pre: row.soldOn < cyc.from,
       campaign: campaign, channel: channelOf(campaign, row.leadSource),
-      gwp: row.gwpRpt == null ? null : +row.gwpRpt,
+      gwp: dv.gwp, gwpBasis: dv.gwpBasis, campaignBasis: dv.campaignBasis,
       scheduler: strCell(row.schedulerName), schedulerCb: row.schedulerCb || null,
       agent: strCell(row.sellerName), agentCb: row.sellerCb || null,
       referrer: strCell(row.referringName), referrerCb: row.referringCb || null,
       resultRpt: row.resultRpt || null
     });
   });
-  return { facts: out, noSaleDay: noSaleDay, gwpLoaded: anyGwp, schedulersLoaded: anyScheduler };
+  return { facts: out, noSaleDay: noSaleDay, gwpLoaded: anyGwp, schedulersLoaded: anyScheduler, basis: basis,
+    unpricedBundles: sortedKeys(unpriced).map(function (b) { return { bundle: b, cases: unpriced[b] }; }) };
 }
 /* the five lead-time buckets over one scheduled set, frozen at `asAt`, split on the cycle end (D5/D6).
    `past` is carried separately: the workbook's K18 adds the FIVE, and so do we. */
@@ -2036,8 +2250,8 @@ function dashboard(book, roster, opts) {
     lost: F.gwpLoaded ? sumGwp(sales, function (f) { return f.st === 'cancelled' || f.st === 'missed'; }) : null,
     open: F.gwpLoaded ? sumGwp(open, function (f) { return R.status.open.indexOf(f.st) > -1 || f.st === 'cancelled'; }) : null,
     source: R.reports.gwp.source, notSource: R.reports.gwp.notSource,
-    words: F.gwpLoaded ? 'GWP is ' + R.reports.gwp.source + '. It is not the engine\'s fitted value, which is the BI charge: see ' + R.reports.gwp.notSource
-      : 'GWP needs the Schedulers Data upload; nothing is painted here and no figure is guessed.'
+    basis: F.basis.gwp, unpricedBundles: F.unpricedBundles,
+    words: gwpWords(F)
   };
 
   /* ---- the Rollover Follow-up panel: always the pre-cycle position, whatever the view (FR-049) ---- */
@@ -2088,8 +2302,8 @@ function dashboard(book, roster, opts) {
     loaded: F.schedulersLoaded, rows: schRows, headcount: schRows.length,
     headcountBudget: cb ? cb.headcount : null, headcountCell: cb ? cb.cells.headcount : null,
     unmatched: schRows.filter(function (r) { return !r.matched; }).map(function (r) { return r.name; }),
-    words: F.schedulersLoaded ? 'Schedulers come from the Schedulers Data sheet and from nothing else; a name not on the Agent List is counted as typed and listed as unmatched, never guessed away.'
-      : 'The scheduler dimension needs the Schedulers Data upload: no daily export names the scheduler, so nothing is painted here.'
+    words: F.schedulersLoaded ? 'Schedulers come from the "Scheduled By" column of the Scheduled & Missed export, or from a Schedulers Data upload where one was made (it wins); a name not on the Agent List is counted as typed and listed as unmatched, never guessed away.'
+      : 'Not in the daily files yet: the Scheduled & Missed export has no "Scheduled By" column, so no scheduler is named and nothing is painted here (Spec Kit 081: the Salesforce admin adds it).'
   };
   var pivotScope = function (scope) {
     var all = facts, sl = scope === 'all' ? all : all.filter(function (f) { return f.channel === scope; });
@@ -2209,7 +2423,7 @@ return {
   VT_RULES: VT_RULES, version: R.version, saHolidaysFor: saHolidaysFor, periods: periods, serialToISO: serialToISO, normCB: normCB,
   detect: detect, isBiFittedName: isBiFittedName, extractDate: extractDate, parseBi: parseBi, parseSm: parseSm, parseSchedulers: parseSchedulers, parseRoster: parseRoster,
   normSeller: normSeller, resolveSeller: resolveSeller, leadSourceOf: leadSourceOf, leadGroupOf: leadGroupOf, subOf: subOf,
-  emptyBook: emptyBook, merge: merge, bookFromRpc: bookFromRpc, BOOK_COLS: BOOK_COLS, guardUpload: guardUpload,
+  emptyBook: emptyBook, merge: merge, reportDerived: reportDerived, bookFromRpc: bookFromRpc, BOOK_COLS: BOOK_COLS, guardUpload: guardUpload,
   cyclesInBook: cyclesInBook, prevCycleFor: prevCycleFor,
   rates: rates, model: model, dashboard: dashboard, cycleBudgetFor: cycleBudgetFor, channelOf: channelOf, rating: rating, bandOf: bandOf, digest: digest, emptyCyclePayload: emptyCyclePayload, uploadGaps: uploadGaps,
   budgetFor: budgetFor, spdBudget: spdBudget, setCycleTargets: setCycleTargets, cycleTargets: cycleTargets, convTargetFor: convTargetFor, vasOf: vasOf,

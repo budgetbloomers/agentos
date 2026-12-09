@@ -32,10 +32,11 @@ head('A · six month-to-date tiles, like VAS Today (spec 075 — the fictional f
   const d = vtDigest(), V = VAS_FX, C = ENG.VT_COMM_RULES;
   const agents = d.agents || [];
   ok('every agent row carries today', agents.every((a) => a.today && Array.isArray(a.today.tiles)), agents.filter((a) => !a.today).map((a) => a.code).join(','));
-  ok('six tiles, in the rule book\'s order', agents.every((a) => JSON.stringify(a.today.tiles.map((t) => t.k)) === JSON.stringify(T.tiles)), JSON.stringify(T.tiles));
+  /* spec 080: a scheduler's Today is their own month (today.schedTiles); every seller keeps the sales tiles */
+  ok('six tiles, in the rule book\'s order (schedTiles for a scheduler)', agents.every((a) => JSON.stringify(a.today.tiles.map((t) => t.k)) === JSON.stringify(a.sub === 'scheduling' ? T.schedTiles.filter((k) => (a.sched && a.sched.loaded) || !/^sched/.test(k)) : T.tiles)), JSON.stringify(T.tiles));
   const near = (x, y) => (x == null && y == null) || (x != null && y != null && Math.abs(x - y) < 1e-3);   // the digest keeps six decimals
   const off = [];
-  agents.forEach((a) => {
+  agents.filter((a) => a.sub !== 'scheduling').forEach((a) => {   // a scheduler's tiles are checked in §080 below
     const m = a.mtd || {}, tile = (k) => a.today.tiles.find((t) => t.k === k), wd = m.workingDays || 0, tgt = a.target > 0 ? a.target : null;
     const ta = tile('targetAch'), fi = tile('fitted'), fr = tile('fitRate'), ap = tile('avgPremium'), qa = tile('qa'), at = tile('attendance');
     if (!near(ta.value, tgt && wd > 0 && m.toTarget != null ? m.toTarget * 100 : null)) off.push(a.code + ' targetAch ' + ta.value);
@@ -242,6 +243,38 @@ head('I · the KPIs read even when the VT uploads are behind (owner 2026-12-02: 
   const fresh = ENG.withPrevious ? ENG.withPrevious(nov, vtDigest('cycle-2026-10')) : nov;
   ok('a month with its own uploads is left exactly as it is (no previous month attached)', fresh.agents.every((a) => !a.today || !a.today.prev));
   ok('withPrevious never changes its inputs', !dec.agents.some((a) => a.today && a.today.prev));
+}
+
+/* spec 080 — a scheduler's Today (owner on CB112's page, 2026-12-08: "there is all 0, and the socre is not adding up").
+   A scheduler makes no sales, so the sales tiles could only read 0. Their Today is their own month off the Schedulers
+   Data, against the Scheduling sheet; without that file for the month every one of those figures WAITS, in words. */
+head('080 · a scheduler\'s Today: their scheduled cases, never sales zeros');
+{
+  const CY = 'cycle-2026-11', fx = await import('./vt-digest-fixture.mjs'), cyc = ENG.periods.cycleByKey(CY);
+  const base = ENG.bookFromRpc(fx.bookRpc(cyc.from)), S = ENG.VT_COMM_RULES.sched;
+  const named = Object.values(base.cases).filter((c) => c.soldOn && c.soldOn >= cyc.from).sort((a, b) => (a.caseNumber < b.caseNumber ? -1 : 1)).slice(0, 40);
+  const book = JSON.parse(JSON.stringify(base)); named.forEach((c) => { book.cases[c.caseNumber].schedulerCb = 'CB9104'; });
+  const dig = (b) => ENG.digest(ENG.model(b, fx.ROSTER, { cycleKey: CY, aliases: {}, receipts: fx.FX.receipts, vas: VAS_FX }), { updatedAt: '2026-11-10T06:20:00Z' });
+  const s1 = dig(book).agents.find((a) => a.code === 'CB9104'), t1 = s1.today, tile = (t, k) => t.tiles.find((x) => x.k === k);
+  ok('(080T-a) the tiles are the scheduler\'s: scheduled, fitted, fitment rate and cancelled on their bookings, then QA and Attendance', JSON.stringify(t1.tiles.map((t) => t.k)) === JSON.stringify(T.schedTiles), JSON.stringify(t1.tiles.map((t) => t.k)));
+  ok('(080T-a) Cases scheduled = the 40 the Schedulers Data names them on, against the first bracket\'s pace × days worked',
+    tile(t1, 'scheduled').value === 40 && tile(t1, 'scheduled').target === S.brackets[0].perDay * t1.number.daysDone, JSON.stringify(tile(t1, 'scheduled')));
+  ok('(080T-a) the fitment rate on their bookings is judged against the sheet\'s 80 % bonus bar', tile(t1, 'schedFitRate').target === 80 && Math.abs(tile(t1, 'schedFitRate').value - s1.sched.fitRate * 100) < 1e-6, JSON.stringify(tile(t1, 'schedFitRate')));
+  ok('(080T-a) the number is in scheduled cases, to the next Scheduling bracket (360 from 40)', t1.number.unit === 'scheduled' && t1.number.target === 360 && t1.number.need === 320 && t1.number.bracketComm === 500 && !t1.number.waiting, JSON.stringify(t1.number));
+  ok('(080T-a) tracking is scheduled against the first bracket\'s pace', t1.track.unit === 'scheduled' && t1.track.sales === 40 && t1.track.target === S.brackets[0].perDay * t1.number.daysDone, JSON.stringify(t1.track));
+  ok('(080T-a) My Progress tables come from their bookings: byWeek sums to the month, byDay covers the month', s1.sched.byWeek.reduce((t, w) => t + w.scheduled, 0) === 40 && s1.sched.byDay.reduce((t, x) => t + x.scheduled, 0) === 40, JSON.stringify(s1.sched.byWeek.map((w) => w.scheduled)));
+  const s0 = dig(base).agents.find((a) => a.code === 'CB9104'), t0 = s0.today;
+  /* owner, 8 Dec round 2: "add talk time to the score and remove the ones that are not there" */
+  ok('(080T-b) no Schedulers Data for the month: the four booking tiles are NOT drawn (no dashes); QA, Talk time and Attendance are',
+    JSON.stringify(t0.tiles.map((t) => t.k)) === '["qa","talk","attendance"]', JSON.stringify(t0.tiles.map((t) => t.k)));
+  { const tk = tile(t0, 'talk'), tp = (s0.rating.parts || []).find((p) => p.k === 'talk') || {};
+    ok('(080T-b) the Talk time tile: dialler minutes per worked day, against the same talk target the score uses', tk && tk.unit === 'min' && tk.target === tp.target && (tp.measured ? tk.value > 0 : true), JSON.stringify([tk, tp.target, tp.measured])); }
+  ok('(080T-b) …the number and tracking wait too, naming the first bracket', t0.number.waiting === true && t0.number.sales == null && t0.number.target === 360 && t0.track.status === 'waiting', JSON.stringify([t0.number, t0.track]));
+  ok('(080T-b) …QA and Attendance still read the register (the scheduler\'s own data)', ['qa', 'attendance'].every((k) => tile(t0, k)), '');
+  const seller = dig(book).agents.find((a) => a.sub !== 'scheduling');
+  ok('(080T-c) a seller\'s Today is untouched by the scheduler branch', JSON.stringify(seller.today.tiles.map((t) => t.k)) === JSON.stringify(T.tiles) && seller.today.number.unit === undefined);
+  /* the card's parts flag the sales drivers a scheduler does not have, so the page can leave them off the bars */
+  ok('(080T-d) the scheduler\'s three sales drivers carry noSales; QA, Talk and Attendance do not', s1.rating.parts.filter((p) => p.noSales).map((p) => p.k).join() === 'fitRate,targetAch,conv', s1.rating.parts.map((p) => p.k + ':' + !!p.noSales).join(' '));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

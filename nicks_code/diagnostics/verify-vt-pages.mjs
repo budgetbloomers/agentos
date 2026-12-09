@@ -14,7 +14,7 @@
  *   P5  totals are the engine aggregates and ratios of sums (Fitted % = Σ fitted ÷ Σ sales), never a mean of rows
  *   P6  Hrs Ahead counts, shares beside the 80 / 10 / 5 / 5 % budgets, team / sub-campaign / floor rows only
  *   P7  "Unmatched sellers (n)" is ONE line; names shown to staff only
- *   P8  Scheduling agents listed "not rated in v1"
+ *   P8  Scheduling agents listed under Scheduling, rated on QA / Talk / Attendance (spec 080), never "not rated in v1"
  *   P9  filters: team leader, sub-campaign and lead source reach Month to date, Weekly and Daily
  *   P10 every select and chip on the three pages changes the page (the verify-controls rule, offline)
  *   P11 period switch: an earlier business month shows that month's figures and the go-live (opening book) state
@@ -263,8 +263,8 @@ try {
 
   head('P8 · schedulers');
   const sch = ag.rows.find((r) => N(r[2]) === 'Echo Foxtrot');
-  ok(sch && N(sch[1]) === 'Scheduling' && at(ag, sch, 'Rating') === 'not rated in v1', 'the Scheduling agent is listed under Scheduling, "not rated in v1"', sch && sch.join(' | '));
-  ok(/Scheduling agents are listed, not rated in v1/.test(await viewText()), 'with the reason in words');
+  ok(sch && N(sch[1]) === 'Scheduling' && at(ag, sch, 'Rating') !== 'not rated in v1', 'the Scheduling agent is listed under Scheduling, and never "not rated in v1" (spec 080)', sch && sch.join(' | '));
+  ok(/Scheduling agents are rated on QA, Talk Time and Attendance/.test(await viewText()) && !/not rated in v1/.test(await viewText()), 'with the reason in words');
 
   head('P9 · filters reach all three pages');
   for (const tab of ['vt_mtd', 'vt_weekly', 'vt_daily']) {

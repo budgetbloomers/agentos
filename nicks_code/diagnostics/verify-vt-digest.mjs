@@ -174,7 +174,9 @@ for (let d0 = '2026-10-26'; d0 <= '2026-11-25'; d0 = ENG.periods.addDays(d0, 1))
     big.cases[cn] = { caseNumber: cn, status: st, statusOn: d0, soldOn: d0, soldBasis: 'first_seen', firstSeen: d0, lastSeen: '2026-11-25', apptOn: ENG.periods.addDays(d0, 2), fittedOn: st === 'fitted' ? ENG.periods.addDays(d0, 2) : null,
       products: ['MXV'], chargeEx: 150, leadSource: LS[n % 6], partnerRaw: 'RevX', sellerName: a.name.toLowerCase(), sellerCb: a.code, sellerMatch: 'exact', smAttempt: null, bundle: null }; } }
 const BD = JSON.stringify(ENG.digest(ENG.model(big, ros, { cycleKey: CYCLE, asOf: '2026-11-25' }), { updatedAt: 'x' }));
-ok(BD.length < 400 * 1024, 'a full business month (48 agents, ' + n.toLocaleString('en-ZA') + ' cases): ' + Math.round(BD.length / 1024) + ' KB raw / ' + Math.round(zlib.gzipSync(BD).length / 1024) + ' KB gzip — far under the 32 MiB the Worker unpacks (KV_INFLATE_MAX)');
+/* 400 → 450 KB on 2026-12-08 (spec 080): each scheduler row now carries its bookings block and scheduler Today (~600 B a row,
+   empty days never travel). Still ~1/80th of the 32 MiB cap, 17 KB gzipped; the row-not-case test below is what bounds it. */
+ok(BD.length < 450 * 1024, 'a full business month (48 agents, ' + n.toLocaleString('en-ZA') + ' cases): ' + Math.round(BD.length / 1024) + ' KB raw / ' + Math.round(zlib.gzipSync(BD).length / 1024) + ' KB gzip — far under the 32 MiB the Worker unpacks (KV_INFLATE_MAX)');
 /* ROWS, NOT CASES: what keeps the digest's size (and so its parse) bounded is that it grows by AGENT, never by case —
    one agents row per agent on the list, and not one case number of the ~3,000-case book inside it. */
 { const PD = JSON.parse(BD), cnIn = Object.keys(big.cases).filter((cn) => BD.includes(cn)).length;

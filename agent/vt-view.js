@@ -64,9 +64,40 @@ function fmtIn(k, v) {
    the kpi add to 100 not just fitment"), exactly as the VAS card shows its rows. A KPI with no data yet is left out of the
    score (the owner's choice that day, as on the VAS card): the score is the points earned out of the points in play. */
 function left(p) { return p.measured ? Math.max(0, Math.round((p.w - p.points) * 10) / 10) : 0; }
+/* THE CARD ADDS UP, LIKE VAS (spec 080; owner on CB112's card, 2026-12-08: "the socre is not adding up, how is it 90 but
+   not plusing the metrics"). The VAS card shows each KPI at its EFFECTIVE weight (perfParts), so the rows add up to the
+   score. This card showed the nominal 40/20/20/10/5/5 and "25 of the 30 points in play = 83.3" — true, but a scheduler
+   read QA 20 + Talk 0 + Attendance 5 beside 83.3. Each measured KPI is now shown at the engine's effective weight
+   (weff = w ÷ weightScored × 100) and points, rounded so the shown rows sum EXACTLY to 100 and to the score (largest
+   remainder — 66.7 + 16.7 would otherwise print 83.4 against 83.3). A scheduler's three sales KPIs (noSales) are not on
+   the bars at all: they make no sales, which one sentence says. Pure presentation: every figure is the engine's. */
+function tenths(vals, total) {
+  var t = Math.round(total * 10), fl = vals.map(function (v) { return Math.floor(v * 10 + 1e-9); });
+  var rem = t - fl.reduce(function (s, v) { return s + v; }, 0);
+  var order = vals.map(function (v, i) { return { i: i, f: v * 10 - Math.floor(v * 10 + 1e-9) }; }).sort(function (a, b) { return rem >= 0 ? b.f - a.f : a.f - b.f; });
+  for (var j = 0; j < Math.abs(rem) && order.length; j++) fl[order[j % order.length].i] += rem > 0 ? 1 : -1;
+  return fl.map(function (v) { return v / 10; });
+}
+function effParts(r) {
+  /* every driver keeps its row (owner, 8 Dec, on the "How the score works" list: "I want these kpi for the score currently
+     some are not showing") — a scheduler's sales drivers stay on the card, unmeasured, with the reason in words */
+  var ps = (r.parts || []), ws = r.weightScored || 0;
+  var m = ps.filter(function (p) { return p.measured; });
+  if (!ws || !m.length) return ps;
+  var raw = m.map(function (p) { return p.points * 100 / ws; });
+  var W = tenths(m.map(function (p) { return p.w * 100 / ws; }), 100), P = tenths(raw, raw.reduce(function (s, v) { return s + v; }, 0)), i = 0;
+  return ps.map(function (p) { if (!p.measured) return p; var q = {}; for (var k in p) q[k] = p[k]; q.wNominal = p.w; q.w = W[i]; q.points = Math.min(P[i], W[i]); i++; return q; });
+}
+function fmtW(w) { return num(w, w % 1 ? 1 : 0); }
 function fmtDrv(p) { var t = fmtIn(p.k, p.value); return t == null ? '—' : t; }
 function fmtTgt(p) { var t = fmtIn(p.k, p.target); return t == null ? 'no target' : t; }
 /* the window each driver covers, in words (the VAS card's windows) */
+/* a scheduler's window sentence names only the three KPIs they are scored on */
+function schedWinWords(r) {
+  var w = r.window || {}, s = w.sessions || [];
+  return 'QA and Talk Time are your last ' + (s.length ? n0(s.length) + ' worked day' + (s.length === 1 ? '' : 's') + ' (' + esc(day(s[0])) + ' – ' + esc(day(s[s.length - 1])) + ')' : 'worked days')
+    + '; Attendance your last scheduled shifts' + (w.vasTo ? ', from the VAS uploads to ' + esc(day(w.vasTo)) : '') + '. Talk Time starts scoring at half of its target.';
+}
 function winWords(r) {
   var w = r.window || {}, s = w.sessions || [];
   /* spec 077: when the VT files stop before the business month began, there is no "month to date" range to print (it read
@@ -86,39 +117,48 @@ function cardHTML(d, me, back) {
   if (!r) return h + '<p class="why">Your Vehicle Tracking rating has not been published yet.</p></div>';
   if (r.why === 'scheduling') return h + '<p class="why vt-sched">Scheduling agents are not rated yet: the uploads do not say which scheduler handled a sale.'
     + ' You are listed with your team, and your team\'s scheduling speed is below as context.</p>' + hrsHTML(d) + '</div>';
+  /* spec 080: a scheduler makes no sales, so "appears with your first sale" would never come true — say what it waits for */
+  if (!r.rated && me.sub === 'scheduling') return h + '<p class="why vt-notyet">Not rated yet. As a scheduler you are scored on your QA, Talk Time and Attendance, and none of them has data for this business month yet — never a 0.'
+    + ' Your rating appears once your first worked day is loaded.</p>' + helpBtns(d, me, back, null) + '</div>';
   if (!r.rated) return h + '<p class="why vt-notyet">Not rated yet. You have no Vehicle Tracking sales in play in your business month so far, so there is nothing to rate — never a 0.'
     + ' Your rating appears with your first sale.</p>' + helpBtns(d, me, back, null) + '</div>';
   var F = (d.minima && d.minima.floor != null ? d.minima.floor : null), floorPct = F == null ? null : F * 100;
-  var cls = r.adj >= 80 ? 'good' : r.adj >= 65 ? 'mid' : 'low';
+  var cls = r.adj >= 80 ? 'good' : r.adj >= 65 ? 'mid' : 'low', EP = effParts(r), noSales = (r.parts || []).filter(function (p) { return p.noSales; });
   h += '<div class="pg-score ' + cls + '"><b class="num">' + num(r.adj, 1) + '</b><small>out of 100</small></div>';
   h += '<h3 class="pg-verdict">' + esc(r.band || '') + (r.nextBand ? ' — ' + num(r.nextBand.gap, 1) + ' points from ' + esc(r.nextBand.label) : '') + '</h3>';
-  var wk = null; (r.parts || []).forEach(function (p) { if (p.measured && left(p) > 0 && (!wk || left(p) > left(wk))) wk = p; });
+  var wk = null; EP.forEach(function (p) { if (p.measured && left(p) > 0 && (!wk || left(p) > left(wk))) wk = p; });
   h += '<p class="why">' + n0(r.onTarget) + ' of your ' + n0(r.measuredCount) + ' drivers are at target.'
-    + (wk ? ' The most points sitting unclaimed are in <b>' + esc(drv(d, wk.k).label) + '</b> — ' + num(left(wk), 1) + ' of its ' + n0(wk.w) + '.' : '') + '</p>';
-  var un = (r.parts || []).filter(function (p) { return !p.measured && !p.shownOnly; });
-  var shownOnly = (r.parts || []).filter(function (p) { return p.shownOnly; });
-  h += '<div class="tiny2" style="margin-top:4px">Your rating uses the same measures as a VAS agent\'s, with fitment in place of GWP. ' + winWords(r)
+    + (wk ? ' The most points sitting unclaimed are in <b>' + esc(drv(d, wk.k).label) + '</b> — ' + num(left(wk), 1) + ' of its ' + fmtW(wk.w) + '.' : '') + '</p>'
+    + (noSales.length ? '<p class="why vt-nosales">As a scheduler you make no sales of your own, so ' + noSales.map(function (p) { return esc(drv(d, p.k).label); }).join(', ').replace(/, ([^,]*)$/, ' and $1')
+      + ' are not part of your score. Your ' + EP.filter(function (p) { return p.measured; }).map(function (p) { return esc(drv(d, p.k).label); }).join(', ').replace(/, ([^,]*)$/, ' and $1') + ' share the 100 points.</p>' : '');
+  var un = EP.filter(function (p) { return !p.measured && !p.shownOnly && !p.noSales; });   // noSales rows are explained once, above
+  var shownOnly = EP.filter(function (p) { return p.shownOnly; });
+  /* a scheduler's card names only what they are scored on (owner, 8 Dec: "remove the ones that are not there") */
+  if (noSales.length) h += '<div class="tiny2" style="margin-top:4px">' + schedWinWords(r) + ' Each is against the VAS target. It is never a ranking against your colleagues.'
+    + (un.length ? ' ' + un.map(function (p) { return esc(drv(d, p.k).label) + ' is not measured yet (' + esc(p.why || 'no value yet') + ')'; }).join('; ') + ', so it carries none of your points.' : '') + '</div>';
+  else h += '<div class="tiny2" style="margin-top:4px">Your rating uses the same measures as a VAS agent\'s, with fitment in place of GWP. ' + winWords(r)
     + ' Each is against the target for your sub-campaign and level. It is never a ranking against your colleagues.'
     + (r.budgetCycle && d.period && r.budgetCycle !== d.period.key ? ' The fitment target and the budgets below are ' + esc(monthOf(r.budgetCycle)) + '\'s: this business month\'s budget is not loaded yet.' : '')
     + shownOnly.map(function (p) { return ' ' + esc(drv(d, p.k).label) + ' is shown but not scored yet (' + esc(p.why || 'no target') + ').'; }).join('')
     + (r.convTargetCycle && d.period && r.convTargetCycle !== d.period.key ? ' The conversion target is ' + esc(monthOf(r.convTargetCycle)) + '\'s.' : '')
     + (un.length ? ' ' + un.map(function (p) { return esc(drv(d, p.k).label) + ' is not measured yet (' + esc(p.why || 'no value yet') + ')'; }).join('; ')
       + (un.length === 1 ? ', so it carries' : ', so they carry') + ' none of your points rather than counting against you; '
-      + ((r.parts || []).length - un.length === 1 ? 'your other driver carries its weight.' : 'the other drivers share its weight.') : '') + '</div>';
-  h += '<div class="pg-drv">' + (r.parts || []).map(function (p) { return rowHTML(d, p, floorPct); }).join('') + '</div>';
-  h += infoHTML(r.info);
+      + (EP.length - un.length === 1 ? 'your other driver carries its weight.' : 'the other drivers share its weight.') : '') + '</div>';
+  h += '<div class="pg-drv">' + EP.map(function (p) { return rowHTML(d, p, floorPct); }).join('') + '</div>';
+  if (!noSales.length) h += infoHTML(r.info);   // Missed / Cancelled / Fitments done are a seller's figures — a scheduler has none
   h += '<div class="tiny2" style="margin-top:6px">Each bar changes shade at half of your target. Points only start there, so the solid part is what you are being paid for.'
     + ((r.parts || []).some(function (p) { return p.dir === 'lower'; }) ? ' On ' + esc(drv(d, (r.parts.filter(function (p) { return p.dir === 'lower'; })[0] || {}).k).label) + ' lower is better: the bar fills as your figure comes DOWN to its target, and it is full at the target or below.' : '') + '</div>';
-  var lev = (r.parts || []).filter(function (p) { return p.measured && left(p) > 0.2; }).sort(function (a, b) { return left(b) - left(a); }).slice(0, 3);
+  var lev = EP.filter(function (p) { return p.measured && left(p) > 0.2; }).sort(function (a, b) { return left(b) - left(a); }).slice(0, 3);
   if (lev.length) h += '<div class="pg-cards">' + lev.map(function (p) {
     var lab = drv(d, p.k).label;
     return '<div class="pg-card vt-tip"><div class="t">' + esc(lab) + ' · ' + num(left(p), 1) + ' points available</div><p>'
       + (p.dir === 'lower' ? 'You are at ' + fmtDrv(p) + ' against a ceiling of ' + fmtTgt(p) + '. Bringing it down to ' + fmtTgt(p) + ' or below pays the full '
-        : 'You are at ' + fmtDrv(p) + ' against ' + fmtTgt(p) + '. Reaching it pays the full ') + n0(p.w) + ' points for this row.</p></div>';
+        : 'You are at ' + fmtDrv(p) + ' against ' + fmtTgt(p) + '. Reaching it pays the full ') + fmtW(p.w) + ' points for this row.</p></div>';
   }).join('') + '</div>';
-  var earned = (r.parts || []).reduce(function (t, p) { return t + (p.measured ? p.points : 0); }, 0), inPlay = r.weightScored || 0;
-  h += '<div class="pg-tally">' + num(earned, 1) + ' of the ' + n0(inPlay) + ' points in play' + (inPlay < 100 ? ' (the KPIs with no data yet are left out)' : '')
-    + '  =  ' + num(r.adj, 1) + ' out of 100</div>';
+  /* the tally is the rows themselves, added up — the shown points sum to the score by construction (effParts) */
+  var M = EP.filter(function (p) { return p.measured; });
+  h += '<div class="pg-tally">' + M.map(function (p) { return esc(drv(d, p.k).label) + ' ' + num(p.points, 1); }).join('  +  ') + '  =  ' + num(r.adj, 1) + ' out of 100</div>'
+    + ((r.weightScored || 0) < 100 && !noSales.length ? '<div class="tiny2" style="text-align:right">The KPIs with no data yet are left out, and the others share their weight — so each one above is out of its share of 100.</div>' : '');
   return h + helpBtns(d, me, back, wk) + '</div>';
 }
 function rowHTML(d, p, floorPct) {
@@ -134,8 +174,8 @@ function rowHTML(d, p, floorPct) {
     : '<span class="pg-v num">' + fmtDrv(p) + ' <small>' + (lower ? (p.target == null ? '' : 'max ' + fmtTgt(p)) : 'of ' + fmtTgt(p)) + '</small></span>';
   var pill = p.measured ? (p.onTarget ? '<span class="chip2 beat"><i></i>At target</span>' : '<span class="chip2 togo"><i></i>' + (lower ? 'Too high' : 'To go') + '</span>') : '';
   return '<div class="pg-row" data-k="' + esc(p.k) + '"><span class="pg-l">' + esc(lab) + (lower ? ' <small class="vt-lower">lower is better</small>' : '') + '</span>' + v + bar
-    + '<span class="pg-chip">' + (p.measured ? '<b class="num">' + num(p.points, 1) + '</b> <small>/ ' + n0(p.w) + ' pts</small> '
-      : '<b class="num">—</b> <small>/ ' + n0(p.w) + ' pts · ' + (p.shownOnly ? '<span title="' + esc(p.why || '') + '">shown, not scored</span>' : 'not measured') + '</small> ') + pill + '</span></div>';
+    + '<span class="pg-chip">' + (p.measured ? '<b class="num">' + num(p.points, 1) + '</b> <small>/ ' + fmtW(p.w) + ' pts</small> '
+      : '<b class="num">—</b> <small>' + (p.shownOnly ? '<span title="' + esc(p.why || '') + '">shown, not scored</span>' : 'not measured') + '</small> ') + pill + '</span></div>';
 }
 /* the unscored figures (vt-1.2): shown so nothing is hidden, with no pill, no bar and no points — an unscored figure must
    not look like a verdict. A missed or cancelled sale is a sale not fitted, so it already counts in Fitment Rate, once. */
@@ -160,13 +200,6 @@ function hrsHTML(d) {
   return '<div class="scroller"><table class="tbl vt-hrs"><thead><tr><th class="l">' + esc(t.tl || 'Your team') + ' — open Scheduled</th>' + B.map(function (b) { return '<th>' + b[1] + '</th>'; }).join('') + '</tr></thead><tbody>'
     + '<tr><td class="l">' + n0(h.total) + ' booked</td>' + B.map(function (b) { return '<td class="num">' + n0(h[b[0]]) + (h.share && h.share[b[0]] != null ? ' <span class="sub2">' + p1(h.share[b[0]]) + '</span>' : '') + '</td>'; }).join('') + '</tr></tbody></table></div>';
 }
-/* the honest notes above the card: the missing day, the month that began before the first upload */
-function notesHTML(d) {
-  var out = [];
-  if (d.trackFrom && d.period && d.trackFrom > d.period.from) out.push('This business month\'s figures start on ' + esc(dayName(d.trackFrom)) + ', the day after the first upload: cases already open then have no sale day, so they count in your statuses but as nobody\'s sale, and Target Achievement waits until there are enough tracked working days.');
-  (d.gaps || []).forEach(function (g) { out.push('<b>' + esc(dayName(g.date)) + '</b>: no ' + esc(g.missing.join(' or ')) + ' upload. No file carries a sale date, so a sale first seen on the next upload is counted on that later day.'); });
-  return out.length ? '<div class="card vt-notes"><p class="why" style="margin:0">' + out.join('<br>') + '</p></div>' : '';
-}
 function emptyHTML(d) {
   var prev = (d.cycles || []).filter(function (k) { return d.period && k < d.period.key; })[0];
   return '<div class="card vt-empty"><h2>Agent rating</h2><p class="why">No ' + esc(monthOf(d.period && d.period.key)) + ' figures yet — the first day lands after tomorrow morning\'s uploads.</p>'
@@ -183,10 +216,27 @@ function agentNav() { return [['month', 'Today', ICON.month], ['calc', 'Projecte
    D.coaching, nothing VAS-only). The VT score and the VT session tables stand where the VAS ones stand; there is no Next best
    action — no VT ladder exists, and the score's "points available" boxes already name where the points are (FR-004). */
 function progressHTML(d, me) {
-  return notesHTML(d) + (typeof pgHead === 'function' ? pgHead() : '') + cardHTML(d, me, false) + (typeof pgMyHelp === 'function' ? pgMyHelp() : '')
+  if (me.sub === 'scheduling' && me.sched) return (typeof pgHead === 'function' ? pgHead() : '') + cardHTML(d, me, false) + (typeof pgMyHelp === 'function' ? pgMyHelp() : '')
+    + schedTablesHTML(d, me) + (typeof pgCoaching === 'function' ? pgCoaching() : '');
+  return (typeof pgHead === 'function' ? pgHead() : '') + cardHTML(d, me, false) + (typeof pgMyHelp === 'function' ? pgMyHelp() : '')
     + '<div class="card" id="vtSessions"><h2>Your session brief — week by week</h2><p class="why">Sales are counted on the day a case first appears in the uploads; statuses are as at the latest upload.</p>' + weekTable(d, me) + '</div>'
     + '<div class="card"><h2>Day by day</h2>' + dayTable(d, me) + '</div>'
     + (typeof pgCoaching === 'function' ? pgCoaching() : '');
+}
+/* spec 080: a scheduler's week-by-week and day-by-day are THEIR BOOKINGS (sched.byWeek / byDay — the engine's), not the
+   seller's sales columns, which for a scheduler are 0 by definition. Without a Schedulers Data file for the month there
+   is nothing to tabulate, and the page says so once instead of drawing a grid of noughts. */
+function schedTablesHTML(d, me) {
+  var sc = me.sched || {}, mon = monthOf(d.period && d.period.key), to = d.period && (d.period.asOf || d.period.to);
+  if (!sc.loaded) return '<div class="card" id="vtSessions"><h2>Your bookings — week by week</h2><p class="why">Your bookings are read from the <b>Schedulers Data</b> file, the only one that names who scheduled a case. None has been uploaded for '
+    + esc(mon) + ' yet, so there is nothing to show here — your count is not known, not 0. It fills in once your team leader loads the ' + esc(mon) + ' Schedulers Data.</p></div>';
+  var cols = [['Scheduled', 'scheduled'], ['Fitted', 'fitted'], ['Cancelled', 'cancelled'], ['Fitted %', 'fitRate', p1], ['Cancelled %', 'canRate', p1]];
+  var weeks = (sc.byWeek || []).filter(function (w) { return !to || w.from <= to; }).slice().reverse();
+  var days = (sc.byDay || []).filter(function (x) { return x.scheduled > 0; }).slice().reverse();
+  return '<div class="card" id="vtSessions"><h2>Your bookings — week by week</h2><p class="why">The cases the Schedulers Data names you on, by the day each was sold; statuses are as at the latest upload.</p>'
+    + table([['Week', function (w) { return esc(day(w.from) + ' – ' + day(w.to)); }]].concat(cols), weeks, 'vt-weeks') + '</div>'
+    + '<div class="card"><h2>Day by day</h2>' + (days.length ? table([['Day', function (x) { return esc(dayName(x.d)); }]].concat(cols), days, 'vt-days')
+      : '<p class="why">No booking of yours is in the file for this business month yet.</p>') + '</div>';
 }
 function weekTable(d, me) {
   var cols = [['Week', function (w) { return esc(w.label || (day(w.from) + ' – ' + day(w.to))); }], ['Sales', 'sales'], ['Fitted', 'fitted'], ['Scheduled', 'scheduled'], ['Missed', 'missed'],
@@ -226,7 +276,7 @@ function agentPage() {
     ? (typeof pgHead === 'function' ? pgHead() : '') + emptyHTML(d) + (typeof pgMyHelp === 'function' ? pgMyHelp() : '') + (typeof pgCoaching === 'function' ? pgCoaching() : '')
     : progressHTML(d, me));
   else if (d.empty) body = emptyHTML(d);
-  else body = staleNoticeHTML(d) + notesHTML(d) + todayTopHTML(d, me);   // Today = the Today block only, as on VAS (spec 076)
+  else body = staleNoticeHTML(d) + todayTopHTML(d, me);   // Today = the Today block only, as on VAS (spec 076)
   shell(esc(greeting()) + ', ' + esc(firstName(d.name || me.name)), sub, back + body, VIEW);
   /* the help-request buttons are wired by the VAS page only on its own render, which a VT page never reaches — the same
      three lines here (agent/index.html, VIEW==="progress") */
@@ -305,19 +355,12 @@ function toolbar(tabs, active, d, view) {
     + '<div class="rep-tools">' + pickers(d, view) + '<span class="rep-stamp">Published ' + esc(stampOf(d)) + '</span><button class="btn2" data-vtexport="' + active + '">&#8595; Export</button></div></div>';
 }
 function stampOf(d) { try { return new Intl.DateTimeFormat('en-ZA', { timeZone: 'Africa/Johannesburg', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(d.updatedAt)); } catch (e) { return '—'; } }
-function statesHTML(d, scope) {
-  var out = [], sch = (d.notRated || []).filter(function (x) { return x.why === 'scheduling'; });
-  if (sch.length) out.push('Scheduling agents are listed, not rated in v1 (' + n0(sch.length) + '): the uploads do not say which scheduler handled a sale.');
-  if (d.floor && d.floor.unmatched && d.floor.unmatched.sellers && scope !== 'team') out.push('Unmatched sellers (' + n0(d.floor.unmatched.sellers) + '): their ' + n0(d.floor.unmatched.cases) + ' cases count in the floor total, never as agent rows. Correct them on the Agent List.');
-  out.push('Cancelled includes sales that dropped out of both daily files: a Scheduled or Missed sale that is in neither the BI Active Fitted nor the Scheduled & Missed file of a day with both files in counts as Cancelled from that day (no file says "cancelled", so this is inferred), and a contract the BI file shows as deactivated. A cancelled sale stays in Sales, is no longer Scheduled or Missed, and comes back if a later file carries it; it is not fitted, so it lowers the agent\'s Fitment Rate (the one place the rating counts it). Cancellation % = cancelled ÷ sales, beside the ' + p1((((d.budgets || {}).cancelled) || {})['*']) + ' budget. Fitted value is the Charge Amount × VAT, not the bundle price.');
-  return notesHTML(d) + '<p class="why vt-states">' + out.map(esc).join('<br>') + '</p>';
-}
 function tabsForTeam() { return typeof visibleReportTabs === 'function' ? visibleReportTabs() : TL_TABS; }   // the VAS tabs + the VT ones (the hook below appends them)
 function teamPage(view) {
   var d = VT.team, t = TL_TABS.filter(function (x) { return x[0] === view; })[0], v = t[2];
   if (!d) { shell(esc(greeting()) + ', ' + esc(firstName(D.name)), 'Vehicle Tracking', '<div class="card"><p class="why">Reading the Vehicle Tracking figures…</p></div>', 'reports'); ensureScope(true); return; }
   var body = d.empty ? toolbar(tabsForTeam(), view, d, v) + emptyHTML(d)
-    : toolbar(tabsForTeam(), view, d, v) + statesHTML(d, 'team') + '<div class="card"><h3>' + esc(d.team || 'Your team') + ' — ' + esc(t[1]) + '</h3>' + reportTable(report(d, v, 'team'), 'team') + '</div>' + (v === 'mtd' ? hrsTable(d, 'team') : '');
+    : toolbar(tabsForTeam(), view, d, v) + '<div class="card"><h3>' + esc(d.team || 'Your team') + ' — ' + esc(t[1]) + '</h3>' + reportTable(report(d, v, 'team'), 'team') + '</div>' + (v === 'mtd' ? hrsTable(d, 'team') : '');
   shell(esc(greeting()) + ', ' + esc(firstName(D.name)), 'Your team\'s Vehicle Tracking ' + esc(t[1].replace(/^VT /, '').toLowerCase()) + ' — ' + esc(monthOf(d.period && d.period.key)) + ', business month ' + esc(day(d.period && d.period.from)) + ' – ' + esc(day(d.period && d.period.to)) + '.', body, 'reports');
   wireAll();
 }
@@ -335,7 +378,7 @@ function cmPage(view) {
     var subs = Object.keys(SUBS).filter(function (s) { return d.subAgg && d.subAgg[s]; }).map(function (s) { return { name: SUBS[s], obj: d.subAgg[s] }; }).concat([{ name: 'Floor total', obj: d.floor, cls: 'totrow' }]);
     var leads = Object.keys(d.leadAgg || {}).sort(function (a, b) { return (!!d.leadAgg[a].members - !!d.leadAgg[b].members) || String(d.leadAgg[a].label).localeCompare(d.leadAgg[b].label); })
       .map(function (k) { return { name: d.leadAgg[k].label + (d.leadAgg[k].members ? ' (group)' : ''), obj: d.leadAgg[k], cls: d.leadAgg[k].members ? 'totrow' : '' }; });
-    body = toolbar(CM_TABS, view, d, v) + (v === 'mtd' ? tiles : '') + statesHTML(d, 'campaign')
+    body = toolbar(CM_TABS, view, d, v) + (v === 'mtd' ? tiles : '')
       + (v === 'mtd' ? aggTable(d, 'Sub-campaigns', subs) + aggTable(d, 'Lead sources', leads) : '')
       + '<div class="card"><h3>Agents and team leaders — ' + esc(t[1]) + '</h3>' + reportTable(report(d, v, 'campaign'), 'campaign') + '</div>' + (v === 'mtd' ? hrsTable(d, 'campaign') : '');
   }
@@ -489,7 +532,9 @@ function vtHead(d, me) {
     + (POS_WHY[me.positionWhy] ? '<div class="ac-meta vt-nopos">' + esc(POS_WHY[me.positionWhy](d)) + '</div>' : '') + '</div>'
     + posBoxes(me)
     + (r.rated ? '<div class="ac-box"><div class="v">' + esc(n1(r.adj)) + '</div><div class="k">OUT OF 100' + (r.band ? ' · ' + esc(String(r.band).toUpperCase()) : '') + '</div></div>' : '')
-    + '<div class="ac-box"><div class="v">' + esc(n0(n.sales)) + '</div><div class="k">SALES THIS MONTH</div></div>'
+    /* spec 080: a scheduler's box is their scheduled cases (— while the Schedulers Data is missing), never "0 sales" */
+    + (n.unit === 'scheduled' ? '<div class="ac-box"><div class="v">' + (n.sales == null ? '—' : esc(n0(n.sales))) + '</div><div class="k">SCHEDULED THIS MONTH</div></div>'
+      : '<div class="ac-box"><div class="v">' + esc(n0(n.sales)) + '</div><div class="k">SALES THIS MONTH</div></div>')
     + '</div>';
 }
 /* why there is no position (the engine's positionWhy), in words — never a blank or a "0 of M" */
@@ -524,9 +569,12 @@ function vtStandHTML(d, me, back) {
     + '</div>' + (t ? '<div class="trend ' + esc(t) + '">' + ti + ' ' + esc(tl) + '</div>' : '') + cmp + '</div>';
 }
 /* the six month-to-date tiles (spec 075): the VAS tile set with its money tiles swapped for VT's */
-var TILE_LABELS = { targetAch: 'Target achieved', fitted: 'Fitments done', fitRate: 'Fitment rate', avgPremium: 'Average premium', qa: 'QA score', attendance: 'Attendance' };
+var TILE_LABELS = { targetAch: 'Target achieved', fitted: 'Fitments done', fitRate: 'Fitment rate', avgPremium: 'Average premium', qa: 'QA score', attendance: 'Attendance',
+  /* spec 080: a scheduler's own month (today.schedTiles) */
+  scheduled: 'Cases scheduled', schedFitted: 'Fitted (your bookings)', schedFitRate: 'Fitment rate (your bookings)', schedCanRate: 'Cancelled (your bookings)', talk: 'Talk time' };
+var SCHED_TILES = { scheduled: 1, schedFitted: 1, schedFitRate: 1, schedCanRate: 1, talk: 1 };
 function tileLabel(k) { return TILE_LABELS[k] || k; }
-function tileFmt(t, v) { return v == null ? null : t.unit === 'pct' ? num(v, 1) + '%' : t.unit === 'rand' ? moneyR(v) : n0(v); }
+function tileFmt(t, v) { return v == null ? null : t.unit === 'pct' ? num(v, 1) + '%' : t.unit === 'rand' ? moneyR(v) : t.unit === 'min' ? n0(v) + ' min' : n0(v); }
 /* a leader's view of an agent (back) reads about the agent: "they / their", never "you" (spec 075 FR-019) */
 function who(back) { return back ? { you: 'they', You: 'They', your: 'their', Your: 'Their', them: 'them' } : { you: 'you', You: 'You', your: 'your', Your: 'Your', them: 'you' }; }
 function vtTiles(d, me, back) {
@@ -551,7 +599,8 @@ function vtTiles(d, me, back) {
         : t.status === 'none' ? 'No figure yet — ' + (t.why || 'nothing to measure')
         : t.status === 'shown' ? 'Shown, not scored — ' + (t.k === 'avgPremium' ? 'your commission sheet carries no premium floor' : 'no target is set')
         : 'Target ' + tileFmt(t, t.target) + ' · business month to date';
-      var h = acTile(tileLabel(t.k).toUpperCase(), esc(val == null ? '—' : val), sub, t.status === 'shown' ? 'none' : t.status, back || old ? null : t.k);
+      /* a scheduler's booking tiles do not open the sales drill-down (it words sales and sessions) */
+      var h = acTile(tileLabel(t.k).toUpperCase(), esc(val == null ? '—' : val), sub, t.status === 'shown' ? 'none' : t.status, back || old || SCHED_TILES[t.k] ? null : t.k);
       /* acTile knows four pills; a figure with no target must not wear NO DATA (a figure and "no figure" never share a tile) */
       return t.status === 'shown' ? h.replace('>NO DATA<', '>NOT SCORED<') : h;
     }).join('') + '</div>';
@@ -560,6 +609,7 @@ function vtTiles(d, me, back) {
 function vtNumberHTML(d, me, back) {
   var t = me.today || {}, n = t.number || {}, mon = monthOf(d.period && d.period.key), P = who(back);
   var h = '<div class="card"><h2>' + P.Your + ' number for today</h2>';
+  if (n.unit === 'scheduled') return h + schedNumberWords(n, mon, P) + '</div>';
   if (n.target == null) h += '<p class="why">We need a target on file before we can work out ' + P.your + ' number.' + (back ? '' : ' Ask your team leader.') + '</p>';
   else if (!(n.daysLeft > 0)) h += '<p class="why">' + esc(mon) + '\'s working days are counted — <b>' + n0(n.sales) + ' of ' + n0(n.target) + ' sales</b>. A fresh number arrives with the new business month.</p>';
   else if (n.reached) h += '<p class="why"><b>Target reached</b> — ' + n0(n.sales) + ' of ' + n0(n.target) + ' sales for ' + esc(mon) + ', with '
@@ -604,7 +654,18 @@ function staleNoticeHTML(d) {
       ? ', so the sales and fitment figures below are ' + esc(monthOf(d.me.today.prev.key)) + ' (final) until this month’s uploads land.'
       : ', so the figures below start from the beginning and fill in as the uploads land.') + '</p></div>';
 }
+/* spec 080: a scheduler's number — scheduled cases to the next Scheduling bracket (the engine's number) */
+function schedNumberWords(n, mon, P) {
+  if (n.waiting) return '<p class="why">' + P.Your + ' number is in <b>cases scheduled</b>, and only the <b>Schedulers Data</b> file says who scheduled a case. None has been uploaded for '
+    + esc(mon) + ' yet, so ' + P.your + ' count is not known — it is not 0. The Scheduling sheet\'s first bracket is <b>' + n0(n.target) + ' scheduled</b> ('
+    + n0(n.perDayTarget) + ' a day).</p>';
+  if (n.top) return '<p class="why"><b>Top bracket reached</b> — ' + n0(n.sales) + ' scheduled for ' + esc(mon) + '. Every booking from here protects it.</p>';
+  if (!(n.daysLeft > 0)) return '<p class="why">' + esc(mon) + '\'s working days are counted — <b>' + n0(n.sales) + ' scheduled</b>.</p>';
+  return '<p class="why">To reach the next Scheduling bracket — <b>' + n0(n.target) + ' scheduled</b>, which pays ' + esc(moneyR(n.bracketComm)) + ' — ' + P.you + ' need about <b>'
+    + n0(n.perDay) + ' a day</b> over the <b>' + n0(n.daysLeft) + ' working day' + (n.daysLeft === 1 ? '' : 's') + ' left</b>. ' + P.You + ' have <b>' + n0(n.sales) + '</b> so far.</p>';
+}
 function vtTrackHTML(d, me, back) {
+  if (((me.today || {}).track || {}).unit === 'scheduled') return schedTrackHTML(d, me, back);
   var P = who(back), td = me.today || {}, tr = td.track || {}, w = td.window, p = tr.pct, bar = Math.max(0, Math.min(100, (p || 0) * 100)), short = Math.max(0, Math.ceil((tr.target || 0) - (tr.sales || 0)));
   var mt = (td.number || {}).target;
   var words = { none: ['We need a target on file before we can track this.', 'go'], pass: [P.You + ' are over target. Everything from here is upside.', 'good'],
@@ -624,6 +685,20 @@ function vtTrackHTML(d, me, back) {
            defined nowhere in the suite, so the bar was invisible at 35 % (verify-agent-analytics now fails on that). */
         + '<div class="track"><i style="width:' + bar.toFixed(1) + '%;background:' + ({ pass: 'var(--green)', watch: 'var(--amber)', focus: 'var(--blue)' }[tr.status] || 'var(--muted)') + '"></i></div>'
         + '<div class="verdict ' + words[1] + '">' + esc(words[0]) + '</div></div></div>');
+}
+/* spec 080: a scheduler's tracking strip — scheduled against the first bracket's daily pace (the engine's verdict) */
+function schedTrackHTML(d, me, back) {
+  var P = who(back), td = me.today || {}, tr = td.track || {}, n = td.number || {}, mon = monthOf(d.period && d.period.key);
+  var h = '<div class="card vt-track"><h2>How you are tracking — ' + esc(mon) + ' to date</h2>';
+  if (tr.status === 'waiting') return h + '<p class="why">Waiting for the Schedulers Data upload for ' + esc(mon) + ' — it is the only file that names who scheduled each case, so there is nothing to track yet.</p></div>';
+  if (tr.status === 'notStarted' || tr.target == null) return h + '<p class="why">No working day is counted yet this business month.</p></div>';
+  var p = tr.pct, bar = Math.max(0, Math.min(100, (p || 0) * 100)), short = Math.max(0, Math.ceil(tr.target - tr.sales));
+  var words = { pass: [P.You + ' are ahead of the first bracket\'s pace.', 'good'], watch: ['Nearly on pace — ' + n0(short) + ' more bookings gets ' + P.them + ' there.', 'mid'],
+    focus: ['Room to push — ' + n0(short) + ' more bookings gets ' + P.them + ' to the first bracket\'s pace.', 'go'], none: ['', 'go'] }[tr.status] || ['', 'go'];
+  return h + '<p class="why">' + P.Your + ' bookings so far against the Scheduling sheet\'s first bracket (' + n0(n.perDayTarget) + ' a day × ' + n0(n.daysDone) + ' days worked).</p>'
+    + '<div class="prog"><div class="top"><b>' + n0(tr.sales) + ' of ' + n0(tr.target) + ' scheduled</b><span>' + (p == null ? '' : p1(p) + ' of pace') + '</span></div>'
+    + '<div class="track"><i style="width:' + bar.toFixed(1) + '%;background:' + ({ pass: 'var(--green)', watch: 'var(--amber)', focus: 'var(--blue)' }[tr.status] || 'var(--muted)') + '"></i></div>'
+    + '<div class="verdict ' + words[1] + '">' + esc(words[0]) + '</div></div></div>';
 }
 function vtCommPointer(d, me) {
   if (!me.commPlan || !d.vtComm) return '';
@@ -692,6 +767,14 @@ function moneyR(v) { return v == null || isNaN(v) ? '—' : 'R' + num(Math.round
 /* the modifier inputs, measured wherever the published row holds them */
 function commInputs(d, me) {
   var m = (me && me.mtd) || {};
+  /* spec 080: a scheduler is paid on the cases THEY scheduled (Schedulers Data), and the bonus reads the fitment rate
+     on those cases — never their own sales, which they do not make */
+  if (me && me.commPlan === 'VT_SCHED') {
+    var sc = me.sched || {};
+    return { fitments: sc.loaded ? (sc.scheduled || 0) : null, completedDays: m.workingDays == null ? null : m.workingDays,
+      totalDays: d.workingDays == null ? null : d.workingDays, referralPct: null, avgPremium: null,
+      schedFitRate: sc.fitRate == null ? null : sc.fitRate };
+  }
   return {
     /* THE WORKBOOK PROJECTS FROM SALES A DAY (spec 080, rule book commission.projection = workbook-spd): SPD × the
        sheet's fitment % × the sheet's DD. mtd.spd is the engine's own figure (this business month's new sales ÷ the
@@ -738,7 +821,16 @@ function appliesTo(t, plan) { return !!t && (!t.plans || t.plans.indexOf(plan) >
 /* every modifier for this plan, each one said out loud: measured or typed, applied or not, and why */
 function commMods(comm, plan, inp, optIn) {
   var out = [];
-  out.push({ k: 'optIn', label: (comm.optIn && comm.optIn.label) || 'Ins Opt in', typed: true,
+  /* spec 080: the Scheduling sheet has ONE modifier — col I pays the commission again at an 80 %+ fitment rate */
+  if (plan === 'VT_SCHED' && comm.sched) {
+    var B = comm.sched.bonus || {}, fr = inp.schedFitRate;
+    return [{ k: 'fitBonus', label: B.label || 'Fitment rate 80%+', value: fr, shown: p1(fr),
+      adj: fr == null ? null : (fr >= B.atLeast ? B.adj : 0),
+      why: fr == null ? 'None of your scheduled cases has an outcome yet, so the bonus is not applied — it is not counted as missed either.'
+        : (fr >= B.atLeast ? 'Fitted ÷ scheduled on your own scheduled cases is ' + p1(B.atLeast) + ' or more, so the sheet pays your commission again.'
+          : 'Fitted ÷ scheduled on your own scheduled cases is under ' + p1(B.atLeast) + ', so the bonus is not paid yet.') }];
+  }
+  if (appliesTo(comm.optIn, plan)) out.push({ k: 'optIn', label: (comm.optIn && comm.optIn.label) || 'Ins Opt in', typed: true,
     value: optIn, shown: p1(optIn), adj: optInAdj(comm.optIn, optIn),
     why: optIn == null ? 'An input on your commission sheet — enter it to see its effect. Left out of the sum until you do.' : 'As you entered it.' });
   if (appliesTo(comm.referral, plan)) out.push({ k: 'referral', label: (comm.referral && comm.referral.label) || 'Referral %', typed: true,
@@ -776,7 +868,10 @@ function vtComm(plan, comm, inp, extraSales, optIn) {
   var cd = parseFloat(inp.completedDays), dd = parseFloat(comm.dd != null ? comm.dd : inp.totalDays), fresh = !(cd > 0);
   if (!(dd > 0)) return null;                                              // no days at all: nothing to project over
   if (inp.totalDays != null && !(parseFloat(inp.totalDays) > 0)) return null;  // a business month with no working days: nothing to claim
-  var spd = fresh ? 0 : parseFloat(inp.spd);
+  /* the Scheduling sheet (spec 080 schedulers) is handed what is DONE — cases scheduled so far — not a sales-a-day
+     figure; its chain is the same (per day × fitRate 1 × DD), so its per-day is what is done ÷ the days counted */
+  var spdIn = inp.spd != null ? inp.spd : (plan === 'VT_SCHED' && inp.fitments != null && cd > 0 ? parseFloat(inp.fitments) / fitRate / Math.min(cd, dd) : null);
+  var spd = fresh ? 0 : parseFloat(spdIn);
   if (!fresh && (isNaN(spd) || spd < 0)) return null;                      // days worked but no sales-a-day figure: claim nothing
   var cdEff = fresh ? 0 : Math.min(cd, dd);
   var base = fresh ? commCalc(plan, 1, dd + 1, 0, extraSales || 0, rules)
@@ -812,7 +907,7 @@ function vtComm(plan, comm, inp, extraSales, optIn) {
 }
 
 var PLAN_LABELS = { VT_PRED_M1: 'Predictive, month 1', VT_PRED_M2: 'Predictive, month 2', VT_PRED_EXP: 'Predictive, experienced',
-  VT_REF_EXP: 'Referrals', VT_DIGITAL_EXP: 'Digital' };
+  VT_REF_EXP: 'Referrals', VT_DIGITAL_EXP: 'Digital', VT_SCHED: 'Scheduling' };
 function planLabel(p) { return PLAN_LABELS[p] || p; }
 /* ---------------------------------------------------------------- the VAS calculator, mirrored (spec 075) ----
  * Owner, 2026-12-02: "we need the full projected commission calculator like vas" · "calc must be like how it is in vas,
@@ -1051,16 +1146,19 @@ function vtLadderInner(r, comm, plan) {
 function vtCalcState() {
   var d = D, me = (d && d.me) || {}, comm = d && d.vtComm, plan = me.commPlan, inp = commInputs(d, me), mon = monthOf(d && d.period && d.period.key);
   inp.referralPct = VT.referral;   // entered, never measured — see commInputs
+  var wait = plan === 'VT_SCHED' && !(me.sched && me.sched.loaded);   // spec 080: the waiting calculator's baseline
+  if (wait) inp = schedWaitInputs(inp);
   var r = plan && comm && comm.brackets && comm.brackets[plan] ? vtComm(plan, comm, inp, VT.extra || 1, VT.optIn) : null;
-  return { comm: comm, plan: plan, inp: inp, mon: mon, r: r };
+  return { comm: comm, plan: plan, inp: inp, mon: mon, r: r, wait: wait };
 }
 function vtCalcRefresh() {
   var s = vtCalcState(), set = function (id, h) { var el = document.getElementById(id); if (el) el.innerHTML = h; };
   if (!s.r || !document.getElementById('comsHero')) { render(); return; }
-  set('comsHero', vtHeroInner(s.r, s.inp, s.mon));
+  var w = s.plan === 'VT_SCHED' ? schedWords : function (h) { return h; };
+  set('comsHero', s.wait ? schedWaitHero(vtHeroInner(s.r, s.inp, s.mon), s.mon) : w(vtHeroInner(s.r, s.inp, s.mon)));
   set('vtMods', vtModsInner(s.r));
-  set('wout', vtWhatIfBody(s.r));
-  set('toolOut', vtLadderInner(s.r, s.comm, s.plan));
+  set('wout', w(vtWhatIfBody(s.r)));
+  set('toolOut', w(vtLadderInner(s.r, s.comm, s.plan)));
   Array.prototype.forEach.call(document.querySelectorAll('#wpills .pill'), function (b) {
     if (+b.getAttribute('data-n') === (VT.extra || 1)) b.classList.add('on'); else b.classList.remove('on');
   });
@@ -1078,11 +1176,106 @@ function calcHTML(d, me) {
     + ' workbook, so there is nothing to project here. Your team leader can tell you how your campaign is paid.</p></div>';
   if (!comm || !comm.brackets || !comm.brackets[plan]) return '<div class="card vt-calc"><h2>Projected commission</h2><p class="why">The commission model for '
     + esc(mon) + ' has not been published yet, so this page has nothing to work from.</p></div>';
+  if (plan === 'VT_SCHED') return schedCalcHTML(d, me, comm, inp, mon);
   var r = vtComm(plan, comm, inp, VT.extra || 1, VT.optIn);
   return '<div class="vt-calc">' + (me.today && !(r && r.newMonth) ? vtHead(d, me) : '') + vtComsTop(d, me, plan, inp) + vtFreshNotice(r, mon, inp) + vtComsExplain()
     + '<div class="coms-hero" id="comsHero">' + (r ? vtHeroInner(r, inp, mon)
       : '<div class="lab">Bracket you are on pace for</div><div class="amt">—</div><div class="line">' + esc(noCommWhy(inp, mon)) + '</div>') + '</div>'
     + vtComsFigures(r, inp, comm, plan, mon) + vtWhatIf(r) + vtTopHTML(d, plan) + vtComsTable(r, comm, plan) + '</div>';
+}
+
+/* ------------------------------------------------------------------- the Scheduling calculator (spec 080) ----
+ * Owner 2026-12-08: "use the VT comms structure I gave you, and build the calculator out exactly like that for vehicle
+ * tracking". The Scheduling workbook keys on CASES SCHEDULED a month (18 … 27 a day × 20 days), pays col H, and pays it
+ * again (col I) when the fitment rate on the scheduler's own scheduled cases is 80 %+. Same sections, same commCalc —
+ * only the unit is "scheduled cases" and the one modifier is the bonus; the Senior Scheduler prizes replace top
+ * performers. Without a Schedulers Data file for the month nothing names a scheduler, so the page WAITS — never a R0. */
+function schedWords(h) {
+  return String(h).replace(/\+(\d) sales? a day/g, '+$1 scheduled a day')
+    .replace(/ \(about \d[\d,]* sales at your sheet’s [^)]*\)/g, '')
+    .replace(/Based on [^<]*? of a fitment for each extra sale \(your sheet’s fitment rate\) across/g, 'Based on each extra case scheduled a day across')
+    .replace(/\bfitments\b/g, 'scheduled cases').replace(/\bfitment\b/g, 'scheduled case')
+    .replace(/\bFitments\b/g, 'Scheduled cases').replace(/\bFitment\b/g, 'Scheduled case');
+}
+/* the start-of-month baseline the waiting calculator runs on: nothing counted, no day worked (vtComm's fresh path) */
+function schedWaitInputs(inp) {
+  var o = {}; Object.keys(inp).forEach(function (k) { o[k] = inp[k]; });
+  o.fitments = 0; o.completedDays = 0; o.schedFitRate = null; return o;
+}
+/* the hero's "month has just started" line is not true while waiting (the month may be weeks in) — say what it is */
+function schedWaitHero(h, mon) {
+  return schedWords(h).replace(/<div class="s"[^>]*>[^<]*has just started[^<]*<\/div>/,
+    '<div class="s" style="font-size:12px;color:#9FB2CE;margin-top:8px">Worked from the start of ' + esc(mon) + ' because your ' + esc(mon)
+    + ' Schedulers Data is not in yet — once it is, this shows your real pace.</div>');
+}
+function schedExplain(S) {
+  return '<div class="card vt-explain" style="border-style:dashed"><h2>How the Scheduling sheet pays</h2>'
+    + '<p class="why" style="margin-top:8px">This page is your commission sheet. It works on the <b>cases you scheduled</b> over the whole business month, from the Schedulers Data file. Nothing on this page is earned yet.</p>'
+    + '<p class="why" style="margin-top:8px">Each step pays its commission. When <b>' + p1(S.bonus.atLeast) + ' or more</b> of the cases you scheduled are fitted, the sheet pays that commission <b>again</b>.</p>'
+    + '<div class="tiny2">The sheet is built on ' + n0(S.dd) + ' dialling days: ' + S.brackets.map(function (b) { return n0(b.perDay) + ' a day = ' + n0(b.scheduled); }).join(' · ') + ' scheduled a month.</div></div>';
+}
+function schedFigures(r, inp, me, mon) {
+  var sc = me.sched || {}, w = inp.completedDays || 0, pct = inp.totalDays > 0 ? Math.min(100, w / inp.totalDays * 100) : 0;
+  return '<div class="card figures"><h2>Your figures for ' + esc(mon) + '</h2>'
+    + '<p class="why">Your real figures from Agent OS — the cases the Schedulers Data file names you on, by the day scheduled.</p>'
+    + '<div class="coms-rows">'
+    + '<div><span>Sheet</span><b>Scheduling</b></div>'
+    + '<div><span>Working days worked</span><b class="num">' + esc(n0(w)) + '</b></div>'
+    + '<div><span>Working days in ' + esc(mon) + '</span><b class="num">' + esc(n0(inp.totalDays)) + '</b></div>'
+    + '<div><span>Cases scheduled</span><b class="num">' + esc(n0(sc.scheduled)) + '</b></div>'
+    + '<div><span>Of those, fitted</span><b class="num">' + esc(n0(sc.fitted)) + '</b></div>'
+    + '<div><span>Fitment rate on your scheduled cases</span><b class="num">' + esc(p1(sc.fitRate)) + '</b></div>'
+    + '<div><span>Cancelled</span><b class="num">' + esc(n0(sc.cancelled)) + ' (' + esc(p1(sc.canRate)) + ')</b></div>'
+    + '</div>'
+    + (r ? '<div class="coms-rows">'
+      + '<div><span>Average scheduled a day</span><b class="num">' + esc(n2(r.newMonth ? 0 : r.metrics.averageGWP)) + '</b></div>'
+      + '<div><span>Scheduled cases projected</span><b class="num">' + esc(n1(r.metrics.premiumProjected)) + '</b></div>'
+      + '<div><span>Remaining days</span><b class="num">' + esc(n0(Math.max(0, r.metrics.remainingDays))) + '</b></div></div>' : '')
+    + '<div class="pace"><i style="width:' + pct.toFixed(1) + '%"></i></div>'
+    + '<div class="tiny2">Working day pace — ' + esc(n0(w)) + ' of ' + esc(n0(inp.totalDays)) + ' days complete (' + Math.round(pct) + '% of the business month).</div>'
+    + '<h3 style="margin-top:16px">Your sheet’s bonus</h3>'
+    + '<p class="why">The Scheduling sheet has one modifier: the 80% fitment bonus. There is no opt-in, referral or premium floor on it.</p>'
+    + '<div id="vtMods">' + vtModsInner(r) + '</div></div>';
+}
+/* the Senior Scheduler prizes — ranked by the Worker (vtTop.prizes) among the Scheduling agents; a projection */
+function schedPrizes(d, S) {
+  var T = d.vtTop, P = (T && T.prizes) || [];
+  var val = function (k, v) { return v == null ? '—' : (k === 'fitted' ? n0(v) : p1(v)); };
+  return '<div class="card vt-top vt-prizes"><h2>Senior Scheduler prizes</h2>'
+    + '<p class="why">Paid to the 1st and 2nd scheduler on each measure, from the Senior Scheduler sheet. Where you stand today — a projection, not a result.</p>'
+    + S.prizes.map(function (p) {
+      var row = P.filter(function (x) { return x.k === p.k; })[0], board = (row && row.board) || [];
+      return '<h3 style="margin-top:14px">' + esc(p.label) + ' <span class="tiny2">1st ' + esc(moneyR(p.first)) + ' · 2nd ' + esc(moneyR(p.second)) + '</span></h3>'
+        + (board.length ? '<div class="scroller"><table class="tbl"><thead><tr><th>#</th><th class="l">Scheduler</th><th>' + (p.k === 'fitted' ? 'Fitted' : p.k === 'canRate' ? 'Cancelled' : 'Fitment rate') + '</th></tr></thead><tbody>'
+          + board.map(function (x) {
+            return '<tr' + (x.me ? ' style="background:var(--green-soft);font-weight:800"' : '') + '><td class="num">' + (x.pos ? n0(x.pos) : '—') + '</td><td class="l">' + esc(x.name)
+              + (x.me ? ' <span style="color:var(--green)">(you)</span>' : '') + '</td><td class="num">' + esc(val(p.k, x.value)) + '</td></tr>';
+          }).join('') + '</tbody></table></div>'
+          : '<p class="why">No scheduler has a measured figure for this yet.</p>');
+    }).join('') + '</div>';
+}
+function schedCalcHTML(d, me, comm, inp, mon) {
+  var S = comm.sched, sc = me.sched || {};
+  if (!S) return '<div class="card vt-calc"><h2>Projected commission</h2><p class="why">The Scheduling commission sheet for ' + esc(mon) + ' has not been published yet, so this page has nothing to work from.</p></div>';
+  if (!sc.loaded) {
+    /* WAITING, BUT STILL A CALCULATOR (owner, 8 Dec: "the commission calculator must be interactive like vas analytics").
+       With no Schedulers Data the count is unknown — never 0 — so the hero, the +1/+2/+3 what-if and the bracket table
+       run on VAS calcRun's start-of-month baseline (vtComm's fresh path): what each bracket takes over the month's
+       working days. Every figure is labelled as that, and the waiting card says why. */
+    var wi = schedWaitInputs(inp), rw = vtComm('VT_SCHED', comm, wi, VT.extra || 1, null);
+    return '<div class="vt-calc">' + vtComsTop(d, me, 'VT_SCHED', inp) + schedExplain(S)
+      + '<div class="card vt-wait"><h2>Projected commission — waiting for your count</h2><p class="why">Your commission is paid on the cases you scheduled, and only the <b>Schedulers Data</b> file names who scheduled a case. None has been uploaded for '
+      + esc(mon) + ' yet, so your count is not known — it is not 0. Until it lands, the calculator below works from the start of ' + esc(mon)
+      + ': what each bracket takes over the month, and what +1, +2 or +3 a day is worth. Ask your team leader to load the ' + esc(mon) + ' Schedulers Data.</p></div>'
+      + '<div class="coms-hero" id="comsHero">' + (rw ? schedWaitHero(vtHeroInner(rw, wi, mon), mon)
+        : '<div class="lab">Bracket you are on pace for</div><div class="amt">—</div><div class="line">This business month has no working days to project over.</div>') + '</div>'
+      + schedWords(vtWhatIf(rw)) + schedPrizes(d, S) + schedWords(vtComsTable(rw, comm, 'VT_SCHED')) + '</div>';
+  }
+  var r = vtComm('VT_SCHED', comm, inp, VT.extra || 1, null);
+  return '<div class="vt-calc">' + vtComsTop(d, me, 'VT_SCHED', inp) + schedWords(vtFreshNotice(r, mon, inp)) + schedExplain(S)
+    + '<div class="coms-hero" id="comsHero">' + (r ? schedWords(vtHeroInner(r, inp, mon))
+      : '<div class="lab">Bracket you are on pace for</div><div class="amt">—</div><div class="line">This business month has no working days to project over.</div>') + '</div>'
+    + schedFigures(r, inp, me, mon) + schedWords(vtWhatIf(r)) + schedPrizes(d, S) + schedWords(vtComsTable(r, comm, 'VT_SCHED')) + '</div>';
 }
 
 window.VTView = {
