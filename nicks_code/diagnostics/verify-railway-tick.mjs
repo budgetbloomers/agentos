@@ -52,10 +52,14 @@ console.log('I · the image');
 
 console.log('S · the schedule');
 {
-  const rj = JSON.parse(read('railway.json'));
-  ok('built from the Dockerfile', rj.build && rj.build.builder === 'DOCKERFILE' && rj.build.dockerfilePath === 'tools/railway/Dockerfile');
-  ok('every 15 minutes (the tick gates working hours and the referrals slots itself)', rj.deploy && rj.deploy.cronSchedule === '*/15 * * * *');
-  ok('never restarted — a cron run must end', rj.deploy && rj.deploy.restartPolicyType === 'NEVER');
+  /* Railway's Infrastructure as Code (.railway/railway.ts) — Config as Code (railway.json) stopped being read 2026-12-01 */
+  const rt = read('.railway/railway.ts');
+  ok('no railway.json left to compete with it', !fs.existsSync(path.join(ROOT, 'railway.json')));
+  ok('built from the Dockerfile', /builder:\s*"DOCKERFILE"/.test(rt) && /dockerfilePath:\s*"tools\/railway\/Dockerfile"/.test(rt));
+  ok('every 15 minutes (the tick gates working hours and the referrals slots itself)', /cronSchedule:\s*"\*\/15 \* \* \* \*"/.test(rt));
+  ok('never restarted — a cron run must end', /restartPolicyType:\s*"NEVER"/.test(rt));
+  ok('the file never owns the keys (variables.managed false), so an apply cannot wipe them', /variables:\s*\{\s*managed:\s*false\s*\}/.test(rt));
+  ok('no key value in the file', !/(SUPABASE|HL_|QA_)[A-Z_]*\s*[:=]/.test(rt));
 }
 
 console.log('T · tick-local on a server');
