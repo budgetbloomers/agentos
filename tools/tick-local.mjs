@@ -43,6 +43,7 @@
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
 import { spawn, spawnSync } from 'node:child_process'; import { fileURLToPath, pathToFileURL } from 'node:url';
 import { referralsSlotDue } from './sync-referrals.mjs';   // the ONE definition of "which referrals slot is due" (spec 002, C3)
+import { engineGate as liveEngineGate, STEP as ENGINE_STEP, LIVE_SITE } from './engine-match.mjs';   // spec 082: publish only with the deployed engine
 import { stampJob, NOTE_MAX } from './job-status.mjs';     // the ONE kv:jobs-status writer (compare-and-set, never throws) and its note cap (T-R4)
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LOG = path.join(ROOT, 'reports', 'tick-local.log');
@@ -298,12 +299,22 @@ export function runStep(args, { cwd, env, timeoutMs = STEP_TIMEOUT_MS, heartbeat
  * The steps, in the workflow's order. `run(label, args)` → {ok, note}; `stamp(step, ok, note)` writes
  * kv:jobs-status. Returns false when the site could not be built (nothing else may run).
  */
-export async function runSteps({ run, stamp: stampRaw, say: log = () => {}, full, slot, vtVerify = false }) {
+export async function runSteps({ run, stamp: stampRaw, say: log = () => {}, full, slot, vtVerify = false, engineGate = null }) {
   /* a stamp is bookkeeping: whatever it does, the next step still runs (T5) */
   const stamp = async (step, ok, note) => { try { await stampRaw(step, ok, note); } catch (e) { log('stamp ' + step + ' NOT written — ' + ((e && e.message) || e)); } };
   const build = await run('prepare-site', ['tools/prepare-site.js']);
   await stamp('prepare-site', build.ok, build.note);   // T6: a build failure is on the Settings page, not only in this machine's log
   if (!build.ok) { log('cannot build site/ — the digests would run the wrong engine; stopping'); return false; }
+  /* THE DEPLOYED ENGINE ONLY (spec 082 M1, R2). A tick that publishes with an engine the site is not serving overwrites a
+     deploy's figures with the old engine's (two numbers for one thing). Mismatch → publish NOTHING and stamp verify-engine-match
+     failed (health.mjs raises verification-failed; it clears on the next matching tick). No reading → run as before. */
+  if (engineGate) {
+    let g;
+    try { g = await engineGate(); } catch (e) { g = { ok: null, note: 'no reading — the engine check failed: ' + ((e && e.message) || e) }; }
+    if (g.ok === false) { await stamp(ENGINE_STEP, false, g.note); log('engine-match FAILED — ' + g.note + ' — stopping: nothing is published with an engine the site is not serving'); return false; }
+    if (g.ok === true) { await stamp(ENGINE_STEP, true, g.note); log('engine-match → ok — ' + g.note); }
+    else log('engine-match → no reading, running as before — ' + g.note);
+  }
   /* the same order as the workflow: the rake first so a file that just landed is in the lake */
   if (full) { const rake = await run('rake', ['tools/rake.mjs']); await stamp('rake', rake.ok, rake.note); }
   /* referrals BEFORE the digest: the digest ingests kv:referrals-latest into its headless engine. A failed pull is logged
@@ -402,7 +413,10 @@ try {
      record says too — a verify-vt stamp already on this SAST day means today's proofs ran, whichever machine ran them */
   const vtLast = Date.parse(((doc.steps || {})['verify-vt'] || {}).ranAt || '') || 0;
   if (vtVerify && vtLast && new Date(vtLast + 2 * 3600000).toISOString().slice(0, 10) === sastDay) vtVerify = false;
-  if (!(await runSteps({ run, stamp, say, full, slot, vtVerify }))) { process.exitCode = 1; return; }
+  /* armed: once a tick has read a live fingerprint (any verify-engine-match stamp), a missing /engine.txt is a failure too */
+  const armed = !!(doc.steps || {})[ENGINE_STEP];
+  const engineGate = () => liveEngineGate({ siteDir: path.join(ROOT, 'site'), origin: process.env.CBX_SITE || LIVE_SITE, armed, runner: HOST });
+  if (!(await runSteps({ run, stamp, say, full, slot, vtVerify, engineGate }))) { process.exitCode = 1; return; }
   if (full && vtVerify) { try { fs.mkdirSync(path.dirname(VT_MARK), { recursive: true }); fs.writeFileSync(VT_MARK, sastDay); } catch {} }
   say('local tick done');
 } finally { try { fs.unlinkSync(LOCK); } catch {} }
