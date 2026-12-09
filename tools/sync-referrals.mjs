@@ -14,7 +14,7 @@
  * This tool mints a SHORT-LIVED admin session (<= 10 minutes, the verify suites' pattern: an app_sessions row whose
  * token_hash = sha256(token), service key), asks the Worker for a FRESH pull, DELETES the session in a finally block
  * (success or failure), then writes
- *   Storage  raw/kv/referrals-latest      {rows:[{id,created,agent,referrer,count}], contacts, pulled_at, slot, by:'tick'}
+ *   Storage  raw/kv/referrals-latest      {rows:[{id,created,agent,referrer,count,cb}], contacts, pulled_at, slot, by:'tick'}
  *   rules    kv:referrals-latest          the pointer {store, pulled_at, updated_at}
  *   rules    kv:referrals-sync-log        {data: JSON({entries:[{at, slot, ok, rows, contacts, total, error|null}]})} (last 30)
  * A failure is logged (ok:false + the error text) and exits non-zero; the last good referrals-latest stands. Nothing

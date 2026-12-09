@@ -152,7 +152,9 @@ if (SYNC) {
     ok('the session was DELETED (the minted token\'s hash)', !!sessionRow && deleted === sessionRow.token_hash, J([deleted, sessionRow && sessionRow.token_hash]));
     const stored = writes.__storage ? JSON.parse(writes.__storage) : null;
     ok('Storage raw/kv/referrals-latest = {rows, contacts, pulled_at, slot, by:tick}', stored && Array.isArray(stored.rows) && stored.rows.length === 3 && stored.contacts === 40 && /^\d{4}-\d\d-\d\dT/.test(stored.pulled_at) && stored.slot === '08:00' && stored.by === 'tick', J(stored && Object.keys(stored)));
-    ok('the rows keep {id,created,agent,referrer,count}', stored && J(Object.keys(stored.rows[0]).sort()) === J(['agent', 'count', 'created', 'id', 'referrer']));
+    /* `cb` since dda2876 (2026-11-16): a referral matches on HighLevel's CB Number, the name winning a clash (verify-referrals-cb).
+       Still the EXACT key list — a dropped, renamed or stray field fails (spec 082 M2, floor exception E6). */
+    ok('the rows keep {id,created,agent,referrer,count,cb}', stored && J(Object.keys(stored.rows[0]).sort()) === J(['agent', 'cb', 'count', 'created', 'id', 'referrer']));
     const ptr = writes['kv:referrals-latest'];
     ok('the rules pointer names the Storage object', ptr && ptr.store === 'raw/kv/referrals-latest' && !!ptr.updated_at, J(ptr));
     const log = writes['kv:referrals-sync-log'] ? JSON.parse(writes['kv:referrals-sync-log'].data) : null;
