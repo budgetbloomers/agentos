@@ -24,6 +24,10 @@ Ship `site/` to Cloudflare Pages. The deployable `site/index.html` is GENERATED 
    - `node nicks_code/diagnostics/verify-cors-headers.mjs --live` — every header any client sends is named in the Worker preflight, and a real Chromium performs a cross-origin write.
    - `node nicks_code/diagnostics/verify-live-save.mjs --live` — real Chromium at the deployed origin saves a gzipped probe through `/api/kv`, reads back the exact bytes, and the write appears in `kv_write_log`.
    If either fails, the deploy is broken for browsers even though every Node test passed: fix and redeploy before reporting done. When the Worker changed too, deploy the Worker (`npx wrangler deploy` in `worker/`) BEFORE running the smoke, so the pair being smoked is the pair that will serve users.
+6. **Update the scheduled tick (REQUIRED for production — spec 082).** The tick runs on Railway (service `tick`, project `agentos-tick`) from the code last uploaded to it, and it republishes the agent, VT and NBA digests every 15 minutes with THAT engine. After the production Pages deploy and the digest republish, from the SAME tree that built `site/` (so a deploy of uncommitted work still matches):
+   - `railway up --service tick --ci -m "<short sha>"` — uploads this tree; Railway rebuilds the image (keys stay Railway variables, never in the upload: `.dockerignore` keeps every `*.env` out).
+   - `node tools/engine-match.mjs` — prints the live `/engine.txt`, the local `site/engine.txt` and the last tick's reading; `MATCH` (live = local) is required now, and after the next quarter-hour the last-tick line must show the same fingerprint.
+   Until Railway is updated the tick REFUSES to publish (stamp `verify-engine-match` failed → the critical "verification-failed" banner for the health recipients) — nothing wrong is published, but nothing fresh is either, so this step is part of the deploy, not a follow-up. The laptop fallback refuses the same way while its checkout differs from what was deployed.
 
 ## Constraints & known limits
 

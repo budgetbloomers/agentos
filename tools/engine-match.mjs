@@ -72,7 +72,9 @@ async function main() {
   console.log('local      ' + (HEX64.test(local) ? short(local) : 'no site/engine.txt — run node tools/prepare-site.js') + (built && local && built !== local ? '  (site/ changed since it was built: ' + short(built) + ')' : ''));
   console.log('last tick  ' + (tick ? (tickLocal || '—') + '  ' + (tick.ok ? 'ok' : 'FAILED') + ' at ' + tick.ranAt + ' by ' + (tick.runner || '?') : 'no reading (no verify-engine-match stamp yet)'));
   const same = live.fp && local === live.fp && (!built || built === local) && (!tickLocal || tickLocal === short(live.fp));
-  console.log(same ? 'MATCH' + (tickLocal ? '' : ' (live = local; the tick has not reported yet)') : 'DIFFERENT — the tick refuses to publish until they agree');
+  console.log(same ? 'MATCH' + (tickLocal ? '' : ' (live = local; the tick has not reported yet)')
+    : !live.fp ? 'NO LIVE READING — the tick runs unchecked until a deploy carries /engine.txt (or the site answers again)'
+    : 'DIFFERENT — the tick refuses to publish until they agree');
   process.exitCode = same ? 0 : 1;
 }
 
