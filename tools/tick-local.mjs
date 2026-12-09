@@ -343,7 +343,8 @@ const FORCE = process.argv.includes('--force'), CHECK = process.argv.includes('-
    call in working hours, no waiting for GitHub to go quiet. GitHub's schedule can then be trimmed to the
    daily jobs its free minutes cover. Nick, 15 Sep: "the github and my pc cannot be always on". */
 const PRIMARY = process.argv.includes('--primary');
-const HOST = 'local:' + os.hostname();
+/* who ran the steps, as the Settings page shows it — a container's hostname is random, so Railway names itself (tools/railway/tick.mjs) */
+const HOST = process.env.CBX_TICK_HOST || ('local:' + os.hostname());
 const SILENT_MIN = 20;                       // the Worker's TICK_OVERDUE_MIN — cron cadence 15 + slack
 
 /* SAST working hours, like the sentinel: outside them a quiet runner is not a problem to solve */
@@ -397,6 +398,10 @@ try {
   const VT_MARK = path.join(ROOT, 'reports', 'tmp', 'vt-verify-day.txt');
   const sastDay = new Date(Date.now() + 2 * 3600000).toISOString().slice(0, 10);
   let vtVerify = false; try { vtVerify = fs.readFileSync(VT_MARK, 'utf8').trim() !== sastDay; } catch { vtVerify = true; }
+  /* a container starts with an empty disk every run (Railway), so the marker alone would run the proofs on EVERY tick: the shared
+     record says too — a verify-vt stamp already on this SAST day means today's proofs ran, whichever machine ran them */
+  const vtLast = Date.parse(((doc.steps || {})['verify-vt'] || {}).ranAt || '') || 0;
+  if (vtVerify && vtLast && new Date(vtLast + 2 * 3600000).toISOString().slice(0, 10) === sastDay) vtVerify = false;
   if (!(await runSteps({ run, stamp, say, full, slot, vtVerify }))) { process.exitCode = 1; return; }
   if (full && vtVerify) { try { fs.mkdirSync(path.dirname(VT_MARK), { recursive: true }); fs.writeFileSync(VT_MARK, sastDay); } catch {} }
   say('local tick done');

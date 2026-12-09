@@ -1,0 +1,14 @@
+# The Railway tick image (tools/railway/Dockerfile). Keys never enter the image: they are Railway variables.
+**/*.env
+**/.env
+**/.env.*
+.git
+**/node_modules
+reports
+backups
+uploads
+tasks
+graphify-out
+.brain-src
+.claude
+nicks_code/diagnostics/scratch

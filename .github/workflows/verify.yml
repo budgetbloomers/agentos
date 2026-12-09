@@ -87,7 +87,7 @@ jobs:
           set -e
           for t in verify-tracker-removed verify-grant-tabs-071 verify-audit-permissions-071 \
                    verify-vt-rules verify-vt-periods verify-vt-rating verify-vt-engine verify-vt-oracle \
-                   verify-vt-views verify-vt-report-oracle verify-vt-report-dailies verify-vt-export \
+                   verify-vt-views verify-vt-report-oracle verify-vt-report-dailies verify-railway-tick verify-vt-export \
                    verify-vt-db verify-vt-worker verify-vt-station verify-vt-isolation verify-vt-build verify-vt-pages \
                    verify-vt-digest verify-vt-portal verify-vt-vas-golden verify-vt-station-fixes \
                    verify-vt-health verify-vt-validate verify-vt-dashboard verify-vt-tabs verify-vt-bi-two-files verify-vt-today verify-vt-position; do
