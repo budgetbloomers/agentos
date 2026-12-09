@@ -22,6 +22,10 @@ export const LIVE_SITE = 'https://chatterbox-agentos.pages.dev';
 export const STEP = 'verify-engine-match';
 const HEX64 = /^[0-9a-f]{64}$/;
 const short = (f) => (f ? String(f).slice(0, 8) : '—');
+/** a small text file → {text} or {text:'', error:<code>}; a missing file is an answer here, never a crash */
+function readText(p) {
+  try { return { text: fs.readFileSync(p, 'utf8').trim() }; } catch (e) { return { text: '', error: (e && e.code) || String(e) }; }
+}
 
 /** the fingerprint the live site serves: {fp} | {missing:true, why} (no file there) | {error} (could not ask) */
 export async function readLive({ origin = LIVE_SITE, fetchImpl = fetch, timeoutMs = 15000 } = {}) {
@@ -39,9 +43,8 @@ export async function readLive({ origin = LIVE_SITE, fetchImpl = fetch, timeoutM
  * a missing /engine.txt is a failure, not "not deployed yet". A network failure is never one — no opinion without a reading.
  */
 export async function engineGate({ siteDir = path.join(ROOT, 'site'), origin = LIVE_SITE, fetchImpl = fetch, armed = false, runner = '' } = {}) {
-  let local = '';
-  try { local = fs.readFileSync(path.join(siteDir, 'engine.txt'), 'utf8').trim(); } catch {}
-  if (!HEX64.test(local)) return { ok: false, local: null, live: null, note: 'site/engine.txt missing after prepare-site — the build did not finish; runner=' + runner };
+  const lf = readText(path.join(siteDir, 'engine.txt')); const local = lf.text;
+  if (!HEX64.test(local)) return { ok: false, local: null, live: null, note: 'site/engine.txt ' + (lf.error ? 'unreadable (' + lf.error + ')' : 'is not a fingerprint') + ' after prepare-site — the build did not finish; runner=' + runner };
   const live = await readLive({ origin, fetchImpl });
   if (live.error) return { ok: null, local, live: null, note: 'no reading — ' + live.error };
   if (live.missing) return armed
@@ -54,11 +57,11 @@ export async function engineGate({ siteDir = path.join(ROOT, 'site'), origin = L
 /* ------------------------------------------------------------------ CLI ---- */
 async function main() {
   const siteDir = path.join(ROOT, 'site');
-  let local = '', built = '';
-  try { local = fs.readFileSync(path.join(siteDir, 'engine.txt'), 'utf8').trim(); } catch {}
-  try { built = fingerprintOf(siteDir, fs.readFileSync(path.join(siteDir, 'build.txt'), 'utf8').trim()); } catch {}
+  const local = readText(path.join(siteDir, 'engine.txt')).text;
+  const bt = readText(path.join(siteDir, 'build.txt'));
+  const built = bt.error ? '' : fingerprintOf(siteDir, bt.text);   // no build.txt = no build to re-check; the local line says so
   const live = await readLive({ origin: process.env.CBX_SITE || LIVE_SITE });
-  let tick = null;
+  let tick = null, tickErr = '';
   try {
     const env = Object.fromEntries(fs.readFileSync(path.join(ROOT, 'supabase.env'), 'utf8').split(/\r?\n/).filter((l) => l.includes('=') && !l.startsWith('#'))
       .map((l) => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim().replace(/^"|"$/g, '')]));
@@ -66,11 +69,11 @@ async function main() {
     const row = (await (await fetch(env.SUPABASE_URL + '/rest/v1/rules?key=eq.kv:jobs-status&select=value', { headers: H })).json())[0];
     const v = (row && row.value) || {}; const doc = v.steps ? v : JSON.parse(v.data || '{}');
     tick = (doc.steps || {})[STEP] || null;
-  } catch {}
+  } catch (e) { tickErr = (e && (e.code || e.message)) || String(e); }   // no supabase.env / no network: the line says why
   const tickLocal = tick && (/local=([0-9a-f]{8})/.exec(String(tick.note || '')) || [])[1];
   console.log('live       ' + (live.fp ? short(live.fp) : (live.why || live.error)));
   console.log('local      ' + (HEX64.test(local) ? short(local) : 'no site/engine.txt — run node tools/prepare-site.js') + (built && local && built !== local ? '  (site/ changed since it was built: ' + short(built) + ')' : ''));
-  console.log('last tick  ' + (tick ? (tickLocal || '—') + '  ' + (tick.ok ? 'ok' : 'FAILED') + ' at ' + tick.ranAt + ' by ' + (tick.runner || '?') : 'no reading (no verify-engine-match stamp yet)'));
+  console.log('last tick  ' + (tick ? (tickLocal || '—') + '  ' + (tick.ok ? 'ok' : 'FAILED') + ' at ' + tick.ranAt + ' by ' + (tick.runner || '?') : (tickErr ? 'no reading — kv:jobs-status unread (' + tickErr + ')' : 'no reading (no verify-engine-match stamp yet)')));
   const same = live.fp && local === live.fp && (!built || built === local) && (!tickLocal || tickLocal === short(live.fp));
   console.log(same ? 'MATCH' + (tickLocal ? '' : ' (live = local; the tick has not reported yet)')
     : !live.fp ? 'NO LIVE READING — the tick runs unchecked until a deploy carries /engine.txt (or the site answers again)'
