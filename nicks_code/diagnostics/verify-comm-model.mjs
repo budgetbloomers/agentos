@@ -356,9 +356,9 @@ console.log('\n8 · the published VT model (VT_COMM_RULES) is the December workb
       const f = new Function(planOf + '\nreturn vtCommPlan;')();
       const cases = [['predictive', 'M1', 'VT_PRED_M1'], ['predictive', 'M2', 'VT_PRED_M2'], ['predictive', 'Exp', 'VT_PRED_EXP'],
         ['referral', 'M1', 'VT_REF_EXP'], ['referral', 'Exp', 'VT_REF_EXP'], ['digital', 'M2', 'VT_DIGITAL_EXP'],
-        ['scheduling', 'Exp', null], ['', 'Exp', null]];
+        ['scheduling', 'Exp', 'VT_SCHED'], ['', 'Exp', null]];
       const wrong = cases.filter(([s, t, want]) => f(s, t) !== want).map(([s, t, want]) => s + '/' + t + '→' + f(s, t) + ' want ' + want);
-      ok('…mapping every sub-campaign × tenure, Scheduling to no plan (it has no December workbook)', !wrong.length, wrong.join('; '));
+      ok('…mapping every sub-campaign × tenure, Scheduling to its own sheet (VT_SCHED, spec 080)', !wrong.length, wrong.join('; '));
       ok('…and every plan it can return has brackets published', cases.map(([s, t]) => f(s, t)).filter(Boolean)
         .every((p) => (VTC.brackets || {})[p] && VTC.brackets[p].length));
     }
@@ -531,6 +531,79 @@ console.log('\n9 · the VT calculator (agent/vt-view.js) pays the workbook, thro
         Math.abs(inp.avgPremium - 300) < 1e-9, String(inp.avgPremium));
     }
   }
+}
+
+/* ----------------------------------------------------------------------------------------------------------------
+ * 10 · SCHEDULING (spec 080; owner 2026-12-08: "use the VT comms structure I gave you, and build the calculator out exactly
+ * like that for vehicle tracking"). Matrix VT Scheduling Comm Model_November26.xlsx — the latest Scheduling workbook;
+ * December has none, so November's sheet is the model in force (the VAS precedent: a month with no new sheet rolls).
+ *   Sheet "Scheduling Comm Model": D2 dialling days; F new scheduled per day; G = F × D2 scheduled a month (a live
+ *   formula); H Commission; I "Comm - 80% + Fitment Rate" (paid on top when the fitment rate on their scheduled cases is
+ *   80 % or more); J = H + I. Sheet "Senior Scheduler": three prizes, 1st and 2nd.
+ * ---------------------------------------------------------------------------------------------------------------- */
+console.log('\n10 · Scheduling — the bracket key is CASES SCHEDULED, with the 80 % fitment bonus and the Senior Scheduler prizes');
+{
+  const eq = (name, got, want) => ok(name, JSON.stringify(got) === JSON.stringify(want), 'got ' + JSON.stringify(got) + ' want ' + JSON.stringify(want));
+  const SF = path.join(ROOT, '..', 'reference', 'docs', 'Matrix VT Scheduling Comm Model_November26.xlsx');
+  ok('the Scheduling workbook is on file (reference/docs)', fs.existsSync(SF), SF);
+  const VTE = createRequire(import.meta.url)(path.join(ROOT, 'nicks_code', 'vt-engine.js')), C = VTE.VT_COMM_RULES, S = C && C.sched;
+  ok('VT_COMM_RULES carries a Scheduling plan (VT_SCHED) and its sched block', !!S && !!(C.brackets || {}).VT_SCHED, JSON.stringify(Object.keys(C || {})));
+  ok('a Scheduling agent is priced on VT_SCHED (never "no sheet")', VTE.vtCommPlan('scheduling', 'Exp') === 'VT_SCHED' && VTE.vtCommPlan('scheduling', 'M1') === 'VT_SCHED');
+  if (fs.existsSync(SF) && S) {
+    const wb = XLSX.readFile(SF), main = wb.Sheets[wb.SheetNames.find((n) => /scheduling comm/i.test(n))], sen = wb.Sheets[wb.SheetNames.find((n) => /senior/i.test(n))];
+    const at = (ws, a) => (ws && ws[a] ? ws[a].v : undefined);
+    const dd = at(main, 'D2'), rows = [];
+    for (let r = 4; r <= 40 && typeof at(main, 'F' + r) === 'number'; r++) rows.push({ perDay: at(main, 'F' + r), scheduled: cents(at(main, 'G' + r)), comm: at(main, 'H' + r), bonus: at(main, 'I' + r), total: at(main, 'J' + r) });
+    ok('the sheet: ' + rows.length + ' brackets on ' + dd + ' dialling days', rows.length === 5 && dd === 20, JSON.stringify(rows));
+    eq('VT_SCHED brackets = G (scheduled a month) and H (commission), row for row', C.brackets.VT_SCHED, rows.map((x) => ({ fitments: x.scheduled, comm: x.comm })));
+    eq('sched.brackets carry the per-day key and the bonus (col I) as the workbook writes them', S.brackets, rows.map((x) => ({ perDay: x.perDay, scheduled: x.scheduled, comm: x.comm, bonus: x.bonus })));
+    ok('every row: Total (J) = Commission (H) + bonus (I)', rows.every((x) => Math.abs(x.total - (x.comm + x.bonus)) < 0.005));
+    ok('the bonus is the commission again on every row — so it is a +100 % modifier when the fitment rate is 80 %+',
+      rows.every((x) => x.bonus === x.comm) && S.bonus && S.bonus.atLeast === 0.8 && S.bonus.adj === 1, JSON.stringify(S.bonus));
+    ok('one scheduled case per "sale" (the what-if adds scheduled cases a day, not fitments)', C.fitRate.VT_SCHED === 1);
+    eq('the dialling days the thresholds were built on', S.dd, dd);
+    const prizes = [2, 3, 4].map((r) => ({ label: String(at(sen, 'E' + r)).trim(), first: at(sen, 'F' + r), second: at(sen, 'G' + r) }));
+    eq('Senior Scheduler prizes: label, 1st and 2nd, off the sheet', S.prizes.map((p) => ({ label: p.label, first: p.first, second: p.second })), prizes);
+    eq('…each prize ranks on its own measure', S.prizes.map((p) => [p.k, !!p.lower, p.atLeast == null ? null : p.atLeast]), [['fitRate', false, 0.8], ['fitted', false, null], ['canRate', true, null]]);
+    ok('opt-in, referral and the premium floor are NOT on the Scheduling sheet', [C.optIn, C.referral, C.premiumFloor].every((t) => t && t.plans && t.plans.indexOf('VT_SCHED') === -1));
+  }
+  /* the calculator, through the real commCalc */
+  const AGENT = fs.readFileSync(path.join(ROOT, 'agent', 'index.html'), 'utf8');
+  const grab = (name) => (AGENT.match(new RegExp('function ' + name + '\\([^)]*\\)\\{[\\s\\S]*?\\n\\}')) || [])[0];
+  const vm = await import('node:vm');
+  const escF = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const ctx = { num: (v, dp) => (v == null || isNaN(v) ? '—' : Number(v).toFixed(dp || 0)), R: String, esc: escF, ICON: {},
+    TL_VIEWS: [], LIVE_SAFE_VIEWS: [], CM_VIEWS: [], MONTHS: ['Jan'], console, Math, isNaN, Number, String, JSON };
+  ctx.window = ctx; vm.createContext(ctx); vm.runInContext(grab('commissionFor') + '\n' + grab('commCalc'), ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'agent', 'vt-view.js'), 'utf8'), ctx);
+  const V = ctx.VTView;
+  if (V && V._vtComm && S) {
+    const at = (n, fr) => V._vtComm('VT_SCHED', C, { fitments: n, completedDays: 20, totalDays: 20, schedFitRate: fr }, 0, null);
+    const off = C.brackets.VT_SCHED.map((b, i) => { const r = at(b.fitments, 0.5); return r && Math.abs(r.projection - b.comm) < 0.005 ? null : 'row ' + (i + 1) + ' → ' + (r && r.projection) + ' want ' + b.comm; }).filter(Boolean);
+    ok('standing on each bracket with a fitment rate under 80 % pays that bracket (5 rows)', !off.length, off.join('; '));
+    const r85 = at(420, 0.85), r79 = at(420, 0.79), rN = at(420, null);
+    const pr = 420 * 750 / 400; /* commCalc pro-rates on the bracket's own rate, as on every VAS and VT sheet: 21 a day = R787.50 */
+    ok('21 a day (420) with 85 % fitted: R787.50 + the same again = R1,575 — the bonus doubles it', r85 && Math.abs(r85.projection - 2 * pr) < 0.005 && Math.abs(r85.gross - pr) < 0.005, r85 && JSON.stringify([r85.gross, r85.projection]));
+    ok('…at 79 %: R787.50, no bonus', r79 && Math.abs(r79.projection - pr) < 0.005, r79 && String(r79.projection));
+    ok('…with no fitment rate measured: R787.50, the bonus "not applied" in words — never assumed either way', rN && Math.abs(rN.projection - pr) < 0.005 && rN.mods.length === 1 && rN.mods[0].k === 'fitBonus' && rN.mods[0].adj === null, rN && JSON.stringify(rN.mods));
+    ok('the only modifier on the Scheduling sheet is the fitment bonus (no opt-in, referral or premium floor)', r85 && r85.mods.map((m) => m.k).join() === 'fitBonus');
+    const r0 = at(300, 0.9);
+    ok('below the first bracket (15 a day): R0, and the gap to 360 named', r0 && r0.projection === 0 && r0.nextMove && Math.abs(r0.nextMove.gap - 60) < 1e-9, r0 && JSON.stringify([r0.projection, r0.nextMove && r0.nextMove.gap]));
+    const w = V._vtComm('VT_SCHED', C, { fitments: 180, completedDays: 10, totalDays: 20, schedFitRate: 0.9 }, 2, null);
+    ok('+2 a day adds 2 × remaining days of SCHEDULED cases', w && Math.abs((w.whatIf.newPremium - w.metrics.premiumProjected) - 20) < 1e-9, w && String(w.whatIf.newPremium - w.metrics.premiumProjected));
+    /* the page */
+    const me = { code: 'CB1', name: 'A', sub: 'scheduling', commPlan: 'VT_SCHED', mtd: { workingDays: 10 }, sched: { loaded: true, scheduled: 230, fitted: 190, cancelled: 4, fitRate: 190 / 230, canRate: 4 / 230 } };
+    const d = { vtComm: C, workingDays: 20, period: { key: 'cycle-2026-12', from: '2026-11-26', to: '2026-12-25' },
+      vtTop: { plan: 'VT_SCHED', prizes: S.prizes.map((p) => ({ k: p.k, label: p.label, first: p.first, second: p.second, board: [{ pos: 1, name: 'A', value: 0.83, me: true }, { pos: 2, name: 'B', value: 0.81 }] })) } };
+    V._setCalc(null, 0, null);
+    const h = V._calcHTML(d, me), inp = V._commInputs(d, me);
+    ok('commInputs: a scheduler\'s quantity is the cases they scheduled, and the bonus reads their own fitment rate', inp.fitments === 230 && Math.abs(inp.schedFitRate - 190 / 230) < 1e-9, JSON.stringify(inp));
+    ok('the page: the Scheduling sheet, in scheduled cases, with the bonus row', /Projected Commission Calculator/.test(h) && /Scheduling/.test(h) && /scheduled/i.test(h) && /80/.test(h) && !/no commission sheet/.test(h), h.slice(0, 200));
+    ok('…no opt-in or referral box (not on the Scheduling sheet)', !/data-vtcalc="optIn"/.test(h) && !/data-vtcalc="referral"/.test(h));
+    ok('…the Senior Scheduler prizes, with where you stand', /Senior Scheduler/.test(h) && /Highest Fitment Rate over 80%/.test(h) && /Lowest Cancellation/.test(h), '');
+    const wait = V._calcHTML(d, { ...me, sched: { loaded: false, scheduled: 0 } });
+    ok('no Schedulers Data for the month → says it waits for that upload, never a R0 projection', /Schedulers Data/.test(wait) && /waiting/i.test(wait) && !/Bracket you are on pace for/.test(wait), wait.slice(0, 200));
+  } else ok('vt-view.js calculator loads for §10', false);
 }
 
 console.log('\n==== ' + pass + ' passed, ' + fail + ' failed ====');

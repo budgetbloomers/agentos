@@ -190,6 +190,14 @@ function receiptLines(r) {
     if (r.cancelNote) lines.push(r.cancelNote);
     var un = r.unmatched || [];
     lines.push('Sellers unmatched: ' + (un.length ? un.map(function (u) { return u.name + ' (' + u.cases + ')'; }).join(', ') : 'none'));
+    /* SPEC 081 D1: whether this Scheduled & Missed file carried the two optional columns, and what they set */
+    var oc = c.optionalColumns;
+    if (r.kind === 'vtSchedMissed' && oc) {
+      lines.push('Scheduled By column: ' + (oc.scheduler ? 'present · schedulers set ' + num(c.schedulersSet || 0) : 'NOT in this file — the report cannot name the scheduler from it')
+        + ' · Referring Agent column: ' + (oc.referring ? 'present · referrers set ' + num(c.referrersSet || 0) : 'NOT in this file'));
+      var usd = r.unmatchedSchedulers || [];
+      if (usd.length) lines.push('Schedulers not on the Agent List: ' + usd.map(function (u) { return u.name + ' (' + u.cases + ')'; }).join(', ') + ' — kept as typed, never guessed');
+    }
   }
   if (r.rosterFallback) lines.push('Agent List read from this page (the server roster was unreachable): sub-campaigns are unknown on this receipt');
   if (r.quietDay) lines.push('Accepted as a genuine quiet day (ticked by the uploader)');
@@ -794,9 +802,10 @@ function statesHtml(M) {
   if (un && un.sellers) out.push(warn('Unmatched sellers (' + un.sellers + ')', fmtCell('n', un.cases) + ' case' + (un.cases === 1 ? '' : 's') + ' in play',
     'They count in the floor total, never as agent rows. ' + (isStaff() ? 'As Salesforce spells them: <b>' + un.names.map(esc).join('</b>, <b>') + '</b>. ' : '')
     + 'Add or correct them on the Agent List and they resolve on the next upload.'));
-  var sch = M.notRated.filter(function (n) { return n.why === 'scheduling'; });
-  if (sch.length) out.push(warn('Scheduling agents are listed, not rated in v1', sch.length + ' agent' + (sch.length === 1 ? '' : 's'),
-    'The uploads do not say which scheduler handled a sale, so scheduling agents carry no sales and no rating yet. The Hrs Ahead table is the scheduling-speed view.', 'info'));
+  /* spec 080 (2026-12-08): schedulers are rated now — on QA, Talk Time and Attendance — and paid on the Scheduling sheet */
+  var sch = (M.agents || []).filter(function (a) { return a.sub === 'scheduling'; });
+  if (sch.length) out.push(warn('Scheduling agents are rated on QA, Talk Time and Attendance', sch.length + ' agent' + (sch.length === 1 ? '' : 's'),
+    'A scheduler makes no sales of their own, so their sales columns stay empty and Fitment Rate, Target Achievement and Conversion are not measured for them. Their commission is paid on the cases the Schedulers Data file names them on. The Hrs Ahead table is the scheduling-speed view.', 'info'));
   /* 25 Nov 2026: this was the ONE block on the page that sat outside a card - bare full-bleed text between two
      carded warnings, which is what "the format is all off" looked like next to everything around it. */
   out.push('<div class="card vt-note"><p class="note vt-cancel-note" style="margin:0;max-width:none">Cancelled includes sales that dropped out of both daily files: a Scheduled or Missed sale that is in neither the BI Active Fitted nor the Scheduled & Missed file of a day with both files in counts as Cancelled from that day (no file says "cancelled", so this is inferred), and a contract the BI file shows as deactivated. A cancelled sale stays in Sales, is no longer Scheduled or Missed, and comes back if a later file carries it; it is not fitted, so it lowers the agent\'s Fitment Rate (the one place the rating counts it). Cancellation % = cancelled ÷ sales, beside the ' + fmtCell('p', (((M.budgets || {}).cancelled) || {})['*']) + ' budget. Fitted value is the Charge Amount × VAT, not the bundle price.</p></div>');

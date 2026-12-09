@@ -352,7 +352,8 @@ console.log('\n== model wiring (small book) ==');
   eq('the Referral seller\'s Panimax sale folds to referral', Object.keys(M.agents.find(a => a.code === 'CB9102').leads), ['referral']);
   eq('the unmatched seller is one floor line, never an agent row', [M.floor.unmatched.sellers, M.floor.unmatched.cases, M.agents.some(a => a.name === 'zulu unknown')], [1, 1, false]);
   eq('floor counts include the unmatched case', M.floor.mtd.sales, 6);
-  eq('Scheduling agent listed as not rated', M.notRated.filter(n => n.code === 'CB9104').map(n => n.why), ['scheduling']);
+  /* spec 080: a scheduler is rated on QA / Talk / Attendance; with no VAS data in this fixture, not rated for want of data */
+  eq('Scheduling agent listed as not rated for want of data (spec 080 — never "scheduling")', M.notRated.filter(n => n.code === 'CB9104').map(n => n.why), ['nodata']);
   eq('Hrs Ahead over open Scheduled (as-at 11 Nov)', M.floor.hrsAhead.h24, 1);
   eq('TL aggregate exists per team leader code', M.tlAgg.map(t => t.tlCode).sort(), ['CB9190', 'CB9191', 'CB9192']);
   eq('team totals are sums of counts', M.tlAgg.find(t => t.tlCode === 'CB9190').mtd.sales, a1.mtd.sales);

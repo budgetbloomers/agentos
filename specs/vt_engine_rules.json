@@ -40,7 +40,11 @@
     {"date": "2026-11-26", "by": "owner (\"remove gwp for the score and replace it with fitment\"); built under Spec Kit 074", "key": "rating.drivers / version", "from": "vt-1.4: Target Achievement 50 + Fitment Rate 50, month to date, scored inside vt-engine.js", "to": "vt-2.0: the VAS composite's drivers with both GWP KPIs replaced by ONE Fitment Rate 40 - Fitment Rate 40, Target Achievement 20, QA 20, Conversion 10, Talk Time 5, Attendance 5; the VAS windows; scored by CompositeCore.score", "why": "The owner asked that a VT agent's score use the same KPIs as a VAS agent's, with GWP removed and replaced by fitment. Fitment takes the 40 the two GWP KPIs carried (Avg GWP per Sale 25 + Total GWP 15) as ONE driver, because Fitment Rate plus a Total Fitments driver would count one outcome twice (the rule set on 24 Nov, vt-1.2). QA, Talk Time and Attendance read the same PULSE stores the VAS card does (VT agents are on the HR register, QA evaluations and ViciDial), Conversion divides by unique leads dialled (migration-074), and the arithmetic is the VAS card's own function, so the two scores can never drift."},
     { "date": "2026-12-02", "by": "owner (\"yes build it out like the vas today\")", "key": "today", "from": "(none — the VT Today tab showed the rating card only)", "to": "today: tile verdicts read off the rating card, team-leader help rules mirroring the VAS drill-down, one action and one Help Center topic per driver", "why": "VT agents get the VAS Today page: KPI tiles with ON TRACK / WATCH / FOCUS and a drill-down, their number for today, last session, momentum and tracking. The verdict is the rating card's own (rating.floor), so a tile can never disagree with the card under it." },
     { "date": "2026-12-02", "by": "owner (\"today is not showing the kpi and today needs to be like vas\"); Spec Kit 075", "key": "today.tiles / today.binaryFloor", "from": "tiles read off the rating card (its last-five windows), six drivers", "to": "six month-to-date tiles — targetAch, fitted, fitRate, avgPremium, qa, attendance — with avgPremium judged binary against the commission sheet's premium floor", "why": "VAS Today tiles are month-to-date and carry a value from the first day; the rating card keeps its own windows (CLAUDE.md NN12: two windows, both true). Fitments done and Average premium are the VT counterparts of VAS Premium written and Average sale; the premium floor is binary in the commission workbook (under it, 20 % off), so its tile is too." },
-    { "date": "2026-12-03", "by": "Spec Kit 077 (owner: \"we need the talk time, qa and attendance whats uploaded for vas to feed in for these agents scores because its there, the fitment you will get from the vt uploads\")", "key": "rating.vasWindowEnd", "from": null, "to": "QA, Talk Time and Attendance read the VAS register / dialler / QA files up to the newest day those files cover inside the business month (PULSE vtVasInputs.through), never cut at the newest VT upload; Target Achievement counts only worked sessions on days the VT files cover; Fitment Rate, Target Achievement and Conversion say they are waiting for the Vehicle Tracking uploads when those files have not reached the business month", "why": "the December card read no worked session yet this month for every agent: the VAS rows were cut at the newest VT upload (10 Nov), before the business month began; the VAS files carry VT agents by CB and run to the day" }
+    { "date": "2026-12-03", "by": "Spec Kit 077 (owner: \"we need the talk time, qa and attendance whats uploaded for vas to feed in for these agents scores because its there, the fitment you will get from the vt uploads\")", "key": "rating.vasWindowEnd", "from": null, "to": "QA, Talk Time and Attendance read the VAS register / dialler / QA files up to the newest day those files cover inside the business month (PULSE vtVasInputs.through), never cut at the newest VT upload; Target Achievement counts only worked sessions on days the VT files cover; Fitment Rate, Target Achievement and Conversion say they are waiting for the Vehicle Tracking uploads when those files have not reached the business month", "why": "the December card read no worked session yet this month for every agent: the VAS rows were cut at the newest VT upload (10 Nov), before the business month began; the VAS files carry VT agents by CB and run to the day" },
+    { "date": "2026-12-08", "by": "Spec Kit 080 round 2 (owner: \"add talk time to the score and remove the ones that are not there\")", "key": "today.schedTiles", "from": ["scheduled", "schedFitted", "schedFitRate", "schedCanRate", "qa", "attendance"], "to": ["scheduled", "schedFitted", "schedFitRate", "schedCanRate", "qa", "talk", "attendance"], "why": "Talk Time is a third of a scheduler's score, so it gets its Today tile (dialler minutes per worked day, month to date, against the VAS talk target). The four booking tiles are drawn only once the business month's Schedulers Data is in; until then they could only be dashes." },
+    { "date": "2026-12-08", "by": "Spec Kit 080 (owner, on CB112's page: \"there is all 0, and the socre is not adding up\")", "key": "today.schedTiles", "from": null, "to": ["scheduled", "schedFitted", "schedFitRate", "schedCanRate", "qa", "attendance"], "why": "a scheduler makes no sales, so the sales tiles could only ever read 0 or no data. Their Today is their own month from the Schedulers Data: cases scheduled (against the Scheduling sheet's first-bracket pace), fitted, the fitment rate on them (against the sheet's 80 % bonus bar) and cancelled, beside QA and Attendance. Without a Schedulers Data file for the business month those tiles wait, in words." },
+    { "date": "2026-12-08", "by": "Spec Kit 080 (owner: \"in my progress where is the agent score card\" / \"not scheduler score, the agent score card like how it is in vas\")", "key": "teams.notRated + rating.noOwnSales", "from": ["scheduling"], "to": { "notRated": [], "noOwnSales": ["scheduling"] }, "why": "a Scheduling agent now gets the standard VT agent card. They make no sales of their own, so Fitment Rate, Target Achievement and Conversion stay unmeasured (in words) and QA, Talk Time and Attendance carry the score, renormalised — the VAS doctrine for a driver with no data; the minimum-sales gate does not apply to them. Not rated (nodata) only when none of the three has data." },
+    {"date":"2026-12-08","by":"owner (\"we are not going to be uploading, the december master workbook, I gave you tje november one so we can replicates all the formulas, layout, etc, so when we upload the bi and schedulers, we build the december then the next month and so on\"); Spec Kit 081, decisions D1 + D2","key":"derived (campaignFromLeadSource, referralCampaign, gwpFromBundleStatuses, bundleGwp, smOptional)","from":null,"to":"Campaign derived from the partner lead source (Panimax split by the seller sub-campaign, a referring agent wins); fitted GWP from the November bundle price; Scheduler + Referring Agent read from two OPTIONAL Scheduled & Missed columns","why":"December showed Scheduler, Referring agent, Campaign and GWP as blank because only the hand-typed Schedulers Data sheet filled them. Spec 081 derives Campaign (93 % agreement with the November master) and fitted GWP (93.5 %) from the dailies, and D1 has the Salesforce admin add \"Scheduled By\" and \"Referring Agent\" to the daily Scheduled & Missed export. Nothing in rating.* moves."}
   ],
 
   "detection": {
@@ -158,10 +162,56 @@
     "labels": { "revx": "Revx", "tracking_empire": "Tracking Empire", "jag": "Jag", "afrilead": "Afrilead", "predictive": "Predictive", "referral": "Referral", "sales_enablement": "Sales Enablement", "other": "Other", "lead_gen": "Lead Gen" }
   },
 
+  "derived": {
+    "_why": "Spec Kit 081: the November master is the example of the output, never a monthly input. Its Campaign (col H) and GWP (col E) were TYPED IN; these tables let the engine derive both from the daily files. A master upload still wins (campaignRpt / gwpRpt). Every derived value travels labelled (campaignBasis / gwpBasis).",
+    "_basis": "Measured 2026-12-08 by verify-vt-report-dailies on the November master joined to the 10 Nov dailies built through the engine (Agent List roster): Campaign agrees on 1,739 of 1,756 joined cases (99.0 %; the Panimax split comes from the seller sub-campaign, D2). GWP = the most common master price per BI Product Bundle AS THE PARSER KEEPS IT (the case's first VT line) agrees on 1,032 of 1,104 fitted cases (93.5 %, the best any per-bundle price can do); the Recovery variants are kept from the first measurement and are harmless. Commercial ties 458/718 (one case each): 458 kept. Not the BI Charge Amount (x1.15 matches 30 %), and not the S&M Bundle Name (5 coarse names, 44 %), so open cases are never priced.",
+    "campaignFromLeadSource": {
+      "revx": "Revx",
+      "tracking_empire": "Tracking Empire",
+      "jag": "Jag",
+      "afrilead": "Afrilead",
+      "predictive": "Predictive",
+      "referral": "Referral Agent",
+      "sales_enablement": "Sales Enablement"
+    },
+    "referralCampaign": "Referral Agent",
+    "gwpFromBundleStatuses": [
+      "fitted"
+    ],
+    "bundleGwp": {
+      "Beam-e Budget & MyPanic Family Hardware": 99,
+      "Beam-e Budget & MyPanic Single Hardware": 99,
+      "Beam-e Budget Hardware": 99,
+      "Beame Plus Budget & MyPanic Single Hardware": 149,
+      "Matrix Bike Budget & MyPanic Single Hardware": 189,
+      "Matrix Bike Budget & MyPanic Single Recovery Budget Hardware": 189,
+      "Matrix Bronze Budget & MyPanic Single Hardware": 189,
+      "Matrix Bronze Budget & MyPanic Single Recovery Budget Hardware": 189,
+      "Matrix Bronze Budget Hardware": 189,
+      "Matrix Bronze Recovery Budget Hardware": 179,
+      "Matrix Commercial Budget & MyPanic Single Hardware": 458,
+      "Matrix Gold Budget & MyPanic Single Hardware": 229,
+      "Matrix Gold Budget & MyPanic Single Recovery Budget Hardware": 229,
+      "Matrix Gold Budget Hardware": 219,
+      "Matrix Gold Recovery Budget Hardware": 219,
+      "Matrix Plant Budget & MyPanic Single Hardware": 199,
+      "Matrix Plant Budget & MyPanic Single Recovery Budget Hardware": 199,
+      "Matrix Silver Budget & MyPanic Family Hardware": 209,
+      "Matrix Silver Budget & MyPanic Single Hardware": 209,
+      "Matrix Silver Budget & MyPanic Single Recovery Budget Hardware": 209,
+      "Matrix Silver Budget Hardware": 199,
+      "Matrix Silver Recovery Budget Hardware": 199,
+      "Matrix Vision Budget Hardware": 359
+    },
+    "smOptional": {
+      "scheduler": "scheduled by",
+      "referring": "referring agent"
+    }
+  },
   "teams": {
     "fromCampaignRaw": "^Matrix Vehicle Tracking - (Digital|Predictive|Referral|Scheduling)\\s*$",
     "keys": { "Digital": "digital", "Predictive": "predictive", "Referral": "referral", "Scheduling": "scheduling" },
-    "notRated": ["scheduling"],
+    "notRated": [],
     "noTarget": "Target <= 0, '-' or blank"
   },
 
@@ -270,6 +320,7 @@
     "minCases": 5,
     "minTrackedDays": 5,
     "minInPlayToRate": 1,
+    "noOwnSales": ["scheduling"],
     "renormalise": true,
     "lowerIsBetter": "att = clamp(target / value, 0, 1); value 0 -> 1 (kept in the engine; no driver uses it since vt-1.2)",
     "points": "round(w * clamp((att - floor) / (1 - floor), 0, 1), 1)",
@@ -498,8 +549,9 @@
     "_note": "The VT agent's Today page (owner 2026-12-02: \"build it out like the vas today\"). Each tile's verdict is READ OFF the rating card the agent sees below it, never banded a second way: ON TRACK = the driver is on target; WATCH = short of target but at or above rating.floor of it (still earning points); FOCUS = below rating.floor (earning nothing); NO DATA = unmeasured or no target. Team-leader help mirrors the VAS drill rules (worker/src/drill.mjs, specs/kpi_drilldown_rules.json): Target Achievement when below target in sessionsBelow of the last ofLast worked sessions or when the daily ask exceeds paceMultiple x the agent's pace; Attendance when absent on sessionsBelow of the last ofLast scheduled shifts; QA whenever it is FOCUS; Fitment Rate, Conversion and Talk Time have no per-session evidence in VT, so they recommend help when FOCUS.",
     "tlHelp": {"sessionsBelow": 3, "ofLast": 5, "paceMultiple": 1.5, "alwaysOnFocus": ["qa"], "onFocus": ["fitRate", "conv", "talk"]},
     "tiles": ["targetAch", "fitted", "fitRate", "avgPremium", "qa", "attendance"],
+    "schedTiles": ["scheduled", "schedFitted", "schedFitRate", "schedCanRate", "qa", "talk", "attendance"],
     "binaryFloor": ["avgPremium"],
-    "topics": {"fitRate": "Explain what to say", "targetAch": "Review my call", "qa": "Explain my quality result", "conv": "Explain what to say", "talk": "Review my call", "attendance": "Something else", "fitted": "Review my call", "avgPremium": "Explain the product"},
+    "topics": {"fitRate": "Explain what to say", "targetAch": "Review my call", "qa": "Explain my quality result", "conv": "Explain what to say", "talk": "Review my call", "attendance": "Something else", "fitted": "Review my call", "avgPremium": "Explain the product", "scheduled": "Something else", "schedFitRate": "Explain what to say"},
     "actions": {
       "fitRate": "Confirm the fitment date and that the customer will be there on every sale before you close — a sale only counts here once the unit is fitted.",
       "targetAch": "Every session at your daily target from here keeps the month on track — plan each shift around that number.",
@@ -507,6 +559,8 @@
       "conv": "A stronger close on the leads you already reach is what moves this — treat every dialled lead as a sale to win.",
       "talk": "More time talking to customers feeds every other number — keep the dialler moving between calls.",
       "attendance": "Every day on the floor protects the rest of your card — tell your team leader early if something is keeping you away.",
+      "scheduled": "Every booking counts toward your bracket — keep the dialler moving and book every customer who is ready to fit.",
+      "schedFitRate": "Confirm the fitment date, time and address with the customer on every booking — 80 % of your bookings fitted pays your commission again.",
       "fitted": "A sale only counts here once the unit is fitted — confirm the fitment date and that the customer will be there on every sale you close.",
       "avgPremium": "Sell the full product on every call — an average premium under the floor takes a fifth off your whole commission, not just one sale."
     }

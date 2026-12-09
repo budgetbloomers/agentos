@@ -123,7 +123,7 @@ ok(JSON.stringify(codesIn(r.t)) === '["CB9101","CB9190"]', 'the answer names nob
 ok(!r.j.floor && !r.j.tlAgg && !r.j.agents && !/nobody on the list/i.test(r.t), 'no floor, team blocks, other rows or unmatched names');
 ok(r.j.drivers.length === 6 && r.j.dayCols && r.j.minima && Array.isArray(r.j.cycles), 'the dictionary travels: drivers, dayCols, minima, the published months');
 r = await get(U.vtSched, '/api/portal/overview');
-ok(r.j.scorecard === 'vt' && r.j.me.rating.why === 'scheduling' && r.j.teamHrs && r.j.teamHrs.hrsAhead, 'a scheduler: the VT answer, not rated (why scheduling), the team\'s scheduling speed as context');
+ok(r.j.scorecard === 'vt' && r.j.me.sub === 'scheduling' && r.j.me.rating.why !== 'scheduling', 'a scheduler: the VT answer on the standard card, never "why scheduling" (spec 080)', JSON.stringify(r.j.me && r.j.me.rating && [r.j.me.rating.rated, r.j.me.rating.why]));
 r = await get(U.vasAgent, '/api/portal/overview');
 ok(r.status === 200 && !r.j.scorecard && r.j.me && r.j.me.code === 'CB9201' && r.j.me.checks, 'a VAS agent → the VAS answer (checks and all)');
 const before = JSON.parse(fs.readFileSync(path.join(HERE, 'vt-notreported-before.json'), 'utf8'));
@@ -406,21 +406,30 @@ publish();
   ok(card && card.score === nf(rt.adj, 1), 'score = the engine\'s (' + nf(rt.adj, 1) + ' out of 100)', card && card.score);
   ok(card && card.verdict.startsWith(rt.band) && (!rt.nextBand || card.verdict.includes(nf(rt.nextBand.gap, 1) + ' points from ' + rt.nextBand.label)), 'tier and the gap to the next tier are the engine\'s', card && card.verdict);
   ok(card && card.why.includes(rt.onTarget + ' of your ' + rt.measuredCount + ' drivers are at target') && rt.measuredCount === rt.parts.filter((p) => p.measured).length && rt.measuredCount >= 5, '"n of your m drivers are at target" from the engine (vt-2.0: five measured — Conversion is shown, not scored, with no target on file)', card && card.why);
-  const left = (p) => p.measured ? Math.max(0, Math.round((p.w - p.points) * 10) / 10) : 0;   // points left out of the KPI's OWN weight (owner 2026-11-27)
+  /* spec 080 (owner on CB112, 2026-12-08: "the socre is not adding up"): the card paints EFFECTIVE weights and points, each
+     rounded to 0.1 by largest remainder so the rows add to 100 and to the score — computed here independently of the page */
+  const tenths = (vals, total) => { const t = Math.round(total * 10), fl = vals.map((v) => Math.floor(v * 10 + 1e-9)); const rem = t - fl.reduce((a, b) => a + b, 0);
+    const ord = vals.map((v, i) => ({ i, f: v * 10 - Math.floor(v * 10 + 1e-9) })).sort((a, b) => rem >= 0 ? b.f - a.f : a.f - b.f);
+    for (let j = 0; j < Math.abs(rem) && ord.length; j++) fl[ord[j % ord.length].i] += rem > 0 ? 1 : -1; return fl.map((v) => v / 10); };
+  const effOf = (r) => { const m = r.parts.filter((p) => p.measured && !p.noSales), ws = r.weightScored; const W = tenths(m.map((p) => p.w * 100 / ws), 100);
+    const raw = m.map((p) => p.points * 100 / ws), Pt = tenths(raw, raw.reduce((a, b) => a + b, 0)); return Object.fromEntries(m.map((p, i) => [p.k, { ...p, w: W[i], points: Math.min(Pt[i], W[i]) }])); };
+  const fW = (w) => nf(w, w % 1 ? 1 : 0);
+  const EFF = effOf(rt);
+  const left = (p) => p.measured ? Math.max(0, Math.round((EFF[p.k].w - EFF[p.k].points) * 10) / 10) : 0;   // points left out of the KPI's OWN (effective) weight
   const wk = rt.parts.filter((p) => p.measured && left(p) > 0).sort((a, b) => left(b) - left(a))[0];
-  ok(card && card.why.includes('The most points sitting unclaimed are in ' + VT.drivers.find((d) => d.k === wk.k).label + ' — ' + nf(left(wk), 1) + ' of its ' + wk.w), 'the most unclaimed points, out of that KPI\'s own weight', card && card.why);
+  ok(card && card.why.includes('The most points sitting unclaimed are in ' + VT.drivers.find((d) => d.k === wk.k).label + ' — ' + nf(left(wk), 1) + ' of its ' + fW(EFF[wk.k].w)), 'the most unclaimed points, out of that KPI\'s own weight', card && card.why);
   ok(card && /business month to date \(26 Oct – 10 Nov\)/.test(card.tiny) && /never a ranking against your colleagues/.test(card.tiny), 'the window sentence: your business month to date (26 Oct – 10 Nov), never a ranking', card && card.tiny.slice(0, 200));
   ok(card && JSON.stringify(card.rows.map((x) => x.k)) === '["fitRate","targetAch","qa","conv","talk","attendance"]', 'the six vt-2.0 driver rows (the VAS KPIs, Fitment in place of GWP), no GWP, Missed Rate or Fitted vs target row', card && card.rows.map((x) => x.k).join(','));
   for (const p of rt.parts.filter((x) => !x.measured)) {
     const row = card && card.rows.find((x) => x.k === p.k);
-    ok(row && row.t.includes('/ ' + p.w + ' pts') && !/At target|To go/.test(row.t) && (p.shownOnly ? /shown, not scored/.test(row.t) : /not measured/.test(row.t)), p.k + ': unscored — "' + (p.shownOnly ? 'shown, not scored' : 'not measured') + '", out of its own weight (' + p.w + '), no points, no pill', row && row.t);
+    ok(row && !/pts/.test(row.t) && !/At target|To go/.test(row.t) && (p.shownOnly ? /shown, not scored/.test(row.t) : /not measured/.test(row.t)), p.k + ': unscored — "' + (p.shownOnly ? 'shown, not scored' : 'not measured') + '", no points out of anything, no pill (spec 080: an unscored row carries no weight)', row && row.t);
   }
   { const cv = card && card.rows.find((x) => x.k === 'conv');
     ok(cv && /[0-9][.,][0-9]%/.test(cv.t) && /shown, not scored/.test(cv.t) && /Conversion is shown but not scored yet \(no VT conversion target/.test(card.tiny), 'Conversion with no target on file: its figure is shown, not scored, and the reason is said above the rows', cv && cv.t); }
   for (const p of rt.parts.filter((x) => x.measured)) {
     const row = card && card.rows.find((x) => x.k === p.k); const lab = VT.drivers.find((d) => d.k === p.k).label;
     const pill = p.onTarget ? 'At target' : (p.dir === 'lower' ? 'Too high' : 'To go');
-    ok(row && row.t.startsWith(lab) && row.t.includes(nf(p.points, 1) + ' / ' + p.w + ' pts') && row.t.includes(pill), p.k + ': label, points / max and the pill (' + pill + ') are the engine\'s verdict', row && row.t);
+    ok(row && row.t.startsWith(lab) && row.t.includes(nf(EFF[p.k].points, 1) + ' / ' + fW(EFF[p.k].w) + ' pts') && row.t.includes(pill), p.k + ': label, points / max and the pill (' + pill + ') are the engine\'s verdict', row && row.t);
     ok(row && row.ok.includes(p.onTarget ? 'ok' : 'short') && row.pale === (p.att > 0) && row.solid === (p.att * 100 > 50), p.k + ': the two-shade bar changes shade at half of target', row && JSON.stringify(row));
   }
   ok(card && /changes shade at half of your target/.test(card.tiny) && !/lower is better/i.test(card.tiny), 'the footnote: shade at half of target, and no lower-is-better sentence (no scored driver is lower-is-better)', card && card.tiny);
@@ -434,9 +443,10 @@ publish();
   ok(inf && inf.chips === 0 && !/At target|To go|Too high|pts/.test(inf.t), 'no pill, bar or points on an unscored line (it must not look like a verdict)', inf && inf.t);
   const tipsWant = rt.parts.filter((p) => p.measured && left(p) > 0.2).sort((a, b) => left(b) - left(a)).slice(0, 3).map((p) => VT.drivers.find((d) => d.k === p.k).label + ' · ' + nf(left(p), 1) + ' points available');
   ok(card && JSON.stringify(card.tips) === JSON.stringify(tipsWant), 'the "points available" tip boxes are the engine\'s biggest unclaimed', card && card.tips.join(' | '));
-  { const earned = rt.parts.reduce((t, p) => t + (p.measured ? p.points : 0), 0);
-  ok(card && card.tally.includes(nf(earned, 1) + ' of the ' + rt.weightScored + ' points in play') && card.tally.includes(nf(rt.adj, 1) + ' out of 100') && rt.parts.reduce((t, p) => t + p.w, 0) === 100,
-    'the tally: points earned of the points in play = the score out of 100; the six weights add to 100', card && card.tally); }
+  { const E = Object.values(EFF), sumP = Math.round(E.reduce((t, p) => t + p.points, 0) * 10) / 10, sumW = Math.round(E.reduce((t, p) => t + p.w, 0) * 10) / 10;
+  const want = E.map((p) => VT.drivers.find((d) => d.k === p.k).label + ' ' + nf(p.points, 1)).join('  +  ') + '  =  ' + nf(rt.adj, 1) + ' out of 100';
+  ok(card && card.tally.startsWith(want) && Math.abs(sumP - rt.adj) < 0.051 && sumW === 100 && rt.parts.reduce((t, p) => t + p.w, 0) === 100,
+    'the tally: each measured KPI points, added, = the score out of 100; the effective weights add to 100 (spec 080)', card && card.tally + ' | want ' + want); }
   ok(card && card.btns.join('|') === '★ How the score works|Open my session brief|Ask Leader to help with ' + VT.drivers.find((d) => d.k === rt.weakest).label.toLowerCase(), 'the three buttons, the help one naming the leader and the weakest driver', card && card.btns.join('|'));
   ok(/Your help requests/.test(await txt(page)) && /Explain my result/.test(await txt(page)), '"Your help requests" shows below the card');
   await page.screenshot({ path: path.join(SHOTS, 'vt-agent-card.png'), fullPage: true });
@@ -752,7 +762,7 @@ head('B1c · spec 077 — QA, Talk Time and Attendance from the VAS uploads');
   await page.evaluate(() => { VIEW = 'progress'; render(); }); await settle(page);
   const rowsOf = (pg, sel) => pg.evaluate((s) => Object.fromEntries([...document.querySelectorAll(s + ' [data-vt="card"] .pg-row')].map((r) => [r.dataset.k, r.innerText.replace(/\s+/g, ' ')])), sel);
   const mine = await rowsOf(page, '#root');
-  ok(['qa', 'talk', 'attendance'].every((k) => /\d[.,]\d \/ \d+ pts/.test(mine[k] || '') && !/no worked session yet/.test(mine[k] || '')), 'My Progress: QA, Talk Time and Attendance show points and a figure', JSON.stringify(mine));
+  ok(['qa', 'talk', 'attendance'].every((k) => /\d[.,]\d \/ \d+(?:[.,]\d)? pts/.test(mine[k] || '') && !/no worked session yet/.test(mine[k] || '')), 'My Progress: QA, Talk Time and Attendance show points and a figure', JSON.stringify(mine));
   const t = await txt(page);
   ok(/QA, Talk Time and Attendance run to 2 Dec/.test(t), 'the card says how far the VAS files run ("QA, Talk Time and Attendance run to 2 Dec")', (t.match(/Fitment Rate and Conversion are[^.]*\.[^.]*\.[^.]*\./) || [''])[0]);
   ok(/sales and fitment figures wait for the Vehicle Tracking uploads/.test(t) && /QA, Talk Time and Attendance are this month/.test(t), 'the stale notice says the sales and fitment figures wait, QA / Talk / Attendance are this month\'s', (t.match(/Nothing uploaded for this business month yet.{0,400}/) || [''])[0]);
@@ -763,7 +773,7 @@ head('B1c · spec 077 — QA, Talk Time and Attendance from the VAS uploads');
   await L.page.evaluate(() => { VIEW = 'results'; render(); }); await settle(L.page);
   await L.page.click('button[data-vtcb="CB9101"]'); await settle(L.page);
   const theirs = await rowsOf(L.page, '#vtOv');
-  const pts = (s) => ((s || '').match(/\d[.,]\d \/ \d+ pts/) || [''])[0];
+  const pts = (s) => ((s || '').match(/\d[.,]\d \/ \d+(?:[.,]\d)? pts/) || [''])[0];
   ok(['qa', 'talk', 'attendance'].every((k) => pts(theirs[k]) && pts(theirs[k]) === pts(mine[k])), 'the leader\'s overlay shows the same QA / Talk Time / Attendance points as the agent\'s card', JSON.stringify(['qa', 'talk', 'attendance'].map((k) => [pts(mine[k]), pts(theirs[k])])));
   allErrs.push(...L.errs); await L.page.close();
   publish();
@@ -774,8 +784,41 @@ const toProgress = async (p) => { await p.evaluate(() => { VIEW = 'progress'; re
 { const { page, errs } = await pageAs('vtSched');
   await toProgress(page);   // spec 076: the score is on My Progress
   const t = await txt(page);
-  ok(/Scheduling agents are not rated yet: the uploads do not say which scheduler handled a sale/.test(t) && !(await page.$('.pg-score')), 'a scheduler: the reason in words, no score');
-  ok(await page.$('.vt-hrs') !== null && /Leader Two — open Scheduled/i.test(t), '…and the team\'s scheduling speed (Hrs Ahead) as context');
+  /* spec 080 (owner: "the agent score card like how it is in vas"): the standard card — a score when QA / Talk / Attendance
+     have data, else the scheduler's own not-yet words; never the old "Scheduling agents are not rated" message */
+  ok(!/Scheduling agents are not rated/.test(t) && ((await page.$('.pg-score')) !== null || /As a scheduler you are scored on your QA, Talk Time and Attendance/.test(t)), 'a scheduler: the standard agent card (a score, or the scheduler\'s not-yet words)', t.slice(0, 300));
+  ok(!/your rating appears with your first sale/i.test(t), '…never told to wait for a first sale they will never make');
+  /* spec 080 round 2 (owner on CB112, 2026-12-08: "there is all 0,, and the socre is not adding up … the commission calculcator
+     must be interactive like vas analytics"). The fixture has no Schedulers Data, so every scheduler figure WAITS — in words. */
+  const me4 = VT.agents.find((x) => x.code === 'CB9104');
+  ok(me4 && me4.sched && me4.sched.loaded === false, 'fixture: the scheduler has no Schedulers Data this month (sched.loaded false)', JSON.stringify(me4 && me4.sched));
+  if (await page.$('.pg-score')) ok(/As a scheduler you make no sales of your own/.test(t) && !/Fitment Rate[^/]*\/ 40 pts/.test(t), 'the scheduler card names the sales KPIs it leaves out and paints no nominal 40', t.slice(0, 600));
+  /* owner, 8 Dec: "I want these kpi for the score currently some are not showing" — all six rows, as in How the score works */
+  { /* a FICTIONAL rated scheduler (QA 20 / Talk 5 / Attendance 5 in play, Talk below half its target), painted by the page's own card */
+    const rk = await page.evaluate(() => { const ns = (k, w) => ({ k, w, measured: false, noSales: true, value: null, target: null, points: null, why: 'a scheduler makes no sales of their own' });
+      const me = { code: 'CB9104', sub: 'scheduling', rating: { rated: true, adj: 83.3, band: 'Good', weightScored: 30, onTarget: 2, measuredCount: 3, window: { sessions: ['2026-11-02', '2026-11-03'], vasTo: '2026-11-10' },
+        parts: [ns('fitRate', 40), ns('targetAch', 20), { k: 'qa', w: 20, measured: true, value: 99, target: 90, points: 20, att: 1.1, onTarget: true, dir: 'higher' }, ns('conv', 10),
+          { k: 'talk', w: 5, measured: true, value: 97, target: 210, points: 0, att: 0.46, onTarget: false, dir: 'higher' }, { k: 'attendance', w: 5, measured: true, value: 100, target: 95, points: 5, att: 1.05, onTarget: true, dir: 'higher' }] } };
+      const host = document.createElement('div'); host.innerHTML = window.VTView._cardHTML(Object.assign({}, window.VTView.state().team || {}, D), me, false);
+      return [...host.querySelectorAll('.pg-row')].map((r) => [r.dataset.k, r.textContent.replace(/\s+/g, ' ')]); });
+    ok(JSON.stringify(rk.map((x) => x[0])) === '["fitRate","targetAch","qa","conv","talk","attendance"]' && rk.filter((x) => /makes no sales of their own/.test(x[1]) && /not measured/.test(x[1]) && !/pts/.test(x[1])).length === 3,
+      'the scheduler card shows all six KPIs; Fitment Rate, Target Achievement and Conversion say why they carry no points', JSON.stringify(rk)); }
+  ok(/Your bookings — week by week/.test(t) && /None has been uploaded for/.test(t) && !(await page.$('.vt-weeks, .vt-days')), 'My Progress: one waiting sentence for the bookings, no table of noughts', t.slice(-900));
+  await page.evaluate(() => { VIEW = 'month'; render(); }); await settle(page);
+  const td = await txt(page);
+  ok(/SCHEDULED THIS MONTH/.test(td) && !/SALES THIS MONTH/.test(td), 'Today: the header box is cases scheduled, not sales', td.slice(0, 400));
+  ok(/TALK TIME/.test(td) && /QA SCORE/.test(td) && !/CASES SCHEDULED|FITTED (YOUR BOOKINGS)/.test(td) && !/TARGET ACHIEVED|AVERAGE PREMIUM/.test(td), 'Today: QA, Talk time and Attendance tiles; no booking tiles while waiting, no seller tiles (owner: "add talk time … remove the ones that are not there")', td.slice(0, 900));
+  ok(!/For your information — not part of your score/.test(t) && !/Fitment Rate and Conversion are your business month/.test(t), 'the scheduler card carries no seller-only lines (missed / cancelled / fitments, the fitment window)');
+  ok(/only the Schedulers Data file says who scheduled a case/.test(td) && /it is not 0/.test(td), 'Today: the number for today waits for the Schedulers Data, in words — never 0');
+  ok(/Waiting for the Schedulers Data upload/.test(td), 'Today: the tracking strip waits too');
+  await page.evaluate(() => { VIEW = 'calc'; render(); }); await settle(page);
+  const c1 = await txt(page);
+  ok(/waiting for your count/.test(c1) && (await page.$('#comsHero')) && (await page.$$('#wpills .pill')).length >= 3, 'Projected Commission waiting: still a calculator — hero + the +1/+2/+3 pills', c1.slice(0, 600));
+  ok(/Worked from the start of/.test(c1) && !/has just started/.test(c1), 'the waiting hero says it works from the start of the month (not "has just started")');
+  const out1 = await page.evaluate(() => (document.getElementById('wout') || {}).textContent || '');
+  await page.click('#wpills .pill[data-n="3"]'); await settle(page);
+  const out3 = await page.evaluate(() => (document.getElementById('wout') || {}).textContent || '');
+  ok(out1 && out3 && out1 !== out3 && /scheduled/.test(out3) && !/fitment/i.test(out3), 'clicking +3 redraws the what-if in place, in scheduled cases (interactive like VAS)', out3.slice(0, 200));
   allErrs.push(...errs); await page.close(); }
 { const { page, errs } = await pageAs('vtNone');
   await toProgress(page);   // spec 076: the score is on My Progress
@@ -790,13 +833,13 @@ const toProgress = async (p) => { await p.evaluate(() => { VIEW = 'progress'; re
   ok(a.rating.unmeasured.length === 5 && /Target Achievement is not measured yet \(fewer than 5 tracked working days\)/.test(t) && /QA Score is not measured yet \(no worked session yet this month\)/.test(t) && /your other driver carries its weight/.test(t),
     'drivers not measured (a new starter with no register, dialler or QA rows yet): each said in words, renormalised', t.slice(0, 400));
   const rows = await page.evaluate(() => [...document.querySelectorAll('.pg-row')].map((r) => r.innerText.replace(/\s+/g, ' ')));
-  ok(rows.filter((x) => /not measured/.test(x)).length === 5 && rows.some((x) => /^Fitment Rate/.test(x) && x.includes('/ 40 pts')) && a.rating.weightScored === 40, 'each unmeasured row says "not measured"; Fitment Rate shows its own 40 and is the only KPI in play', rows.join(' / '));
-  ok(/Thu 5 Nov: no BI Active Fitted or Scheduled & Missed upload/.test(t), 'the missing day\'s upload is said (Thu 5 Nov), from the engine\'s list');
+  ok(rows.filter((x) => /not measured/.test(x)).length === 5 && rows.some((x) => /^Fitment Rate/.test(x) && x.includes('/ 100 pts')) && a.rating.weightScored === 40, 'each unmeasured row says "not measured"; Fitment Rate is the only KPI in play, so it carries all 100 (its 40 renormalised — spec 080)', rows.join(' / '));
+  ok(!/no BI Active Fitted or Scheduled & Missed upload|No file carries a sale date/.test(t) && !(await page.$('.vt-notes')), 'spec 080: no grey list of missing days on the agent\'s page (owner: "remove all the grey lists")');
   allErrs.push(...errs); await page.close(); }
 { publish({ live: { ...VT, trackFrom: '2026-11-02' } });
   const { page, errs } = await pageAs('vtAgent');
   await toProgress(page);   // spec 076: the score is on My Progress
-  ok(/This business month's figures start on Mon 2 Nov, the day after the first upload/.test(await txt(page)), 'the month began before the first upload (no opening book): the note says what it means');
+  ok(!/figures start on Mon 2 Nov/.test(await txt(page)) && !(await page.$('.vt-notes')), 'spec 080: no grey "figures start on" note either');
   allErrs.push(...errs); await page.close(); }
 { const DEC = ENG.digest(ENG.model(ENG.emptyBook(), ROSTER, { cycleKey: 'cycle-2026-12', asOf: '2026-11-27' }), { updatedAt: '2026-11-26T06:00:00Z' });
   publish({ live: DEC });
@@ -876,7 +919,7 @@ head('B5 · the campaign manager');
   ok(nav.some((x) => /Vehicle Tracking/.test(x)) && nav.some((x) => /Campaign$/.test(x)), 'the manager\'s nav: Vehicle Tracking beside the VAS campaign tabs', nav.join(','));
   await page.evaluate(() => { VIEW = 'cm_vt'; render(); }); await settle(page);
   const t = await txt(page);
-  ok(/Cancellation rate/.test(t) && t.includes(nf(VT.floor.mtd.cancelled, 0) + ' cancelled') && /Cancelled includes sales that dropped out of both daily files/.test(t), 'the VT campaign view: a Cancellation rate tile beside its budget, and the plain-words note');
+  ok(/Cancellation rate/.test(t) && t.includes(nf(VT.floor.mtd.cancelled, 0) + ' cancelled') && !/Cancelled includes sales that dropped out of both daily files/.test(t) && !(await page.$('.vt-states')), 'the VT campaign view: a Cancellation rate tile beside its budget, and no grey list (spec 080)');
   ok(/In-play sales/.test(t) && t.includes(nf(VT.floor.mtd.sales, 0)) && /Sub-campaigns/.test(t) && /Digital/.test(t) && /Predictive/.test(t) && /Referral/.test(t) && /Lead sources/.test(t) && /Lead Gen \(group\)/.test(t), 'the VT campaign view: floor tiles, sub-campaigns, lead sources (Lead Gen group)', t.slice(0, 200));
   ok(/Unmatched sellers \(1\)/.test(t) && !/nobody on the list/i.test(t), 'unmatched sellers: the count, never the names');
   const rows = await page.evaluate(() => document.querySelectorAll('table.vt-rep tbody tr').length);

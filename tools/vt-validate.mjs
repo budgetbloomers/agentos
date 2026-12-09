@@ -113,16 +113,18 @@ export function vtTargetFindings(agentList, periodEnd) {
   const bud = VT.budgetFor(cyc);
   if (!bud) { out.push({ sev: 'HIGH', area: 'VT', msg: `No Sales Review budgets in the VT rule book for ${cyc} or any earlier month — the VT Targets cannot be checked and no VT agent can be rated.` }); return out; }
   if (bud.cycle !== cyc) out.push({ sev: 'MEDIUM', area: 'VT', msg: `The VT rule book has no Sales Review budgets for ${cyc}; the targets are checked against ${bud.cycle} (the engine's fallback). Add ${cyc} to specs/vt_engine_rules.json and nicks_code/vt-engine.js.` });
-  const notRated = new Set((VT.VT_RULES.teams && VT.VT_RULES.teams.notRated) || []);
+  /* spec 080: a scheduler makes no sales (rating.noOwnSales), so no Target is expected of them — they are rated on QA,
+     Talk Time and Attendance. Before 080 this read teams.notRated, which is empty now. */
+  const noTarget = new Set([...((VT.VT_RULES.teams && VT.VT_RULES.teams.notRated) || []), ...((VT.VT_RULES.rating && VT.VT_RULES.rating.noOwnSales) || [])]);
   const mism = [], none = []; let sched = 0;
   for (const a of rows) {
-    if (notRated.has(a.sub)) { sched++; continue; }
+    if (noTarget.has(a.sub)) { sched++; continue; }
     const want = VT.spdBudget(bud, a.sub, a.tenure);
     if (a.target == null) { none.push(a.code); continue; }
     if (want != null && Math.abs(a.target - want) > 1e-9) mism.push(`${a.code} (${a.sub}/${a.tenure || '?'}: list ${a.target}, budget ${want})`);
   }
   if (none.length) out.push({ sev: 'HIGH', area: 'VT', msg: `${none.length} rated VT agent(s) carry no Target on the Agent List (${none.join(', ')}) — their Target Achievement is "not measured", never guessed.` });
   if (mism.length) out.push({ sev: 'MEDIUM', area: 'VT', msg: `${mism.length} VT agent(s) carry a Target that differs from the ${bud.cycle} Sales Review SPD budget: ${mism.slice(0, 12).join('; ')}${mism.length > 12 ? ' …' : ''}. The list's Target is what the engine uses — check which one is right.` });
-  out.push({ sev: 'LOW', area: 'VT', msg: `VT sheet: ${rows.length} agents (${sched} Scheduling — no Target expected, not rated in v1); Targets checked against the ${bud.cycle} SPD budgets.` });
+  out.push({ sev: 'LOW', area: 'VT', msg: `VT sheet: ${rows.length} agents (${sched} Scheduling — no Target expected, they make no sales of their own); Targets checked against the ${bud.cycle} SPD budgets.` });
   return out;
 }

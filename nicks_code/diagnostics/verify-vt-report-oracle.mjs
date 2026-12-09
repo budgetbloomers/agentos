@@ -222,11 +222,15 @@ eq('total GWP in all data = R 584,184', Mall.gwp.total, 584184);
 eq('lost GWP (cancelled + missed, all data) = A&SS L39', Mall.gwp.lost, cell(ASS, 'L39'));
 ok('the GWP panel says it is the Schedulers Data figure and not the engine\'s BI value (A7, FR-016)',
   /schedulers data/i.test(M.gwp.source) && /bi/i.test(M.gwp.notSource), M.gwp.source + ' | ' + M.gwp.notSource);
-ok('with no Schedulers Data in the book the GWP panel says so and paints nothing (never 0)',
+/* SPEC 081 (owner 2026-12-08: "we are not going to be uploading, the december master workbook"): with no master, GWP is
+   priced from the bundle list for fitted cases only (labelled, never a typed figure, never 0), and the scheduler words
+   name the missing "Scheduled By" column. */
+ok('with no Schedulers Data in the book GWP is the bundle-list price only (never a master figure, never 0) and the scheduler words name the missing column (spec 081)',
   (() => { const b2 = E.emptyBook(); b2.openedOn = book.openedOn; b2.openingBookOn = book.openingBookOn;
     Object.entries(book.cases).forEach(([k, c]) => { const r = Object.assign({}, c); r.gwpRpt = null; r.schedulerName = null; b2.cases[k] = r; });
     const X = E.dashboard(b2, [], { cycleKey: CYCLE, view: 'cycle', asOf: ASOF });
-    return X.gwp.loaded === false && X.gwp.fitted === null && X.schedulers.loaded === false && /schedulers data/i.test(X.schedulers.words); })());
+    return X.gwp.basis.master === 0 && (X.gwp.loaded ? X.gwp.fitted > 0 && /bundle list/.test(X.gwp.words) : X.gwp.fitted === null)
+      && X.schedulers.loaded === false && /Scheduled By/.test(X.schedulers.words); })());
 
 head('SC-001 · Performance by Channel (Exco B18:L22) — the cycle view, spec §0.3');
 { const ch = Object.fromEntries(M.channels.map(c => [c.k, c]));

@@ -247,7 +247,8 @@ ok('with no Schedulers Data the GWP and scheduler panels say so and paint nothin
     Object.keys(b.cases).forEach(k => { b.cases[k].gwpRpt = null; b.cases[k].schedulerName = null; b.cases[k].schedulerCb = null; });
     const X = E.dashboard(b, [], { cycleKey: CYCLE, view: 'cycle', asOf: ASOF });
     return X.gwp.loaded === false && X.gwp.fitted === null && X.gwp.total === null && X.schedulers.loaded === false
-      && X.schedulers.rows.length === 0 && /schedulers data/i.test(X.schedulers.words) && /schedulers data/i.test(X.gwp.words); })());
+      /* spec 081: the words now name what the DAILY files lack (no master workbook is asked for) */
+      && X.schedulers.rows.length === 0 && /Scheduled By/.test(X.schedulers.words) && /No GWP yet/.test(X.gwp.words); })());
 eq('two schedulers in the book, counted against the headcount budget', [M.schedulers.rows.length, M.schedulers.headcount, M.schedulers.headcountBudget], [2, 2, 6]);
 ok('every scheduler percentage is over that scheduler\'s own sales, and divide-by-zero safe',
   M.schedulers.rows.every(r => r.sales > 0 ? Math.abs(r.pct.fitted - r.fitted / r.sales) < 1e-12 : r.pct.fitted === null));

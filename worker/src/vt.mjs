@@ -346,9 +346,29 @@ const portalFloor = (fl, staff) => {
    published rows — no engine work in the Worker (FREE plan, 10 ms CPU). It travels as `vtTop`, never as the VAS `top`
    key, for the same reason the VT model is `vtComm` and not `comm`: the two shapes must never be read for each other. */
 const VT_TOP_N = 10;
+/* spec 080: the SCHEDULING sheet pays no top-ten — it pays the Senior Scheduler prizes, 1st and 2nd on three measures,
+   among the Scheduling agents (owner default Q3: all of them). Each board ranks the published `sched` rows; a scheduler
+   with no measured figure is not ranked (never a 0 %), and a measure with an "over 80 %" bar ranks only those over it. */
+function vtSchedPrizes(d, row) {
+  const S = d.vtComm && d.vtComm.sched;
+  if (!S) return null;
+  const me = normCode(row.code), pool = (d.agents || []).filter((a) => a && a.code && a.commPlan === 'VT_SCHED' && a.sched && a.sched.loaded);
+  const valOf = (a, k) => { const v = a.sched[k]; return v == null || isNaN(v) ? null : +v; };
+  const prizes = (S.prizes || []).map((p) => {
+    const ranked = pool.filter((a) => valOf(a, p.k) != null && (p.k === 'fitted' || a.sched.scheduled > 0) && (p.atLeast == null || valOf(a, p.k) >= p.atLeast))
+      .sort((x, y) => (p.lower ? valOf(x, p.k) - valOf(y, p.k) : valOf(y, p.k) - valOf(x, p.k)) || (y.sched.scheduled - x.sched.scheduled));
+    const board = ranked.slice(0, VT_TOP_N).map((a, i) => ({ pos: i + 1, name: a.name || a.code, value: valOf(a, p.k), me: normCode(a.code) === me }));
+    const mine = pool.find((a) => normCode(a.code) === me);
+    if (mine && !board.some((x) => x.me)) { const at = ranked.findIndex((a) => normCode(a.code) === me);
+      board.push({ pos: at >= 0 ? at + 1 : null, name: mine.name || mine.code, value: valOf(mine, p.k), me: true }); }
+    return { k: p.k, label: p.label, first: p.first, second: p.second, board };
+  });
+  return { plan: 'VT_SCHED', n: pool.length, basis: 'Senior Scheduler prizes, business month to date', prizes };
+}
 export function vtTopPerformers(d, row) {
   const plan = row && row.commPlan;
   if (!plan) return null;
+  if (plan === 'VT_SCHED') return vtSchedPrizes(d, row);
   const fit = (a) => +((a && a.mtd) || {}).fitDone || 0, sal = (a) => +((a && a.mtd) || {}).current || 0;
   const pool = (d.agents || []).filter((a) => a && a.code && a.commPlan === plan && fit(a) > 0)
     .sort((x, y) => fit(y) - fit(x) || sal(y) - sal(x));
@@ -360,7 +380,7 @@ export function vtTopPerformers(d, row) {
 /* one agent's page: their row, their team leader's name, and for a scheduler the team's scheduling speed as context */
 function agentBody(d, row, extra) {
   const tl = (d.tlAgg || []).find((t) => t && row && normCode(t.tlCode) === normCode(row.tlCode)) || null;
-  const sched = !!(row && row.rating && row.rating.why === 'scheduling');
+  const sched = !!(row && row.sub === 'scheduling');   // spec 080: a scheduler is rated now, so the sub-campaign decides
   const teamHrs = sched && tl ? { tl: tl.tl, hrsAhead: tl.hrsAhead || null } : null;
   const vtTop = vtTopPerformers(d, row);
   return { ...frame(d), ...extra, scope: extra.scope || 'agent', me: row, team: row ? row.tl || '' : '', teamHrs, ...(vtTop ? { vtTop } : {}) };

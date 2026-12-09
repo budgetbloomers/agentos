@@ -542,10 +542,12 @@ try {
   { const t = await viewText();
     /* the owner's correction (25 Nov 2026): the DAILY exports build this report and the Schedulers Data sheet is an
        occasional extra, so the banner must name the panels that wait on it WITHOUT implying the page needs it. */
-    ok(/Two panels wait on the Schedulers Data sheet/.test(t), 'with no Schedulers Data the page names the two panels that wait on it');
-    ok(/built from the daily Upload Station exports/.test(t) && /not a monthly chore/.test(t),
-      'and says the daily exports build the rest, so the sheet is not a monthly chore');
-    ok(/needs the Schedulers Data upload/.test(t) && !/R 0,00/.test(t), 'and paints no zero in its place (an absence is not a nought)');
+    /* SPEC 081 (owner 2026-12-08: "we are not going to be uploading, the december master workbook"): the banner names
+       what the daily files do not carry yet and asks for no master workbook. */
+    ok(/(not in the daily files yet|wait on the "Scheduled By" column)/.test(t), 'with no Schedulers Data the page names what the daily files do not carry yet (spec 081)');
+    ok(/built from the daily Upload Station exports/.test(t) && /No master workbook is needed/.test(t),
+      'and says the daily exports build the rest, and no master workbook is needed');
+    ok(/Scheduled By/.test(t) && !/R 0,00/.test(t), 'and paints no zero in its place (an absence is not a nought)');
     await page.addStyleTag({ content: '.tablewrap{content-visibility:visible!important}' });
     await page.screenshot({ path: path.join(SHOTS, 'vt-report-not-loaded.png'), fullPage: false }); }
   FX = FULL;

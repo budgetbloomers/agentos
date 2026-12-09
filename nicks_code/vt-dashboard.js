@@ -295,8 +295,11 @@ function statesHtml(D) {
       return order.map(function (k) { return 'No <b>' + esc(k) + '</b> for ' + esc(by[k].join(', ')); }).join('. ');
     })()
     + '. Every figure on this page still counts what did arrive; load the missing day\'s files in the Upload Station.'));
-  if (!D.gwp.loaded || !D.schedulers.loaded) out.push(warn('Two panels wait on the Schedulers Data sheet', 'every other figure on this page is built from the daily Upload Station exports',
-    esc(D.gwp.words) + ' ' + esc(D.schedulers.words) + ' That sheet is an occasional extra, not a monthly chore: load it when you want the scheduler pivots, the hand-typed GWP, or a sale date for cases that predate this book. Nothing on this page is filled in with a zero in its place.', 'info'));
+  /* SPEC 081: the month builds from the daily files alone. Campaign and fitted GWP are derived from them; the scheduler
+     and the referring agent wait only on the two columns the Salesforce admin adds to the Scheduled & Missed export. */
+  if (!D.gwp.loaded || !D.schedulers.loaded) out.push(warn(!D.gwp.loaded && !D.schedulers.loaded ? 'GWP and the scheduler panels are not in the daily files yet' : !D.gwp.loaded ? 'GWP is not in the daily files yet' : 'The scheduler panels wait on the "Scheduled By" column',
+    'every other figure on this page is built from the daily Upload Station exports',
+    (D.gwp.loaded ? '' : esc(D.gwp.words) + ' ') + (D.schedulers.loaded ? '' : esc(D.schedulers.words) + ' ') + 'No master workbook is needed: a Schedulers Data upload stays possible as an override, and its typed values win. Nothing on this page is filled in with a zero in its place.', 'info'));
   if (!D.prevCycle.present) out.push(warn('No previous cycle to compare with', D.prevCycle.cycle ? monthOf(D.prevCycle.cycle) : '',
     esc(D.prevCycle.words) + (D.prevWhy ? ' (' + esc(D.prevWhy) + ')' : ''), 'info'));
   if (D.unmapped.length) out.push(warn('Campaigns not in the channel map (' + D.unmapped.length + ')', 'they are counted under Other and named here, never dropped',
@@ -571,8 +574,8 @@ function gwpSpec(D) {
 }
 function gwpHtml(D) {
   var g = D.gwp;
-  if (!g.loaded) return panel({ id: 'gwp', title: 'Fitted GWP', sub: 'needs the Schedulers Data upload',
-    body: CH().empty(g.words), notes: ['GWP lives in one place only: ' + esc(g.source) + '. Nothing is painted here until that sheet lands, and no figure is guessed.'] });
+  if (!g.loaded) return panel({ id: 'gwp', title: 'Fitted GWP', sub: 'no fitted case on a priced bundle yet',
+    body: CH().empty(g.words), notes: ['Fitted GWP is priced from the bundle list in the rule book, or typed on a Schedulers Data upload (which wins). Nothing is painted until one of them gives a figure, and no figure is guessed.'] });
   var tile = function (k, lab, v, sub) {
     return '<div class="vt-kpi" data-gwp="' + esc(k) + '"><div class="lab">' + esc(lab) + '</div><div class="val">' + esc(Rn(v)) + '</div>'
       + '<div class="sub">' + esc(sub) + '</div></div>';
@@ -583,10 +586,11 @@ function gwpHtml(D) {
     + tile('lost', 'GWP on cancelled and missed', g.lost, 'sold and not fitted — the leakage in rand')
     + tile('open', 'Open GWP', g.open, 'still to be fitted or rebooked') + '</div>';
   var sp = gwpSpec(D);
-  return panel({ id: 'gwp', title: 'Fitted GWP', sub: 'the Schedulers Data figure, in rand · ' + D.viewLabel,
+  var b = g.basis || {}, derivedOnly = !b.master;
+  return panel({ id: 'gwp', title: 'Fitted GWP', sub: (derivedOnly ? 'priced from the bundle list' : b.bundle ? 'typed on the Schedulers Data upload, else priced from the bundle list' : 'the Schedulers Data figure') + ', in rand · ' + D.viewLabel,
     body: body, figuresLabel: 'four measures, each with the workbook cell it answers',
     figures: table(sp.cols, sp.rows),
-    notes: [esc(g.words), 'GWP is hand-typed in the sheet and is a different measure from the engine\'s fitted <b>value</b> (the BI Charge Amount × VAT). Both are shown in the suite, each named; neither is adjusted to match the other.'] });
+    notes: [esc(g.words), 'GWP is a different measure from the engine\'s fitted <b>value</b> (the BI Charge Amount × VAT). Both are shown in the suite, each named; neither is adjusted to match the other.'] });
 }
 
 /* ---------------------------------------------------------------- 15 · the four scheduler pivots (FR-045/046) ---- */
@@ -618,8 +622,8 @@ function pivotsHtml(D) {
   var head = '<div class="filters vt-filters" style="margin-top:0">' + chips + '</div>';
   /* NO SCOPE CHIPS WHILE THERE IS NOTHING TO SWITCH (the "controls that do nothing" rule): without the Schedulers
      Data sheet every scope would paint the same sentence, so the chips are not drawn at all and the panel says why. */
-  if (!S.loaded) return panel({ id: 'pivots', title: 'Scheduler pivots', sub: 'needs the Schedulers Data upload',
-    body: ch.empty(S.words), notes: ['No daily export names the scheduler, so these four pivots paint nothing — never a zero — until the sheet lands. The four scope chips appear with it; there is nothing to switch between until then.'] });
+  if (!S.loaded) return panel({ id: 'pivots', title: 'Scheduler pivots', sub: 'not in the daily files yet',
+    body: ch.empty(S.words), notes: ['The daily Scheduled & Missed export does not name the scheduler yet, so these four pivots paint nothing — never a zero — until it carries a "Scheduled By" column. The four scope chips appear with it; there is nothing to switch between until then.'] });
   var rows = D.schedulerPivot(scope), avg = rows.all;
   var body = head + ch.grouped({ title: 'Fitted share by scheduler, ' + rows.label + ', against the scope\'s own average',
     groups: rows.map(function (r) { return { label: nm(r.name), bars: [{ name: 'Fitted %', value: r.pct.fitted, color: ch.hue(0) }], ref: avg.pct.fitted }; }),
@@ -671,8 +675,8 @@ function personsHtml(D) {
     + (f.from || f.to || f.channel || f.campaign ? '<button class="btn small" onclick="VTDash.clearPersons()">Clear filters</button>' : '') + '</div>';
   var P2 = D.persons(dim, f), needs = dim !== 'agent' && !D.schedulers.loaded;
   var says = '<p class="note" style="margin:0 0 8px;max-width:none"><b>' + esc(P2.label) + '</b> — ' + esc(P2.words) + '</p>';
-  if (needs) return panel({ id: 'persons', title: 'Agent & Scheduler Summary', wide: 1, sub: 'needs the Schedulers Data upload for this dimension',
-    body: head + says + ch.empty(D.schedulers.words), notes: ['The Agent dimension works off the daily exports alone; the scheduler and the referring agent exist only in the Schedulers Data sheet.'] });
+  if (needs) return panel({ id: 'persons', title: 'Agent & Scheduler Summary', wide: 1, sub: 'not in the daily files yet for this dimension',
+    body: head + says + ch.empty(D.schedulers.words), notes: ['The Agent dimension works off the daily exports alone; the scheduler and the referring agent come from the "Scheduled By" and "Referring Agent" columns of the Scheduled & Missed export once it carries them (or from a Schedulers Data upload).'] });
   /* ORDER AND LENGTH ONLY: the chart shows the busiest rows (a chart of 74 referrers reads as nothing), the table
      below carries every row. Sorting and truncating a list is a display choice; no figure is computed here. */
   var ranked = P2.rows.slice().sort(function (a, b) { return b.sales - a.sales || (a.name < b.name ? -1 : 1); });
@@ -741,7 +745,7 @@ function rolloverHtml(D) {
     sub: N(RO.totals.open) + ' of ' + N(RO.totals.sales) + ' rollover sales are open to action · always the pre-cycle position, whatever the view is set to',
     body: body, figuresLabel: 'four channels and the total, with open GWP',
     figures: table(sp.cols, sp.rows),
-    notes: [esc(RO.words), D.gwp.loaded ? '' : 'Open GWP reads ' + esc(absent()) + ' until the Schedulers Data sheet lands: GWP comes from that sheet and from nothing else.'] });
+    notes: [esc(RO.words), D.gwp.loaded ? 'Open cases are never priced from the bundle list (the Scheduled & Missed bundle names are too coarse), so open GWP counts only cases a Schedulers Data upload typed.' : 'Open GWP reads ' + esc(absent()) + ': no case carries a GWP yet.'] });
 }
 
 /* ---------------------------------------------------------------- 19 · Where the sources disagree (FR-014/015) ---- */
@@ -760,7 +764,7 @@ function disagreeSpec(D) {
       sv(g.unmappedNames.length ? 'as the source spells them: ' + g.unmappedNames.join(', ') : 'every campaign in this view is mapped'), sv('this cycle (new in 072)')] },
     { cells: [sv('Sales with no sale date'), n(g.noSaleDay), pc(null), sv('already open when this book started, so no month owns it; a new sale is dated by its own daily upload'), sv('this cycle (new in 072)')] },
     { cells: [sv('Sales with no GWP'), n(g.gwpMissing), pc(null),
-      sv(D.gwp.loaded ? 'a row the sheet leaves blank in column E; nothing is filled in for it' : 'not countable until the Schedulers Data sheet lands'), sv('this cycle (new in 072)')] },
+      sv(D.gwp.loaded ? 'an open case, or a fitted case on a bundle not on the price list' + ((D.gwp.unpricedBundles || []).length ? ' (' + D.gwp.unpricedBundles.map(function (x) { return x.bundle + ' ' + x.cases; }).join(', ') + ')' : '') + '; nothing is filled in for it' : 'not countable until a case carries a GWP'), sv('this cycle (new in 072)')] },
     { cls: 'subtotal', cells: [sv('Hand credits carried forward'), n(g.carried.handCredits), pc(null), sv(g.carried.words), sv('spec 071 floor guide, measured by verify-vt-oracle')] },
     { cls: 'subtotal', cells: [sv('Lead sources relabelled, carried forward'), n(null), sv(g.carried.leadSourceRelabelledShare), sv(g.carried.words), sv('spec 071 floor guide, measured by verify-vt-oracle')] }
   ];
@@ -783,7 +787,7 @@ function disagreeHtml(D) {
     item('Sellers not matched to a CB', g.unmatchedSellers, 'They count in every total; only the person row is missing until the Agent List carries them.'),
     item('Campaigns not in the channel map', g.unmappedCampaigns, g.unmappedNames.length ? 'As the source spells them: <b>' + g.unmappedNames.map(esc).join('</b>, <b>') + '</b>. They count under Other.' : 'Every campaign in this view is mapped.'),
     item('Sales with no sale date', g.noSaleDay, 'A case that was already open when this book started. No daily export carries the day a sale was made, so no business month owns it. Every sale from the first daily upload onward is dated by that upload; the Schedulers Data sheet is what dates this history.'),
-    item('Sales with no GWP', g.gwpMissing, D.gwp.loaded ? 'A row the sheet leaves blank in column E. Nothing is filled in for it.' : 'GWP needs the Schedulers Data upload, so this is not yet countable and reads ' + esc(absent()) + '.')
+    item('Sales with no GWP', g.gwpMissing, D.gwp.loaded ? 'An open case (never priced from a bundle) or a fitted case on a bundle not on the price list. Nothing is filled in for it.' : 'No case carries a GWP yet, so this is not countable and reads ' + esc(absent()) + '.')
   ].join('');
   var sp = disagreeSpec(D);
   return panel({ id: 'disagree', title: 'Where the sources disagree', sub: 'counts and shares, never a hidden adjustment · ' + D.viewLabel,
@@ -959,7 +963,7 @@ function render() {
   if (!ready()) return headHtml(null) + '<div class="card vt-loading"><div class="empty"><div class="big">Reading the Vehicle Tracking book…</div>The case book and the Agent List for this business month are loading.</div></div>';
   var committed = C.receipts.filter(function (u) { return u.state === 'committed'; }).length;
   if (!Object.keys(C.book.cases).length && !committed) return headHtml(null) + '<div class="card vt-empty"><div class="empty"><div class="big">No Vehicle Tracking uploads yet</div>'
-    + 'Load the day\'s <b>BI Active Fitted</b> and <b>Scheduled &amp; Missed</b> exports in the Upload Station and this page fills in. The <b>Schedulers Data</b> sheet is an optional extra for the scheduler pivots and the hand-typed GWP; it is not needed every month.'
+    + 'Load the day\'s <b>BI Active Fitted</b> and <b>Scheduled &amp; Missed</b> exports in the Upload Station and this page fills in. No master workbook is needed: Campaign and fitted GWP are derived from these two files, and the scheduler and referring agent come from the Scheduled &amp; Missed export once it carries its <b>Scheduled By</b> and <b>Referring Agent</b> columns. A <b>Schedulers Data</b> upload stays possible as an override.'
     + (typeof root.tabAllowed !== 'function' || root.tabAllowed('data') ? '<p style="margin:12px 0 0"><button class="btn small primary" onclick="go(\'data\')">Open the Upload Station</button></p>' : '') + '</div></div>';
   var D = model();
   /* "no figures yet" is NO SALE IN THIS VIEW AT ALL — read off the model (no sale, so no week), never a screen of
@@ -1000,7 +1004,7 @@ function render() {
     + personsHtml(D)
     + row([upcomingHtml(D), disagreeHtml(D), integrityHtml(D)])
     + '</div>'
-    + '<p class="why vt-foot" title="GWP comes from the Schedulers Data sheet (' + esc(R().reports.gwp.source) + ') and is not the engine\'s BI fitted value; neither is adjusted to match the other.">'
+    + '<p class="why vt-foot" title="GWP is priced from the bundle list in the rule book, or typed on a Schedulers Data upload (' + esc(R().reports.gwp.source) + ') and is not the engine\'s BI fitted value; neither is adjusted to match the other.">'
     + 'Every figure is computed by the VT engine from the case book · rule book ' + esc(D.rulesVersion) + '.</p>';
 }
 /** after the real paint: the line chart's crosshair (the rest of the kit needs no JavaScript) */

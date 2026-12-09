@@ -128,9 +128,21 @@ console.log('\n== evidence, targets, who is rated ==');
   eq('no target ("-") → Target Achievement unmeasured, never 0', [part(r, 'targetAch').measured, part(r, 'targetAch').why], [false, 'no target']); }
 { const r = full({}, { sales: 3, current: 3, fitted: 3, fitDone: 3, scheduled: 0 });
   eq('fewer than 5 sales in play → Fitment Rate shown, not scored', [part(r, 'fitRate').measured, part(r, 'fitRate').why], [false, 'fewer than 5 sales in play']); }
-{ const s = E.rating(agent({ sub: 'scheduling', role: 'Scheduling Agent', target: null, sales: 0, current: 0, fitted: 0, missed: 0, fitDone: 0 }), C11);
-  eq('Scheduling agents are not rated', [s.rated, s.why], [false, 'scheduling']);
-  const n = E.rating(agent({ sales: 0, current: 0, fitted: 0, missed: 0, fitDone: 0 }), C11);
+/* SPEC 080 (owner 2026-12-08: "the agent score card like how it is in vas"): a Scheduling agent gets the SAME card as every
+   VT agent. They make no sales of their own, so the three sales drivers sit unmeasured in words and QA / Talk / Attendance
+   carry the score, renormalised — the VAS doctrine for a driver with no data. */
+{ const S0 = { sub: 'scheduling', role: 'Scheduling Agent', target: null, sales: 0, current: 0, fitted: 0, missed: 0, fitDone: 0 };
+  const V = vasData();
+  const s = E.rating(agent(S0), { ...C11, vas: V, vasRow: E.vasOf('CB9101', V, '2026-10-26', '2026-11-03', D.map((d) => ({ d, sales: 0 }))), conv: { cycle: 'cycle-2026-11', v: 8 }, dataDays: 7 });
+  eq('a scheduler with VAS data is RATED on the standard card (never why "scheduling")', [s.rated, s.why, keys(s)], [true, null, ['fitRate', 'targetAch', 'qa', 'conv', 'talk', 'attendance']]);
+  eq('…Fitment Rate, Target Achievement and Conversion unmeasured, in words', ['fitRate', 'targetAch', 'conv'].map(k => [part(s, k).measured, part(s, k).value, part(s, k).why]),
+    ['fitRate', 'targetAch', 'conv'].map(() => [false, null, 'a scheduler makes no sales of their own']));
+  eq('…QA, Talk Time and Attendance carry the score (30 points in play, renormalised to 100)', [part(s, 'qa').measured, part(s, 'talk').measured, part(s, 'attendance').measured, s.weightScored], [true, true, true, 30]);
+  ok('…a score out of 100 and a band', typeof s.score === 'number' && s.score >= 0 && s.score <= 100 && !!s.band, JSON.stringify([s.score, s.band]));
+  const s2 = E.rating(agent(S0), C11);
+  eq('a scheduler with no VAS data either: not rated, nodata (never a 0)', [s2.rated, s2.why], [false, 'nodata']);
+  ok('the rule book no longer keeps Scheduling off the card', E.VT_RULES.teams.notRated.indexOf('scheduling') === -1 && (E.VT_RULES.rating.noOwnSales || []).indexOf('scheduling') > -1); }
+{ const n = E.rating(agent({ sales: 0, current: 0, fitted: 0, missed: 0, fitDone: 0 }), C11);
   eq('no in-play case → not rated', [n.rated, n.why], [false, 'nodata']); }
 { const LOWER = { cycleKey: 'cycle-2026-11', drivers: [{ k: 'missRate', label: 'Missed Rate', w: 100, dir: 'lower', note: '' }] };
   const r = E.rating(agent({ sales: 20, current: 20, fitted: 20, missed: 0, fitDone: 20 }), LOWER);
@@ -212,5 +224,45 @@ console.log('\n== spec 077 · the VAS window end ==');
   eq('(US2b) Target Achievement over the 3 sessions the VT files cover: 15 ÷ (6.5 × 3) = 76.9 %', Math.round(part(rb, 'targetAch').value * 10) / 10, 76.9);
   const full0 = full();
   eq('(US2c) a normal month: Fitment Rate and Conversion values unchanged (85 %, 10 %)', [Math.round(part(full0, 'fitRate').value * 1000) / 1000, part(full0, 'conv').value], [0.85, 10]); }
+
+/* spec 080 slice 2 — a scheduler's own month (the cases the Schedulers Data file names them on) and the Senior
+   Scheduler prize boards the Worker ranks from it. Owner 2026-12-08: "use the VT comms structure I gave you, and build
+   the calculator out exactly like that for vehicle tracking". */
+console.log('\n== spec 080 · the scheduler\'s month + the Senior Scheduler prizes ==');
+{
+  const fx = await import('./vt-digest-fixture.mjs'), ENG = fx.ENG, CY = 'cycle-2026-11', cyc = ENG.periods.cycleByKey(CY);
+  const base = ENG.bookFromRpc(fx.bookRpc(cyc.from));
+  const named = Object.values(base.cases).filter((c) => c.soldOn && c.soldOn >= cyc.from).sort((a, b) => (a.caseNumber < b.caseNumber ? -1 : 1)).slice(0, 20);
+  const withSched = (codeFor) => { const b = JSON.parse(JSON.stringify(base)); named.forEach((c, i) => { const k = codeFor(i); if (k) b.cases[c.caseNumber].schedulerCb = k; }); return b; };
+  const dig = (book) => ENG.digest(ENG.model(book, fx.ROSTER, { cycleKey: CY, aliases: {}, receipts: fx.FX.receipts }), { updatedAt: '2026-11-10T06:20:00Z' });
+  const D1 = dig(withSched(() => 'CB9104')), s1 = D1.agents.find((a) => a.code === 'CB9104');
+  const want = named.filter((c) => c.status === 'fitted' || (c.status === 'cancelled' && c.cancelReason === 'deactivated' && c.fittedOn)).length;
+  ok('(080a) the scheduler row is priced on the Scheduling sheet', s1 && s1.commPlan === 'VT_SCHED', s1 && s1.commPlan);
+  ok('(080a) sched = the 20 cases the Schedulers Data names them on, fitted counted off the book, rate = fitted ÷ scheduled',
+    s1 && s1.sched && s1.sched.loaded === true && s1.sched.scheduled === 20 && s1.sched.fitted === want && Math.abs(s1.sched.fitRate - want / 20) < 1e-6, JSON.stringify(s1 && s1.sched));
+  ok('(080a) a seller carries no sched block', D1.agents.filter((a) => a.sub !== 'scheduling').every((a) => !('sched' in a)));
+  const D0 = dig(base), s0 = D0.agents.find((a) => a.code === 'CB9104');
+  ok('(080b) no Schedulers Data for the month: loaded false, nothing scheduled, the rate unmeasured (null) — never 0 %',
+    s0 && s0.sched && s0.sched.loaded === false && s0.sched.scheduled === 0 && s0.sched.fitRate === null, JSON.stringify(s0 && s0.sched));
+  const D2 = dig(withSched((i) => (i < 10 ? 'CB9104' : null)));
+  ok('(080b) the month is "loaded" by ANY scheduler-attributed sale; a scheduler named on none reads 0 scheduled, rate null',
+    D2.agents.find((a) => a.code === 'CB9104').sched.scheduled === 10);
+  /* the Worker's prize boards, over the published rows (a second fictional scheduler beside CB9104) */
+  const { vtTopPerformers } = await import('../../worker/src/vt.mjs');
+  const twin = { ...s1, code: 'CB9199', name: 'Twin Scheduler', sched: { loaded: true, scheduled: 30, fitted: 27, cancelled: 0, fitRate: 0.9, canRate: 0 } };
+  const lowFit = { ...s1, code: 'CB9198', name: 'Low Scheduler', sched: { loaded: true, scheduled: 10, fitted: 5, cancelled: 3, fitRate: 0.5, canRate: 0.3 } };
+  const mine = { ...s1, sched: { loaded: true, scheduled: 20, fitted: 17, cancelled: 1, fitRate: 0.85, canRate: 0.05 } };
+  const d = { ...D1, vtComm: ENG.VT_COMM_RULES, agents: [mine, twin, lowFit, ...D1.agents.filter((a) => a.code !== 'CB9104')] };
+  const T = vtTopPerformers(d, mine), P = (k) => T.prizes.find((p) => p.k === k);
+  ok('(080c) vtTop for a scheduler is the three Senior Scheduler prizes, labelled from the sheet', T && T.plan === 'VT_SCHED' && T.prizes.length === 3
+    && P('fitRate').label === 'Highest Fitment Rate over 80%' && P('fitRate').first === 1250 && P('canRate').second === 750, JSON.stringify(T && T.prizes.map((p) => p.label)));
+  eq('(080c) Highest Fitment Rate over 80 %: only those over the bar, highest first', P('fitRate').board.map((x) => [x.pos, x.name, x.me]), [[1, 'Twin Scheduler', false], [2, mine.name, true]]);
+  eq('(080c) Highest fitments scheduled: by fitted', P('fitted').board.map((x) => x.value), [27, 17, 5]);
+  eq('(080c) Lowest cancellation %: LOWEST first', P('canRate').board.map((x) => x.value), [0, 0.05, 0.3]);
+  const T2 = vtTopPerformers(d, lowFit);
+  ok('(080c) a scheduler under the 80 % bar still sees where they stand (unranked, value shown)', T2.prizes[0].board.some((x) => x.me && x.pos === null && x.value === 0.5), JSON.stringify(T2.prizes[0].board));
+  const seller = D1.agents.find((a) => a.commPlan === 'VT_PRED_EXP' && a.mtd && a.mtd.fitDone > 0);
+  ok('(080c) a seller\'s vtTop is unchanged — the top ten on their own sheet', !seller || (vtTopPerformers(d, seller) || {}).floor, '');
+}
 
 finish();
