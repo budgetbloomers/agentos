@@ -25,7 +25,7 @@
 
 /* @vt-rules start */
 var VT_RULES = {
-  "version": "vt-2.0",
+  "version": "vt-2.1",
   "detection": {
     "vtBiFitted": {
       "requireHeaders": ["installation status","vehicle reg number","box number","unit type","case number","created by"],
@@ -320,16 +320,19 @@ var VT_RULES = {
     "targetAchFallback": "no worked session known (no dialler or register rows for the agent) - sales per working day this month / target, from minTrackedDays tracked days, as vt-1.4",
     "penalties": 0,
     "drivers": [
-      {"k": "fitRate", "label": "Fitment Rate", "w": 40, "dir": "higher", "window": "month", "value": "reports.fitRate (MTD in play)", "target": "budgets[cycle].fitment[sub][tenure] - an in-app entry for the cycle wins (vt_cycle_targets)", "note": "Out of every 100 of your sales in play this month, how many are fitted. A missed or cancelled sale is a sale not fitted, so it counts here, once."},
+      {"k": "fitRate", "label": "Fitment Rate", "w": 15, "dir": "higher", "window": "month", "value": "reports.fitRate (MTD in play)", "target": "budgets[cycle].fitment[sub][tenure] - an in-app entry for the cycle wins (vt_cycle_targets)", "note": "Out of every 100 of your sales in play this month, how many are fitted. A missed or cancelled sale is a sale not fitted, so it counts here, once."},
       {"k": "targetAch", "label": "Target Achievement", "w": 20, "dir": "higher", "window": "sessions", "value": "sales on your last windowSessions worked sessions / (Agent List daily target x those sessions) x 100", "target": "the VAS composite's targets.targetAch", "note": "How close your sales on your last five worked days come to your daily target."},
-      {"k": "qa", "label": "QA Score", "w": 20, "dir": "higher", "window": "sessions", "value": "average QA score of the evaluations dated on your last windowSessions worked sessions", "target": "the VAS composite's targets.qa", "note": "Your average QA score on the calls of your last five worked days."},
-      {"k": "conv", "label": "Conversion", "w": 10, "dir": "higher", "window": "month", "value": "sales dated this business month / unique leads dialled this business month x 100 (vt_dialled_leads)", "target": "the cycle's VT conversion target (convTarget, entered in the VT Upload Station); none on file - shown, not scored", "note": "Out of every 100 leads you dialled this month, how many you sold."},
-      {"k": "talk", "label": "Talk Time", "w": 5, "dir": "higher", "window": "sessions", "value": "dialler talk minutes per worked session over your last windowSessions", "target": "the VAS composite's targets.talk", "note": "Your average talk time per worked day."},
-      {"k": "attendance", "label": "Attendance", "w": 5, "dir": "higher", "window": "shifts", "value": "actual / employed shifts over your last windowSessions scheduled shifts x 100", "target": "the VAS composite's targets.attendance", "note": "Being here, on time, for the shifts you were scheduled."}
+      {"k": "qa", "label": "QA Score", "w": 15, "dir": "higher", "window": "sessions", "value": "average QA score of the evaluations dated on your last windowSessions worked sessions", "target": "the VAS composite's targets.qa", "note": "Your average QA score on the calls of your last five worked days."},
+      {"k": "conv", "label": "Conversion", "w": 15, "dir": "higher", "window": "month", "value": "sales dated this business month / unique leads dialled this business month x 100 (vt_dialled_leads)", "target": "the cycle's VT conversion target (convTarget, entered in the VT Upload Station); none on file - shown, not scored", "note": "Out of every 100 leads you dialled this month, how many you sold."},
+      {"k": "talk", "label": "Talk Time", "w": 15, "dir": "higher", "window": "sessions", "value": "dialler talk minutes per worked session over your last windowSessions", "target": "the VAS composite's targets.talk", "note": "Your average talk time per worked day."},
+      {"k": "attendance", "label": "Attendance", "w": 20, "dir": "higher", "window": "shifts", "value": "actual / employed shifts over your last windowSessions scheduled shifts x 100", "target": "the VAS composite's targets.attendance", "note": "Being here, on time, for the shifts you were scheduled."}
+    ],
+    "weightsByCycle": [
+      { "through": "cycle-2026-11", "version": "vt-2.0", "w": { "fitRate": 40, "targetAch": 20, "qa": 20, "conv": 10, "talk": 5, "attendance": 5 } }
     ],
     "info": ["missed", "missRate", "missBudget", "cancelled", "canRate", "canBudget", "fitDone"],
     "notScored": {
-      "gwp": "vt-2.0 (owner 2026-11-26): removed from the score and replaced by Fitment Rate - its 40 is the VAS card's Avg GWP per Sale 25 + Total GWP 15",
+      "gwp": "vt-2.0 (owner 2026-11-26): removed from the score and replaced by Fitment Rate (vt-2.1 from cycle-2026-12, spec 083: Fitment 15) - its 40 is the VAS card's Avg GWP per Sale 25 + Total GWP 15",
       "hrsAhead": "D7-b: scheduler's queue, not the seller's",
       "optins": "not a VAS composite driver",
       "schedulers": "D7-d",
@@ -1599,8 +1602,17 @@ function ratingInfo(a, bud) {
    GWP replaced by Fitment Rate, scored by CompositeCore.score (points start at half of target, unmeasured drivers
    renormalise), effective weights published (FR-042), no penalties, no ranking. model() supplies vas / vasRow / conv /
    dataDays; ctx.drivers replaces the rule book's driver list (tests only: it keeps the lower-is-better path exercised). */
+/* driversFor(cycleKey) — THE WEIGHTS A CYCLE IS SCORED ON (spec 083). rating.drivers carries the current weights; a cycle
+   at or before a rating.weightsByCycle[].through keeps that entry's weights (the first such entry wins), so the tick's
+   republish of a closed cycle never moves a published score. Only w changes: labels, windows and notes are the drivers'. */
+function driversFor(cycleKey) {
+  var D = R.rating.drivers, set = null;
+  (R.rating.weightsByCycle || []).forEach(function (x) { if (!set && cycleKey && cycleKey <= x.through) set = x; });
+  return D.map(function (d) { var o = shallowD(d); if (set && set.w[d.k] != null) o.w = set.w[d.k]; return o; });
+}
+function shallowD(d) { var o = {}; for (var k in d) o[k] = d[k]; return o; }
 function rating(a, ctx) {
-  var G = R.rating, F = G.floor, cyc = cycleByKey(ctx.cycleKey), bud = budgetFor(ctx.cycleKey), DRV = ctx.drivers || G.drivers;
+  var G = R.rating, F = G.floor, cyc = cycleByKey(ctx.cycleKey), bud = budgetFor(ctx.cycleKey), DRV = ctx.drivers || driversFor(ctx.cycleKey);
   if (!('conv' in ctx)) ctx = Object.assign({}, ctx, { conv: convTargetFor(ctx.cycleKey) });
   var base = { rated: false, why: null, score: null, adj: null, band: null, nextBand: null, parts: [], weightScored: 0, unmeasured: [], weakest: null, onTarget: null, measuredCount: 0,
     window: { from: cyc.from, to: ctx.asOf || null, vasTo: ctx.vasTo != null ? ctx.vasTo : undefined, sessions: ctx.vasRow ? ctx.vasRow.sessions : null }, budgetCycle: bud ? bud.cycle : null,
@@ -1842,7 +1854,7 @@ function schedToday(tiles, winFrom, winTo, SC, SS, pace0, daysDone, daysTotal, d
 }
 
 /* ---------------------------------------------------------------- digest (plan §P) ---- */
-function driversOnce() { return R.rating.drivers.map(function (d) { return { k: d.k, label: d.label, w: d.w, dir: d.dir, note: d.note }; }); }
+function driversOnce(cycleKey) { return driversFor(cycleKey).map(function (d) { return { k: d.k, label: d.label, w: d.w, dir: d.dir, note: d.note }; }); }
 /* THE PUBLISHED SHAPE (size: a full business month of ~48 agents is ~530 KB as objects, ~85 % of it day rows). So every
    days[] in the digest is COLUMNAR — one array per day in the order of the top-level dayCols — and every fraction is kept
    to six decimals (a rate is printed to 0.1 %). The agent row drops the weekly / daily lead-source splits (PULSE's pages
@@ -1939,7 +1951,7 @@ function digest(M, opts) {
   var fl = M.floor && M.floor.mtd, empty = !(fl && fl.sales > 0) && !M.agents.some(function (a) { return a.mtd && a.mtd.sales > 0; });
   var POS = positionsFor(M.agents, empty);
   return { scorecard: 'vt', version: R.version, rulesVersion: R.version, period: M.period, empty: empty, updatedAt: opts.updatedAt || null,
-    workingDays: M.workingDays, workingDaysElapsed: M.workingDaysElapsed, trackFrom: M.trackFrom, weeks: M.weeks, dates: M.dates, drivers: driversOnce(),
+    workingDays: M.workingDays, workingDaysElapsed: M.workingDaysElapsed, trackFrom: M.trackFrom, weeks: M.weeks, dates: M.dates, drivers: driversOnce(M.period && M.period.key),
     agents: compact(M.agents.map(function (a) { var r = digestRow(a), p = POS[a.code] || { position: null, why: null }; r.position = p.position; r.positionWhy = p.why; return r; })),
     sheetAvg: empty ? {} : sheetAverages(M.agents), notRated: M.notRated, tlAgg: compact(M.tlAgg), subAgg: compact(M.subAgg), leadAgg: compact(M.leadAgg),
     floor: compact(M.floor), budgets: M.budgets, gaps: M.gaps || null, dayCols: DAY_COLS, minima: { cases: R.rating.minCases, trackedDays: R.rating.minTrackedDays, floor: R.rating.floor },
@@ -1949,7 +1961,7 @@ function emptyCyclePayload(cycleKey, opts) {
   var c = cycleByKey(cycleKey), bud = budgetFor(cycleKey);
   return { scorecard: 'vt', version: R.version, rulesVersion: R.version, period: { key: c.key, from: c.from, to: c.to, asOf: null, hrsAsAt: null, stale: true, newestOn: null }, empty: true,
     updatedAt: (opts && opts.updatedAt) || null, workingDays: workingDaysBetween(c.from, c.to), workingDaysElapsed: null, weeks: weeksOf(c), dates: [],
-    drivers: driversOnce(), agents: [], notRated: [], tlAgg: [], subAgg: {}, leadAgg: {},
+    drivers: driversOnce(cycleKey), agents: [], notRated: [], tlAgg: [], subAgg: {}, leadAgg: {},
     floor: { mtd: null, weeks: [], days: [], hrsAhead: null, unmatched: null }, trackFrom: null, gaps: null, dayCols: DAY_COLS, minima: { cases: R.rating.minCases, trackedDays: R.rating.minTrackedDays, floor: R.rating.floor },
     budgets: bud ? { cycle: bud.cycle, fitment: bud.b.fitment, missed: bud.b.missed, cancelled: bud.b.cancelled, hrsShare: bud.b.hrsShare, spd: bud.b.spd } : null,
     vtComm: vtCommFor(cycleKey) };   // the model is published even on an empty cycle: the calculator works from day one
@@ -2425,7 +2437,7 @@ return {
   normSeller: normSeller, resolveSeller: resolveSeller, leadSourceOf: leadSourceOf, leadGroupOf: leadGroupOf, subOf: subOf,
   emptyBook: emptyBook, merge: merge, reportDerived: reportDerived, bookFromRpc: bookFromRpc, BOOK_COLS: BOOK_COLS, guardUpload: guardUpload,
   cyclesInBook: cyclesInBook, prevCycleFor: prevCycleFor,
-  rates: rates, model: model, dashboard: dashboard, cycleBudgetFor: cycleBudgetFor, channelOf: channelOf, rating: rating, bandOf: bandOf, digest: digest, emptyCyclePayload: emptyCyclePayload, uploadGaps: uploadGaps,
+  rates: rates, model: model, dashboard: dashboard, cycleBudgetFor: cycleBudgetFor, channelOf: channelOf, rating: rating, driversFor: driversFor, bandOf: bandOf, digest: digest, emptyCyclePayload: emptyCyclePayload, uploadGaps: uploadGaps,
   budgetFor: budgetFor, spdBudget: spdBudget, setCycleTargets: setCycleTargets, cycleTargets: cycleTargets, convTargetFor: convTargetFor, vasOf: vasOf,
   VT_COMM_RULES: VT_COMM_RULES, vtCommPlan: vtCommPlan, vtCommFor: vtCommFor, todayFor: todayFor, tileStatus: tileStatus, ordinal: ordinal, withPrevious: withPrevious
 };

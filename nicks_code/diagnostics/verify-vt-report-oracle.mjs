@@ -401,7 +401,7 @@ head('the rating did not move (SC-003) and the engine has no clock (D5)');
   const d2 = E.dashboard(book, [], { cycleKey: CYCLE, view: 'cycle', asOf: ASOF });
   ok('dashboard() is pure: the same inputs give a byte-identical answer', JSON.stringify(d1.counts) === JSON.stringify(d2.counts) && JSON.stringify(d1.buckets) === JSON.stringify(d2.buckets));
   ok('…and it never mutates the book it was given', Object.keys(book.cases).length === 3010 && book.cases[recs[0].cn].status === recs[0].st);
-  eq('the rating has the vt-2.0 drivers (owner 2026-11-26: the VAS KPIs, GWP replaced by fitment)', E.VT_RULES.rating.drivers.map(x => x.k + ':' + x.w), ['fitRate:40', 'targetAch:20', 'qa:20', 'conv:10', 'talk:5', 'attendance:5']);
+  eq('the rating has the vt-2.1 drivers (spec 083, client 2026-12-10: Attendance 20 · Target 20 · Fitment 15 · QA 15 · Conversion 15 · Talk 15)', E.VT_RULES.rating.drivers.map(x => x.k + ':' + x.w), ['fitRate:15', 'targetAch:20', 'qa:15', 'conv:15', 'talk:15', 'attendance:20']);
   ok('the lead-time buckets are still not scored', /hrsAhead/.test(Object.keys(E.VT_RULES.rating.notScored).join()));
   ok('cycleBudget is a separate branch from budgets (plan risk 1)', !!E.VT_RULES.cycleBudget && !!E.VT_RULES.budgets && E.VT_RULES.budgets[CYCLE].fitment.digital['*'] === 0.85); }
 
