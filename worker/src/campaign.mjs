@@ -28,6 +28,7 @@
  */
 
 import { gwpFloorEx } from './rules.mjs';   // the floor at the cent Salesforce books — one number, one verdict
+import { cycleRange, cycleKeyOf } from './cycle.mjs';   // spec 083: VT reports by business month (the one definition)
 
 const norm = (v) => String(v == null ? '' : v).trim();
 /* GWP A SALE AGAINST ITS FLOOR, LIKE FOR LIKE (scorecard audit, 2026-09-28). The campaign's aveG is
@@ -744,7 +745,9 @@ export function cmOverviewBody(digest, auth, assist, ctx, opts) {
      (the spec's intersection rule), so a leader running two campaigns is two rows
      here exactly as they are two rows there. Renolan on Cuddle and Renolan on
      Nesting are different teams with different rosters and different numbers. */
-  if (campaigns.length > 1) {
+  /* spec 083: Vehicle Tracking as one more entry, from its own digest (null = not in scope / nothing published) */
+  const vtE = opts && opts.vt ? vtEntry(opts.vt, { tenure, reqs, perTeam, teamAs, ctx }) : null;
+  if (campaigns.length > 1 || (vtE && campaigns.length)) {
     const allRows = auth.rows || [];
     const rows = allRows.filter(inSlice);
     const c = agg(rows, digest);
@@ -809,6 +812,22 @@ export function cmOverviewBody(digest, auth, assist, ctx, opts) {
       : age < 6 ? 'Latest operational position' : age < 26 ? 'Last uploaded earlier today' : 'Waiting on new data',
     stale: !closedPeriod && age != null && age >= 26,
   };
+
+  /* "ALL CAMPAIGNS" WITH VT (spec 083, D2 + D3): the VT team leaders become rows there too (Fabian's case), but the
+     headline totals stay the VAS figures, byte for byte — VT's sales are fitments-to-be against a different target and
+     its money is not GWP, so adding them up would be a number nobody measures. The VT total rides beside as kpis.vt. */
+  if (vtE) {
+    const all = campaigns[0] && campaigns[0].key === 'all' ? campaigns[0] : null;
+    if (all) {
+      const teams = all.teams.concat(vtE.teams);
+      campaigns[0] = { ...all, teams, teamLeaders: teams.length, leaders: new Set(teams.map((t) => t.tl)).size,
+        agents: all.agents + vtE.agents, vtIncluded: { agents: vtE.agents, teams: vtE.teams.length },
+        agentIndex: all.agentIndex.concat(vtE.agentIndex),
+        kpis: { ...all.kpis, vt: { sales: vtE.kpis.sales.v, target: vtE.kpis.sales.target, pct: vtE.kpis.sales.pct,
+          fitRate: vtE.kpis.fitRate.v, fitBudget: vtE.kpis.fitRate.budget, label: vtE.cycle.label, notice: vtE.notice } } };
+    }
+    campaigns.push(vtE);
+  }
 
   return { campaigns, freshness, sla, tenure,
     blockages: (ctx && ctx.blockages) || CM_BLOCKAGES_DEFAULTS,
@@ -890,6 +909,7 @@ export function eodMarkdown(body, assist, who) {
     + body.freshness.label + (body.freshness.updatedAt ? ' · data last uploaded ' + body.freshness.updatedAt.slice(0, 16).replace('T', ' ') : '') + '_', '');
   for (const c of body.campaigns) {
     const k = c.kpis;
+    if (c.vt) { eodVt(L, c); continue; }   // spec 083: VT has fitments, not GWP — its own block
     L.push('## ' + c.label, '',
       '- Sales: **' + k.sales.v + ' of ' + k.sales.target + '** month-to-date target'
         + (k.sales.pct != null ? ' (' + Math.round(k.sales.pct * 100) + '%)' : ''),
@@ -899,8 +919,8 @@ export function eodMarkdown(body, assist, who) {
         + ' · Attendance: ' + (k.att.v == null ? 'not measured' : Math.round(k.att.v * 100) + '%'),
       '');
     L.push('| Team | Sales / target | GWP | Open | Status | Next action |', '|---|---|---|---|---|---|');
-    for (const t of c.teams) L.push('| ' + t.team + ' | ' + t.sales + ' / ' + t.target + ' | R'
-      + t.gwp.toLocaleString('en-ZA') + ' | ' + (t.open || 0) + (t.top ? ' (' + t.top + ')' : '') + ' | '
+    for (const t of c.teams) L.push('| ' + t.team + ' | ' + t.sales + ' / ' + t.target + ' | '
+      + (t.gwp == null ? '—' : 'R' + t.gwp.toLocaleString('en-ZA')) + ' | ' + (t.open || 0) + (t.top ? ' (' + t.top + ')' : '') + ' | '
       + t.state + ' | ' + (t.next || '—') + ' |');
     L.push('');
     if (c.brief.actions.length) {
@@ -918,4 +938,142 @@ export function eodMarkdown(body, assist, who) {
       '');
   }
   return L.join('\n');
+}
+
+/* ---------------------------------------------------------------------------
+   VEHICLE TRACKING ON THE CAMPAIGN MANAGER'S VIEW (spec 083 M1, 2026-12-11 — the client: "VT Campaign not selectable" /
+   "TL View: Fabian is not reflecting"). VT has its own engine and digest (non-negotiable 16), so it is NEVER folded into
+   the VAS rows above: it is one more campaign ENTRY, built here from the published VT digest the route passes in
+   (opts.vt — portal.mjs reads it; this module never imports vt.mjs, which imports this one). Every figure is the VT
+   engine's: a team row is the engine's tlAgg block (its sales this business month, its % to target, its fitment rate);
+   QA / attendance / talk / conversion are the mean of the team's agents' own card values (the VAS "mean of agent means"
+   rule). GWP is not measured for VT and reads null — never 0. The VT digest is a BUSINESS MONTH (26th → 25th), so a
+   calendar month, a custom range or the live month shows the business month it falls in and says so (notice); VT is
+   not cut by tenure. Decisions D1–D4 in specs/083-vt-in-cm-view/spec.md.
+   --------------------------------------------------------------------------- */
+export const VT_LABEL = 'Vehicle Tracking';
+/** Which VT business month a manager's period reads: {cycleKey: null = the live VT digest, exact: same span as asked}. */
+export function vtCycleFor(per) {
+  const p = per || {};
+  if (p.kind === 'cycle' && /^cycle-\d{4}-\d{2}$/.test(String(p.key || ''))) return { cycleKey: p.key, exact: true };
+  if (p.kind === 'month' && /^\d{4}-\d{2}$/.test(String(p.key || ''))) return { cycleKey: 'cycle-' + p.key, exact: false };
+  if (p.kind === 'range' && /^\d{4}-\d{2}-\d{2}$/.test(String(p.to || ''))) return { cycleKey: cycleKeyOf(p.to), exact: false };
+  return { cycleKey: null, exact: false };
+}
+const VT_CONTACT_WHY = 'Contact rate is not measured for Vehicle Tracking.';
+const VT_CONV_WHY = 'No conversion yet — it needs dialled leads for this business month.';
+const VT_CONV_BASIS = 'sales ÷ unique leads dialled (mean of the agents’ cards)';
+const vtMean = (xs) => { const v = xs.filter((x) => x != null && Number.isFinite(x)); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
+const vtPart = (a, k) => { const p = ((a && a.rating && a.rating.parts) || []).find((x) => x && x.k === k); return p && p.value != null && Number.isFinite(Number(p.value)) ? Number(p.value) : null; };
+const vtPct = (a, k) => { const v = vtPart(a, k); return v == null ? null : v / 100; };
+/* the engine's team rule, applied to a set of agents: Σ current of TARGETED agents ÷ Σ(target × working days) */
+function vtTargetOf(ags) {
+  const tg = ags.filter((a) => Number(a.target) > 0);
+  const den = tg.reduce((s, a) => s + Number(a.target) * (Number(a.workingDays) || 0), 0);
+  const cur = tg.reduce((s, a) => s + ((a.mtd && Number(a.mtd.current)) || 0), 0);
+  return { den, pct: den > 0 ? cur / den : null };
+}
+function vtMeans(ags) {
+  const talkMin = vtMean(ags.map((a) => vtPart(a, 'talk')));
+  return { qa: vtMean(ags.map((a) => vtPct(a, 'qa'))), att: vtMean(ags.map((a) => vtPct(a, 'attendance'))),
+    conv: vtMean(ags.map((a) => vtPct(a, 'conv'))), talkSec: talkMin == null ? null : talkMin * 60 };
+}
+const vtConv = (v) => (v == null ? { conv: null, convWhy: VT_CONV_WHY } : { conv: { v, target: null, basis: VT_CONV_BASIS } });
+
+function vtCycleOf(d) {
+  const p = d.period || {};
+  const r = p.key ? cycleRange(p.key) : null;
+  return { key: p.key || null, from: p.from || (r && r.from) || null, to: p.to || (r && r.to) || null,
+    label: (r && r.label) || ((p.from || '') + ' – ' + (p.to || '')), asOf: p.asOf || null, stale: !!p.stale };
+}
+
+/** The VT campaign entry, or null when no VT digest was published for that business month. env: the overview's own
+ *  assistance summaries (perTeam / teamAs), the requests, the tenure on screen and the context. */
+function vtEntry(vt, env) {
+  const d = vt && vt.digest;
+  if (!d || d.empty || !Array.isArray(d.tlAgg) || !Array.isArray(d.agents)) return null;
+  const { tenure, reqs, perTeam, teamAs, ctx } = env;
+  const slaC = slaFor(ctx, 'vt');
+  const fl = (d.floor && d.floor.mtd) || {};
+  const canGuard = fl.canBudget != null ? Number(fl.canBudget) : null;
+  /* the ladder's cancellation guard is the VT budget (5 %), not the VAS watch line */
+  const ladSla = canGuard == null ? slaC : { ...slaC, cancel_watch_pct: canGuard * 100 };
+  const fitBudget = d.budgets && d.budgets.fitment && d.budgets.fitment.floor != null ? Number(d.budgets.fitment.floor) : null;
+  const byCode = new Map(d.agents.map((a) => [a.code, a]));
+  const vtKey = campKey(VT_LABEL);
+
+  const teams = d.tlAgg.map((g) => {
+    const m = g.mtd || {};
+    const codes = Array.isArray(g.agents) ? g.agents.slice() : [];
+    const ags = codes.map((c) => byCode.get(c)).filter(Boolean);
+    const mean = vtMeans(ags);
+    const tgt = vtTargetOf(ags);
+    const pct = m.toTarget != null ? Number(m.toTarget) : null;
+    const t = { agents: codes.length, behind: pct != null && pct < 1, qa: mean.qa, cancRate: m.canRate != null ? Number(m.canRate) : null };
+    const as = (g.tlCode && (perTeam[teamKeyCb(g.tlCode, 'vt')] || perTeam[teamKeyCb(g.tlCode, vtKey)]))
+      || perTeam[teamKeyOf(g.tl, vtKey)] || teamAs(teamKeyOf(g.tl, 'vt'));
+    const lad = ladder(t, as, ladSla);
+    const tl = norm(g.tl) || '(no team leader)';
+    return { tl, cb: g.tlCode || '', team: VT_LABEL + ' · ' + (tl.split(/\s+/)[0] || tl), vt: true,
+      agents: codes.length, sales: Number(m.current) || 0, target: Math.round(tgt.den), targetMonth: null, pct,
+      gwp: null, aveG: null, fitRate: m.fitRate != null ? Number(m.fitRate) : null, fitBudget,
+      qa: mean.qa, canc: Number(m.cancelled) || 0, cancRate: t.cancRate,
+      ...vtConv(mean.conv), leads: null, contactRate: null, contactWhy: VT_CONTACT_WHY,
+      att: mean.att, talkPerDay: mean.talkSec, fails: null,
+      open: as.open, top: as.top, outside: as.outside, near: as.near, repeats: as.repeats,
+      lastSession: as.last || null,
+      after: as.measured ? (as.improved === as.measured ? 'Improved' : (as.improved ? 'Mixed' : 'Unchanged')) : null,
+      rag: lad.rag, state: lad.state, next: lad.next, codes };
+  });
+
+  const inTeams = new Set(teams.flatMap((t) => t.codes));
+  const ags = d.agents.filter((a) => inTeams.has(a.code));
+  const sum = (k) => d.tlAgg.reduce((s, g) => s + ((g.mtd && Number(g.mtd[k])) || 0), 0);
+  const sales = teams.reduce((s, t) => s + t.sales, 0);
+  const tgt = vtTargetOf(ags);
+  const mean = vtMeans(ags);
+  const grossSales = sum('sales');
+  const cycle = vtCycleOf(d);
+  const notice = [
+    vt.exact ? '' : 'Vehicle Tracking is reported by business month (26th to 25th) — these are the figures for ' + cycle.label + '.',
+    tenure && tenure !== 'all' ? 'Vehicle Tracking is not cut by tenure — every tenure is shown.' : '',
+  ].filter(Boolean).join(' ') || null;
+  const kpis = {
+    sales: { v: sales, target: Math.round(tgt.den), month: null, pct: tgt.pct },
+    gwp: null, aveG: null, pitches: null, checks: null, leads: null, referrals: null,
+    fitRate: { v: grossSales > 0 ? sum('fitted') / grossSales : null, budget: fitBudget, fitted: sum('fitted'), sales: grossSales },
+    inPlay: { scheduled: sum('scheduled'), missed: sum('missed'), rollover: sum('rollover') },
+    canc: { v: sum('cancelled'), rate: grossSales > 0 ? sum('cancelled') / grossSales : null, guard: canGuard },
+    qa: { v: mean.qa, target: (Number(slaC.qa_target) || 90) / 100 },
+    att: { v: mean.att, target: (Number(slaC.att_target) || 95) / 100 },
+    talk: { v: mean.talkSec, targetMin: null, targetSec: null, source: 'vt' },
+    ...vtConv(mean.conv), contactRate: null, contactWhy: VT_CONTACT_WHY,
+    crit: { fails: null, p1Open: reqs.filter((r) => !r.closed && r.priority === 'P1' && (campKey(r.campaign) === 'vt' || campKey(r.campaign) === vtKey)).length },
+  };
+  const un = (d.floor && d.floor.unmatched) || null;
+  return { key: 'vt', label: VT_LABEL, vt: true, agents: inTeams.size, teamLeaders: teams.length, tenures: [],
+    agentIndex: ags.map((a) => ({ code: a.code, name: a.name })),
+    teams, kpis, projection: null, cycle, notice,
+    unattributed: { agents: [], notCovered: [], vtUnmatched: un && un.cases ? { cases: un.cases, sellers: un.sellers || 0 } : null },
+    reconciled: kpis.sales.v === teams.reduce((s, t) => s + t.sales, 0),
+    brief: cmBrief({ key: 'vt', label: VT_LABEL, c: { targetMtd: tgt.den, sales, pct: tgt.pct }, teams }, reqs, ctx) };
+}
+
+/* the EOD block for Vehicle Tracking (spec 083): sales against the VT target, the fitment rate beside its budget, QA and
+   attendance — no GWP line, because VT is not measured in GWP */
+function eodVt(L, c) {
+  const k = c.kpis;
+  const pc = (v) => (v == null ? 'not measured' : Math.round(v * 100) + '%');
+  L.push('## ' + c.label + (c.cycle && c.cycle.label ? ' — business month ' + c.cycle.label : ''), '',
+    '- Sales: **' + k.sales.v + ' of ' + k.sales.target + '** business-month-to-date target'
+      + (k.sales.pct != null ? ' (' + Math.round(k.sales.pct * 100) + '%)' : ''),
+    '- Fitment rate: **' + pc(k.fitRate.v) + '**' + (k.fitRate.budget != null ? ' against ' + pc(k.fitRate.budget) : '')
+      + ' · cancellations ' + k.canc.v + (k.canc.rate != null ? ' (' + pc(k.canc.rate) + ')' : ''),
+    '- QA: ' + pc(k.qa.v) + ' · Attendance: ' + pc(k.att.v),
+    '');
+  if (c.notice) L.push('_' + c.notice + '_', '');
+  L.push('| Team | Sales / target | Fitment | Open | Status | Next action |', '|---|---|---|---|---|---|');
+  for (const t of c.teams) L.push('| ' + t.team + ' | ' + t.sales + ' / ' + t.target + ' | ' + pc(t.fitRate) + ' | '
+    + (t.open || 0) + (t.top ? ' (' + t.top + ')' : '') + ' | ' + t.state + ' | ' + (t.next || '—') + ' |');
+  L.push('');
 }

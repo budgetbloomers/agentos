@@ -10,7 +10,7 @@ import { login, completeTotp, logout, session, hashPassword, changePassword } fr
 import { verifyTurnstile } from './twofa.mjs';
 import { retrieveKB } from './kb.mjs';
 import { getCoaching, rollUp, sessionsForAgent, withinWindow, snapshotCoachingWave } from './coaching.mjs';
-import { PORTAL_ROLES, PORTAL_ALLOWED, loadDigest, reportsRequest, listDigestMonths, overview, overviewRequest, cmCoaching, coachingOthers, agentDetail, normCb } from './portal.mjs';
+import { PORTAL_ROLES, PORTAL_ALLOWED, loadDigest, reportsRequest, listDigestMonths, overview, overviewRequest, cmVtOption, cmCoaching, coachingOthers, agentDetail, normCb } from './portal.mjs';
 import { helpRequest, helpList, helpDetail, helpStage, actionsList, actionSet, failsList, failSet, failDetail, syncCoaching, helpMine, helpCloseOwn, helpConfirm, helpPulse } from './help.mjs';
 import { campaignMoves, setCampaignMove } from './moves.mjs';
 import { liveDigestAllowed, emptyOverData, referralsReadAllowed, kvWriteAllowed, digestEmptiness, kvKeyValid, isFullScope, canUpload, isVtDigestKey, vtDigestFence, vtDigestReadAllowed, VT_DIGEST_MAX } from './rules.mjs';   // the live digest's month rule, incl. the rollover grace (2026-10-01)
@@ -1201,7 +1201,7 @@ export default {
               return json({ error: 'The end-of-day pack is a campaign manager export.' }, 403);
             const a = await assistList(env, DB, user, digest, ctx).catch(() => null);
             const assist = a && a.status === 200 ? a.body : { error: 'unreachable' };
-            const ov = await overview(env, DB, user, digest, null, { assist });
+            const ov = await overview(env, DB, user, digest, null, { assist, vt: await cmVtOption(DB, user, { kind: 'current' }) });   // spec 083: VT in the pack
             if (ov.status !== 200 || !ov.body.cm) return json({ error: 'Could not build the pack.' }, 500);
             r = { status: 200, body: { markdown: eodMarkdown(ov.body.cm, assist, user.full_name || user.username) } };
           }

@@ -66,7 +66,7 @@ jobs:
                    verify-help-repeat verify-help-contact verify-usage-028 verify-usage-029 verify-usage-030 \
                    verify-drill verify-campaign-moves verify-campaign-split verify-comm-model \
                    verify-attendance-format verify-upload-station-layout verify-digest-fence \
-                   verify-cm-digest verify-coaching-wave verify-cm-signoff-worker verify-cm-view \
+                   verify-cm-digest verify-coaching-wave verify-cm-signoff-worker verify-cm-view verify-cm-vt \
                    verify-empty-month verify-referrals-schedule verify-coaching-attribution verify-live-month-page \
                    verify-health-list; do
             echo "== $t =="; node nicks_code/diagnostics/$t.mjs

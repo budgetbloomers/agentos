@@ -32,3 +32,9 @@ nicks_code/diagnostics/verify-vt-report-oracle.mjs f3c0a158c0a43f21  # E5 specs 
 nicks_code/diagnostics/verify-vt-today.mjs ac9efd5afb1c5a24  # E5 specs 080/081: nicks_code/diagnostics/verify-vt-today.mjs:35 (removed)
 # E6 — spec 082 M2 (the referrals row guard expects the cb field sync-referrals has written since dda2876, 2026-11-16); accepted by Aarav 2026-12-09.
 nicks_code/diagnostics/verify-referrals-schedule.mjs 5318a13a92c723c5  # E6 spec 082: nicks_code/diagnostics/verify-referrals-schedule.mjs:155 (removed)
+# E7 — spec 083 M2 (the client's VT scorecard weights from cycle-2026-12: Attendance 20, Target 20, Fitment 15, QA 15, Conversion 15, Talk 15; vt-2.1); accepted by Aarav 2026-12-11.
+nicks_code/diagnostics/verify-vt-rating.mjs 4fa0734bdd364822  # E7 spec 083: nicks_code/diagnostics/verify-vt-rating.mjs:61 (removed)
+nicks_code/diagnostics/verify-vt-rating.mjs f84d656f658943e7  # E7 spec 083: nicks_code/diagnostics/verify-vt-rating.mjs:62 (removed)
+nicks_code/diagnostics/verify-vt-rules.mjs a129f6022d87d682  # E7 spec 083: nicks_code/diagnostics/verify-vt-rules.mjs:62 (removed)
+nicks_code/diagnostics/verify-vt-rules.mjs f6c2ae5fd023c8c8  # E7 spec 083: nicks_code/diagnostics/verify-vt-rules.mjs:65 (removed)
+nicks_code/diagnostics/verify-vt-rules.mjs 02b6c11201b62ac9  # E7 spec 083: nicks_code/diagnostics/verify-vt-rules.mjs:71 (removed)

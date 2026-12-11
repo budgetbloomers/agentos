@@ -209,7 +209,8 @@ try {
     'an agent row is the engine\'s agent row, field for field', r1 && r1.join(' | '));
   ok(at(ag, r1, 'Rating') === (a1.rating.rated ? a1.rating.score.toFixed(1) + ' · ' + a1.rating.band : '—'), 'its rating is the engine\'s score and band', at(ag, r1, 'Rating'));
   { const tips = await page.evaluate(() => [...document.querySelectorAll('.vt-table th')].filter((th) => th.textContent.trim() === 'Rating').map((th) => th.title));
-    const want = 'Out of 100: ' + ENG.VT_RULES.rating.drivers.map((d) => d.label + ' ' + d.w + ' points').join(' + ');
+    /* the page shows cycle-2026-11, so its tooltip names the weights THAT cycle was scored on (spec 083: vt-2.0 kept for closed cycles) */
+    const want = 'Out of 100: ' + ENG.driversFor('cycle-2026-11').map((d) => d.label + ' ' + d.w + ' points').join(' + ');
     ok(tips.length > 0 && tips.every((t) => t.startsWith(want) && /Fitment Rate 40 points \+ Target Achievement 20 points \+ QA Score 20 points/.test(t) && /not scored/.test(t) && !/Missed Rate|Fitted vs target|GWP/.test(t)),
       'the Rating column\'s tooltip names the vt-2.0 drivers (Fitment Rate 40 + the VAS KPIs, no GWP) and says Missed / Cancelled / Fitments done are not scored', tips[0]); }
   ok(ag.head.includes('Missed') && ag.head.includes('Missed %') && ag.head.includes('Fitments done'), 'Missed, Missed % and Fitments done stay ordinary report columns (vt-1.2: shown, not scored)');

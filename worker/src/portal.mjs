@@ -19,12 +19,12 @@
  */
 
 import { getCoaching, rollUp, sessionsForAgent, withinWindow, CX_RULES, coachAnalysis, sessionThemes, STALE_HOURS, LM_TYPE_LABEL, withoutText } from './coaching.mjs';
-import { campKey, cmOverviewBody, effectiveCamps, blockPanelFor, rowInTenure, TENURE_KEYS } from './campaign.mjs';
+import { campKey, cmOverviewBody, effectiveCamps, blockPanelFor, rowInTenure, TENURE_KEYS, vtInScope, vtCycleFor } from './campaign.mjs';
 import { cycleRange, cyclesNow } from './cycle.mjs';   // the billing month (26th–25th), spec 001-cm-view-signoff
 import { rangeOf, rangeFilling, queueList, enqueueRange, RANGE_QUEUE_KEY } from './range.mjs';   // the custom range, spec 006-cm-custom-range
 import { withFloorEx, checksFor, VAT } from './rules.mjs';
 import { drillFor } from './drill.mjs';
-import { vtAgentOverview, vtTeamFallback } from './vt.mjs';   // spec 071 Phase E: a CB on the published VT digest gets the VT card   // the KPI drill-down verdicts (sprint 2026-09-29, item 3)
+import { vtAgentOverview, vtTeamFallback, loadVtDigest } from './vt.mjs';   // spec 071 Phase E: a CB on the published VT digest gets the VT card   // the KPI drill-down verdicts (sprint 2026-09-29, item 3)
 /* what drillFor needs beyond the agent row: the floor's ex-VAT twin and how far the month has run */
 const drillCtx = (digest, nba) => ({ floorEx: withFloorEx(nba && nba.thresholds).gwpFloorEx,
   workingDays: digest.workingDays, daysWithData: digest.daysWithData, dates: digest.dates, period: digest.period });   // one number, one verdict (2026-09-07): the floor and the two checks are decided once
@@ -391,6 +391,24 @@ async function withVtAgentExtras(env, DB, vt) {
   return { ...vt, body: { ...b, links, coaching } };
 }
 
+/* VEHICLE TRACKING ON THE CAMPAIGN MANAGER'S VIEW (spec 083 M1). When the manager holds VT (vtInScope — the same rule the
+   manager's VT tab uses), read the VT business month their period falls in: the live VT digest when it IS that month (or
+   for the live month), else that month's frozen key. {digest, exact} | null. A failed read is logged and VT is left off
+   — the VAS screen never fails because of it. */
+export async function cmVtOption(DB, user, per) {
+  const ctx = globalThis.__cmCtx;
+  if (!user || !ctx || !vtInScope(ctx, user.username)) return null;
+  const { cycleKey, exact } = vtCycleFor(per);
+  try {
+    const live = await loadVtDigest(DB, null);
+    const d = !cycleKey || (live && live.period && live.period.key === cycleKey) ? live : await loadVtDigest(DB, cycleKey);
+    return d ? { digest: d, exact } : null;
+  } catch (e) {
+    console.warn('VT digest for the campaign manager view could not be read', String((e && e.message) || e).slice(0, 200));
+    return null;
+  }
+}
+
 export async function overviewRequest(env, DB, user, q, opts) {
   const { getAssist, nowMs = Date.now() } = opts || {};
   q = q || {};
@@ -431,7 +449,8 @@ export async function overviewRequest(env, DB, user, q, opts) {
   /* a range still FILLING (its end within the last 2 days) is rebuilt on every engine run, so its age matters like the
      live month's \u2014 it is not a "closed period, figures as published" (spec 006, FR-008) */
   const periodOpen = per.kind === 'range' && rangeFilling(per.to, nowMs);
-  const r = await overview(env, DB, user, digest, months, { assist, tenure, periodKind: per.kind, periodOpen });
+  const vtOpt = await cmVtOption(DB, user, per);   // spec 083: VT as one more campaign, when the manager holds it
+  const r = await overview(env, DB, user, digest, months, { assist, tenure, periodKind: per.kind, periodOpen, vt: vtOpt });
   if (r.status !== 200) return r;
   const cn = cyclesNow(nowMs);
   r.body.period = periodOf(per, digest, nowMs);
@@ -1098,7 +1117,8 @@ export async function overview(env, DB, user, digest, months, extra) {
     const assist = (extra && extra.assist) || { error: 'Assistance data was not loaded.' };
     const cmCtx = globalThis.__cmCtx;
     const tenure = (extra && extra.tenure) || 'all';
-    const body = cmOverviewBody(digest, auth, assist, cmCtx, { tenure, periodKind: (extra && extra.periodKind) || 'current', periodOpen: !!(extra && extra.periodOpen) });
+    const body = cmOverviewBody(digest, auth, assist, cmCtx, { tenure, periodKind: (extra && extra.periodKind) || 'current', periodOpen: !!(extra && extra.periodOpen),
+      vt: (extra && extra.vt) || null });
     /* THE CM'S REPORT DATA (contract C2): the SAME agent rows the team overview returns, for the manager's campaigns
        inside the chosen tenure, plus the engine's own leader and campaign blocks cut to those campaigns — nothing is
        summed here (the blocks are whole-period aggregates PULSE built, so a tenure slice does not re-cut them).

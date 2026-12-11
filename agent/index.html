@@ -4789,8 +4789,75 @@ function cmHelpRows(c){
   }
   return rows.slice().sort(function(x,y){ return (y.oldestDays==null?-1:y.oldestDays)-(x.oldestDays==null?-1:x.oldestDays); });   // oldest first
 }
+/* ---------- VEHICLE TRACKING ON THE MANAGER'S VIEW (spec 083 M1, 2026-12-11 — "VT Campaign not selectable" / "Fabian is
+   not reflecting"). The Worker sends VT as one more campaign entry (c.vt) built from the VT digest: fitments, not GWP, and a
+   BUSINESS month (26th → 25th). The page paints what it was sent — no figure is worked out here. ---------- */
+function cmVtNotice(c){
+  return c&&c.notice?'<div class="cm-band">'+esc(c.notice)+'</div>':'';
+}
+function cmVtCmdPage(c){
+  var k=c.kpis, reqs=cmReqs(c.key), open=reqs.filter(function(r){return !r.closed;});
+  var missing=c.teams.filter(function(t){return t.agents>0&&t.pct!=null&&t.pct<1;});
+  var asking=[...new Set(open.map(function(r){return r.tl;}))];
+  var fr=k.fitRate||{}, cyc=(c.cycle&&c.cycle.label)||'';
+  var tiles='<div class="kpi-grid">'
+    +kpi('🎯','var(--blue-soft)','Sales this business month',num(k.sales.v),'of '+num(k.sales.target),
+      (k.sales.pct!=null?Math.round(k.sales.pct*100)+'% to target':'No target set'))
+    +kpi('👥',missing.length?'var(--red-soft)':'var(--green-soft)','Team leaders missing target',
+      num(missing.length),'of '+num(c.teams.length),
+      missing.length?missing.map(function(t){return t.tl.split(' ')[0];}).join(', '):'Everyone is at target')
+    +kpi('🙋',open.length?'var(--amber-soft)':'var(--green-soft)','Team leaders asking for help',
+      num(asking.length),'',num(open.length)+' open request'+(open.length===1?'':'s'))
+    +'</div>';
+  var b=c.brief||{signals:[],actions:[]};
+  var brief='<div class="card"><h3>✦ Nikola · campaign brief</h3><p class="why">'+b.signals.map(esc).join(' ')+'</p></div>';
+  var nums='<h3 style="margin:16px 0 4px;font-size:14px">Vehicle Tracking numbers · business month '+esc(cyc)+'</h3>'
+    +'<p class="why">From the Vehicle Tracking engine, added up across the '+num(c.teams.length)+' VT team'+(c.teams.length===1?'':'s')
+    +'. QA, attendance, talk time and conversion are the mean of the agents’ own card figures. GWP is not measured for Vehicle Tracking — its commission is paid on fitments.</p>'
+    +'<div class="kpi-grid">'
+    +kpi('🧾','var(--blue-soft)','Total Sales',num(k.sales.v),'of '+num(k.sales.target)+' target',
+      (k.sales.pct!=null?Math.round(k.sales.pct*100)+'% to the business-month-to-date target':''))
+    +kpi('🔧',(fr.v!=null&&fr.budget!=null&&fr.v<fr.budget)?'var(--amber-soft)':'var(--green-soft)','Fitment Rate',
+      (fr.v==null?'—':pct(fr.v,1)),'',num(fr.fitted)+' fitted of '+num(fr.sales)+' sales'+(fr.budget!=null?' · budget '+pct(fr.budget,0):''))
+    +kpi('📅','var(--blue-soft)','Still in play',num((k.inPlay&&k.inPlay.scheduled)||0),'scheduled',
+      num((k.inPlay&&k.inPlay.missed)||0)+' missed · '+num((k.inPlay&&k.inPlay.rollover)||0)+' rolled over')
+    +kpi('↩️',(k.canc.rate!=null&&k.canc.guard!=null&&k.canc.rate>k.canc.guard)?'var(--red-soft)':'var(--blue-soft)','Cancellations',
+      num(k.canc.v),'',(k.canc.rate==null?'No sales yet':pct(k.canc.rate,1)+' of sales'+(k.canc.guard!=null?' · budget '+pct(k.canc.guard,0):'')))
+    +kpi('⭐',(k.qa.v!=null&&k.qa.v<k.qa.target)?'var(--amber-soft)':'var(--green-soft)','Average QA Score',
+      (k.qa.v==null?'—':pct(k.qa.v,1)),'','target '+pct(k.qa.target,0)+' · mean of agent means')
+    +kpi('🕐',(k.att.v!=null&&k.att.v<k.att.target)?'var(--amber-soft)':'var(--green-soft)','Attendance',
+      (k.att.v==null?'—':pct(k.att.v,0)),'','target '+pct(k.att.target,0)+' · mean of agents')
+    +kpi('📞','var(--blue-soft)','Average Talk Time',(k.talk.v==null?'—':cmHM(k.talk.v/60)),(k.talk.v==null?'':' a session'),'mean of the agents’ cards')
+    +(k.conv==null?kpi('🔁','var(--bg)','Conversion Rate','—','',k.convWhy||'Not available for this business month.')
+      :kpi('🔁','var(--blue-soft)','Conversion Rate',pct(k.conv.v,1),'',k.conv.basis||''))
+    +kpi('💰','var(--bg)','Total GWP','—','','Not measured for Vehicle Tracking')
+    +'</div>';
+  var un=c.unattributed&&c.unattributed.vtUnmatched;
+  var unHtml=un?'<div class="cm-band warn">'+num(un.cases)+' Vehicle Tracking case'+(un.cases===1?'':'s')+' from '+num(un.sellers)
+    +' seller'+(un.sellers===1?'':'s')+' not on the Agent List — counted on the VT floor, not on any team here. Sent for data review.</div>':'';
+  return cmBandHTML()+cmVtNotice(c)+tiles+brief+nums+unHtml
+    +(c.reconciled?'':'<div class="cm-band warn">The campaign total does not equal the sum of the teams shown. Re-publish from PULSE.</div>');
+}
+/* "All campaigns": the VT business month as its own card — never added into the VAS totals above it (D3) */
+function cmVtAllCard(c){
+  var v=c.kpis&&c.kpis.vt; if(!v) return '';
+  return '<div class="card"><h3>Vehicle Tracking this business month <span class="cnt">'+esc(v.label||'')+'</span></h3>'
+    +'<p class="why">The totals above exclude Vehicle Tracking — VT sells fitments against its own target and is not measured in GWP, so it is shown on its own. Its team leaders are in the Team Leaders table.</p>'
+    +'<div class="kpi-grid">'
+    +kpi('🧾','var(--blue-soft)','VT sales',num(v.sales),'of '+num(v.target),(v.pct!=null?Math.round(v.pct*100)+'% to target':'No target set'))
+    +kpi('🔧','var(--blue-soft)','VT fitment rate',(v.fitRate==null?'—':pct(v.fitRate,1)),'',(v.fitBudget!=null?'budget '+pct(v.fitBudget,0):''))
+    +'</div><p class="why"><button class="btn" data-cmsel="vt">Open Vehicle Tracking</button></p></div>';
+}
+/* a VAS report tab (Month to date, Weekly, Daily, Variance, Lead management) with VT chosen: VT's reports are its own tab */
+function cmVtReportCard(){
+  return '<div class="card"><h3>Vehicle Tracking reports are on the Vehicle Tracking tab</h3>'
+    +'<p class="why">This report is built from the VAS uploads. Vehicle Tracking’s month to date, weekly and daily reports are built from its own uploads, by business month.</p>'
+    +'<button class="btn primary" id="cmToVt">Open Vehicle Tracking reports</button></div>';
+}
 function cmCmdPage(c){
+  if(c.vt) return cmVtCmdPage(c);
   var k=c.kpis, a=(D.assist&&!D.assist.error&&D.assist.kpis)||null;
+  var vasTeamsN=c.teams.filter(function(t){return !t.vt;}).length;   // "All campaigns" carries VT rows too (spec 083) — its totals do not
   var reqs=cmReqs(c.key), open=reqs.filter(function(r){return !r.closed;});
   var missing=c.teams.filter(function(t){return t.agents>0&&t.pct!=null&&t.pct<1;});
   var risky=open.filter(function(r){return r.sla.state==='breached'||r.sla.state==='near';});
@@ -4829,8 +4896,8 @@ function cmCmdPage(c){
   /* the fourteen sales measures */
   var proj=c.projection;
   var sales='<h3 style="margin:16px 0 4px;font-size:14px">My sales numbers</h3>'
-    +'<p class="why">Every figure is the team-leader measure, added up across the '+num(c.teams.length)
-    +' team'+(c.teams.length===1?'':'s')+' on this campaign, for this month so far. Nothing here is a separate calculation.</p>'
+    +'<p class="why">Every figure is the team-leader measure, added up across the '+num(vasTeamsN)
+    +' team'+(vasTeamsN===1?'':'s')+' on this campaign, for this month so far'+(k.vt?' (Vehicle Tracking excluded — it has its own card below)':'')+'. Nothing here is a separate calculation.</p>'
     +'<div class="kpi-grid">'
     +kpi('🧾','var(--blue-soft)','Total Sales',num(k.sales.v),'of '+num(k.sales.target)+' target',
       (k.sales.pct!=null?Math.round(k.sales.pct*100)+'% to the month-to-date target':''),
@@ -4943,7 +5010,7 @@ function cmCmdPage(c){
       }).join('')+'</tbody></table></div></div>');
   }
 
-  return cmBandHTML()+tiles+brief+sales+unHtml+unblock+block
+  return cmBandHTML()+tiles+brief+sales+cmVtAllCard(c)+unHtml+unblock+block
     +(c.reconciled?'':'<div class="cm-band warn">The campaign total does not equal the sum of the teams shown — the digest is inconsistent. Treat these figures with care and re-publish from PULSE.</div>');
 }
 
@@ -4964,8 +5031,9 @@ function cmTeamsPage(c){
       +'<div class="sub2">'+esc(t.team)+'</div></td>'
       +'<td class="num">'+num(t.agents)+'</td>'
       +'<td class="num">'+num(t.sales)+' / '+num(t.target)+'</td>'
-      +'<td class="num">'+R(t.gwp)+'</td>'
+      +'<td class="num">'+(t.gwp==null?'—':R(t.gwp))+'</td>'   // a VT row: GWP not measured (spec 083) — never R 0
       +'<td class="num">'+(t.aveG==null?'—':R(t.aveG))+'</td>'
+      +'<td class="num">'+(t.fitRate==null?'—':'<span title="'+esc(t.fitBudget!=null?'budget '+pct(t.fitBudget,0):'')+'">'+pct(t.fitRate,1)+'</span>')+'</td>'
       +'<td class="num">'+cmTeamConv(t)+'</td>'
       +'<td class="num">'+cmTeamContact(t)+'</td>'
       +'<td class="num">'+(t.qa==null?'—':pct(t.qa,1))+'</td>'
@@ -4981,11 +5049,13 @@ function cmTeamsPage(c){
       +'<td class="l sub2" style="min-width:220px">'+esc(t.next||'—')+'</td>'
       +'</tr>';
     if(!exp) return main;
-    return main+'<tr><td colspan="18" style="background:var(--bg);padding:10px 14px">'
-      +'<b style="font-size:12px">'+esc(t.tl)+'\u2019s agents on '+esc(c.label)+'</b> — click a name for their month and coaching<br>'
+    /* a VT row's people open the Vehicle Tracking card (data-vtcb, agent/vt-view.js), never the VAS drill-down (spec 083) */
+    var cbAttr=t.vt?'data-vtcb':'data-cb';
+    return main+'<tr><td colspan="19" style="background:var(--bg);padding:10px 14px">'
+      +'<b style="font-size:12px">'+esc(t.tl)+'\u2019s agents on '+esc(t.vt?'Vehicle Tracking':c.label)+'</b> — click a name for '+(t.vt?'their Vehicle Tracking card':'their month and coaching')+'<br>'
       +t.codes.map(function(code){
         var ag=null; (c.agentIndex||[]).some(function(x){ if(x.code===code){ag=x;return true;} return false;});
-        return '<button class="lnk" data-cb="'+esc(code)+'" style="margin:6px 14px 0 0">'
+        return '<button class="lnk" '+cbAttr+'="'+esc(code)+'" style="margin:6px 14px 0 0">'
           +esc((ag&&ag.name)||code)+'</button>';
       }).join('')
       +'</td></tr>';
@@ -4995,7 +5065,7 @@ function cmTeamsPage(c){
     +'<div class="card"><h3>Sales performance and assistance <span class="cnt">'+num(c.teams.length)+'</span></h3>'
     +'<p class="why">One row per team leader '+(c.key==='all'?'across every campaign you hold — a leader running two campaigns is two rows, because a team is one leader AND one campaign':'on this campaign')+'. The point of putting the two halves side by side is to tell a leadership problem from a blockage — the last column says which one this row is. The stripe is the row\u2019s status: red needs you today, amber this week, green is holding.</p>'
     +'<div class="scroller"><table class="tbl cmtbl" style="min-width:1600px"><thead><tr>'
-    +'<th class="l">Team leader</th><th>Agents</th><th>Sales / target</th><th>GWP</th><th>Avg GWP a sale</th>'
+    +'<th class="l">Team leader</th><th>Agents</th><th>Sales / target</th><th>GWP</th><th>Avg GWP a sale</th><th>Fitment</th>'
     +'<th>Conversion</th><th>Contact rate</th><th>QA</th><th>Cancellations</th><th>Attendance</th>'
     +'<th>Open</th><th>Top priority</th><th>Within SLA</th><th>Repeats</th><th>Last session</th>'
     +'<th>After assistance</th><th>Status</th><th class="l">Next action</th>'
@@ -5335,6 +5405,7 @@ function cmTenureSelect(c){
 }
 /* "Courtesy · M1 · 26 Aug – 25 Sep 2026" — what the numbers on screen are, stated */
 function cmSelectionLine(c){
+  if(c&&c.vt) return c.label+' · business month '+((c.cycle&&c.cycle.label)||'');   // spec 083: VT is not cut by tenure or calendar month
   var per=(CMNOPUB&&CMNOPUB.period&&CMNOPUB.period.label)||prettyPeriod();
   return c.label+' · '+cmTenLabel(CMTEN)+' · '+per;
 }
@@ -5617,6 +5688,7 @@ function cmView(){
   var gate=(VIEW==='cm_set'||VIEW==='cm_coach'||VIEW==='cm_hub')?'':cmGateCard(c);
   var body=gate?gate
     :VIEW==='cm_hub'?cmHubBody()
+    :(c.vt&&['cm_mtd','cm_daily','cm_weekly','cm_variance','cm_leads'].indexOf(VIEW)>=0)?cmVtReportCard()   // spec 083: VT's reports are its own tab
     :VIEW==='cm_teams'?cmTeamsPage(c)
     :VIEW==='cm_mtd'?pageMTD()
     :VIEW==='cm_daily'?pageDailyTeam()
@@ -5643,6 +5715,10 @@ function cmView(){
     VIEW,right);
   var out=$('out'); if(out) out.onclick=signOut;
   var toCm=$('cmToCampaign'); if(toCm) toCm.onclick=function(){ VIEW='cm'; render(); };
+  var toVt=$('cmToVt'); if(toVt) toVt.onclick=function(){ VIEW='cm_vt'; render(); };   // spec 083
+  Array.prototype.forEach.call(document.querySelectorAll('[data-cmsel]'),function(b){
+    b.onclick=function(){ CMSEL=b.getAttribute('data-cmsel'); CMEXP={}; VIEW='cm'; render(); };
+  });
   if(VIEW==='cm_hub'){ cmHubEnsure(); cmHubSync(); var hubRt=$('cmHubRetry'); if(hubRt) hubRt.onclick=cmHubRetry; }
   var selEl=$('cmSel'); if(selEl) selEl.onchange=function(){ CMSEL=selEl.value; CMEXP={}; render(); };
   var tenEl=$('cmTenure'); if(tenEl) tenEl.onchange=function(){ cmAsk(CMPER,tenEl.value); };

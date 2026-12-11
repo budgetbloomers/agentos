@@ -615,9 +615,10 @@ function cellOf(c, row) {
   if (c.t === 's') return row.meta[c.k];
   var w = row.w || {}; return w[c.k] == null ? null : w[c.k];
 }
-/* the Rating column's tooltip, from the rule book's drivers (vt-1.2: two, 50 + 50) */
-function ratingTip() {
-  return 'Out of 100: ' + R().rating.drivers.map(function (d) { return d.label + ' ' + d.w + ' points'; }).join(' + ')
+/* the Rating column's tooltip: the weights the cycle ON SCREEN was scored on (spec 083 — VTEngine.driversFor, never the
+   current list for a closed cycle) */
+function ratingTip(cycleKey) {
+  return 'Out of 100: ' + E().driversFor(cycleKey).map(function (d) { return d.label + ' ' + d.w + ' points'; }).join(' + ')
     + '. Missed, Cancelled and Fitments done are shown as columns, not scored: a missed or cancelled sale is a sale not fitted, so it already lowers Fitment Rate.';
 }
 function ratingText(a) {
@@ -670,7 +671,7 @@ function agentTable(view, M, f, idx) {
   var tot = totalOf(M, f);
   rows.push({ cls: 'total', meta: { tl: tot.label, sub: '', agent: '' }, w: winOf(tot.obj, view, idx) });
   var cols = [col('Team leader', 'tl', 's', 1), col('Sub-campaign', 'sub', 's', 1), col('Agent', 'agent', 's', 1)].concat(figCols(view, M));
-  if (view === 'mtd') { var rc = col('Rating', 'rating', 's'); rc.tip = ratingTip(); cols.push(rc); }
+  if (view === 'mtd') { var rc = col('Rating', 'rating', 's'); rc.tip = ratingTip(M.period && M.period.key); cols.push(rc); }
   return { cols: cols, rows: rows, notes: notes };
 }
 function aggTable(M, label, items) {

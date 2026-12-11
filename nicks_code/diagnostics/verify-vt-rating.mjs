@@ -56,10 +56,15 @@ const full = (o = {}, a = {}) => {
 };
 
 console.log('\n== the rule book: the VAS drivers, GWP replaced by ONE Fitment Rate ==');
-eq('drivers and weights (vt-2.0)', E.VT_RULES.rating.drivers.map(d => [d.k, d.w]), [['fitRate', 40], ['targetAch', 20], ['qa', 20], ['conv', 10], ['talk', 5], ['attendance', 5]]);
-eq('weights total 100', E.VT_RULES.rating.drivers.reduce((s, d) => s + d.w, 0), 100);
-ok('Fitment Rate carries exactly the two GWP weights of the VAS card', part({ parts: E.VT_RULES.rating.drivers }, 'fitRate').w === COMP.drivers.filter(d => /^gwp/.test(d.k)).reduce((s, d) => s + d.w, 0));
-ok('every other VAS driver is here at its VAS weight', COMP.drivers.filter(d => !/^gwp/.test(d.k)).every(d => (part({ parts: E.VT_RULES.rating.drivers }, d.k) || {}).w === d.w));
+const OLD = E.driversFor('cycle-2026-11'), NEW = E.driversFor('cycle-2026-12');
+eq('cycle-2026-11 and earlier keep the vt-2.0 weights', OLD.map(d => [d.k, d.w]), [['fitRate', 40], ['targetAch', 20], ['qa', 20], ['conv', 10], ['talk', 5], ['attendance', 5]]);
+eq('…as does every earlier cycle', E.driversFor('cycle-2026-10').map(d => d.w), [40, 20, 20, 10, 5, 5]);
+eq('cycle-2026-12 on is vt-2.1, the client weights (spec 083)', NEW.map(d => [d.k, d.w]), [['fitRate', 15], ['targetAch', 20], ['qa', 15], ['conv', 15], ['talk', 15], ['attendance', 20]]);
+eq('…and every later cycle', E.driversFor('cycle-2027-03').map(d => d.w), [15, 20, 15, 15, 15, 20]);
+eq('weights total 100 both ways', [OLD.reduce((s, d) => s + d.w, 0), NEW.reduce((s, d) => s + d.w, 0)], [100, 100]);
+ok('vt-2.0: Fitment Rate carried exactly the two GWP weights of the VAS card', part({ parts: OLD }, 'fitRate').w === COMP.drivers.filter(d => /^gwp/.test(d.k)).reduce((s, d) => s + d.w, 0));
+ok('vt-2.0: every other VAS driver at its VAS weight', COMP.drivers.filter(d => !/^gwp/.test(d.k)).every(d => (part({ parts: OLD }, d.k) || {}).w === d.w));
+ok('the labels, windows and notes are the same both ways (only w moves)', JSON.stringify(OLD.map(d => [d.k, d.label, d.dir, d.window])) === JSON.stringify(NEW.map(d => [d.k, d.label, d.dir, d.window])));
 ok('no GWP, Missed, Fitted vs target or Cancellation driver', !E.VT_RULES.rating.drivers.some(d => /gwp|miss|cancel/i.test(d.k + d.label) || d.k === 'fitted'));
 eq('bands are the VAS bands', E.VT_RULES.rating.bands, COMP.bands.map(b => ({ label: b.label, min: b.min })));
 eq('the window is the VAS one (5 sessions)', E.VT_RULES.rating.windowSessions, COMP.windowSessions);
@@ -79,11 +84,24 @@ console.log('\n== a full VT card: six drivers measured ==');
 
   console.log('\n== ONE FUNCTION: the VAS card\'s CompositeCore gives the same number ==');
   const m = {}, t = {}; r.parts.forEach(p => { m[p.k] = p.value; t[p.k] = p.target; });
-  const c = Core.score({ drivers: E.VT_RULES.rating.drivers, floor: COMP.floor, bands: COMP.bands }, m, t, {});
+  const c = Core.score({ drivers: E.driversFor('cycle-2026-11'), floor: COMP.floor, bands: COMP.bands }, m, t, {});
   eq('CompositeCore.score on the same measures = the VT score, band and points', [c.score, c.band, c.parts.map(x => x.points)], [r.score, r.band, r.parts.map(p => p.points)]);
   const vasShaped = { ...COMP, drivers: [{ k: 'fitRate', w: 40, label: 'Fitment Rate' }, ...COMP.drivers.filter(d => !/^gwp/.test(d.k))] };
   const v = Core.score(vasShaped, m, t, {});
   eq('a VAS-shaped rule book (composite_rules.json, GWP swapped for fitment) scores the identical number', [v.score, v.band], [r.score, r.band]); }
+
+console.log('\n== spec 083 · the client weights score December (the same measures, hand-worked) ==');
+{ const V = vasData();
+  const r = E.rating(agent({ sales: 40, current: 40, fitted: 34, missed: 0, scheduled: 6, fitDone: 34 }),
+    { cycleKey: 'cycle-2026-12', vas: V, vasRow: E.vasOf('CB9101', V, '2026-10-26', '2026-11-03', dayRows), conv: { cycle: 'cycle-2026-12', v: 8 }, dataDays: 7 });
+  /* fitment 85/85 → 15 · TA 92.3 % (floor 50 %: 0.846) → 16.9 · QA 81/90 (0.8) → 12 · conv 10/8 → 15 · talk 200/210 (0.905) → 13.6 · attendance 100 → 20 */
+  eq('points per driver on vt-2.1', r.parts.map(p => [p.k, p.w, p.points]), [['fitRate', 15, 15], ['targetAch', 20, 16.9], ['qa', 15, 12], ['conv', 15, 15], ['talk', 15, 13.6], ['attendance', 20, 20]]);
+  eq('score 92.5 (it was 92.4 on vt-2.0), Elite', [r.weightScored, r.score, r.band], [100, 92.5, 'Elite']);
+  const n = full();
+  eq('the SAME agent in cycle-2026-11 still scores 92.4 on vt-2.0 (a closed cycle never moves)', [n.score, part(n, 'fitRate').w, part(n, 'fitRate').points], [92.4, 40, 40]);
+  const u = E.rating(agent({ sales: 40, current: 40, fitted: 34, missed: 0, scheduled: 6, fitDone: 34 }),
+    { cycleKey: 'cycle-2026-12', vas: V, vasRow: E.vasOf('CB9101', V, '2026-10-26', '2026-11-03', dayRows), conv: null, dataDays: 7 });
+  eq('no conversion target: Conversion unmeasured, the other 85 renormalise', [part(u, 'conv').measured, u.weightScored, u.score], [false, 85, Math.round((15 + 16.9 + 12 + 13.6 + 20) / 85 * 1000) / 10]); }
 
 console.log('\n== the windows ==');
 { const days = D.map((d, i) => ({ d, emp: 1, act: i === 5 ? 0 : 1, talk: i === 5 ? 0 : 200 }));

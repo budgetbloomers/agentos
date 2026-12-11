@@ -59,16 +59,21 @@ ok('extraHolidays equal the VAS one-off public holidays', JSON.stringify(E.VT_RU
 ok('bands equal the VAS composite bands', JSON.stringify(E.VT_RULES.rating.bands) === JSON.stringify(COMP.bands.map(b => ({ label: b.label, min: b.min }))),
   JSON.stringify(COMP.bands));
 ok('driver weights total 100', E.VT_RULES.rating.drivers.reduce((s, x) => s + x.w, 0) === 100);
-ok('vt-2.0: the VAS composite drivers with GWP replaced by ONE Fitment Rate 40 (owner 2026-11-26)',
-  E.VT_RULES.rating.drivers.map(x => x.k + ':' + x.w + ':' + x.dir).join(',') === 'fitRate:40:higher,targetAch:20:higher,qa:20:higher,conv:10:higher,talk:5:higher,attendance:5:higher',
+ok('vt-2.1: the client\'s weights (spec 083, 2026-12-11) — Attendance 20 · Target 20 · Fitment 15 · QA 15 · Conversion 15 · Talk 15',
+  E.VT_RULES.rating.drivers.map(x => x.k + ':' + x.w + ':' + x.dir).join(',') === 'fitRate:15:higher,targetAch:20:higher,qa:15:higher,conv:15:higher,talk:15:higher,attendance:20:higher',
   E.VT_RULES.rating.drivers.map(x => x.k + ':' + x.w).join(','));
-ok('vt-2.0: every non-GWP VAS driver is a VT driver at its VAS weight, and Fitment carries the two GWP weights',
-  COMP.drivers.every(d => /^gwp/.test(d.k) || (E.VT_RULES.rating.drivers.find(x => x.k === d.k) || {}).w === d.w)
-  && E.VT_RULES.rating.drivers.find(x => x.k === 'fitRate').w === COMP.drivers.filter(d => /^gwp/.test(d.k)).reduce((s, d) => s + d.w, 0));
+{ const old = (E.VT_RULES.rating.weightsByCycle || []).find(x => x.version === 'vt-2.0') || { w: {} };
+  ok('vt-2.0 is kept for the cycles it scored (through cycle-2026-11): every non-GWP VAS driver at its VAS weight, Fitment the two GWP weights',
+    old.through === 'cycle-2026-11' && COMP.drivers.every(d => /^gwp/.test(d.k) || old.w[d.k] === d.w)
+    && old.w.fitRate === COMP.drivers.filter(d => /^gwp/.test(d.k)).reduce((s, d) => s + d.w, 0), JSON.stringify(old));
+  ok('every weightsByCycle set names all six drivers and totals 100', (E.VT_RULES.rating.weightsByCycle || []).length > 0 && E.VT_RULES.rating.weightsByCycle.every(x =>
+    E.VT_RULES.rating.drivers.every(d => typeof x.w[d.k] === 'number') && Object.values(x.w).reduce((s, v) => s + v, 0) === 100));
+  const c = SPEC._changes.find(x => x.date === '2026-12-11' && /rating\.drivers/.test(x.key));
+  ok('a dated _changes[] entry (2026-12-11) records the client request, from vt-2.0 to vt-2.1', !!c && /client/i.test(c.by + c.why) && /vt-2\.1/.test(c.to)); }
 ok('vt-2.0: no GWP driver is scored', !E.VT_RULES.rating.drivers.some(x => /gwp/i.test(x.k + x.label)));
 { const c = SPEC._changes.find(x => x.date === '2026-11-26' && /rating\.drivers/.test(x.key));
   ok('a dated _changes[] entry (2026-11-26) quotes the owner and gives the reason fitment is ONE driver', !!c && /replace it with fitment/.test(c.by) && /twice/.test(c.why) && /vt-2\.0/.test(c.to)); }
-ok('the rule book is version vt-2.0 (vt-1.3 the BI nameHint; vt-1.4 the 072 dashboard keys; vt-2.0 the VAS drivers)', E.VT_RULES.version === 'vt-2.0', E.VT_RULES.version);
+ok('the rule book is version vt-2.1 (vt-2.1 the client weights, spec 083; vt-1.3 the BI nameHint; vt-1.4 the 072 dashboard keys; vt-2.0 the VAS drivers)', E.VT_RULES.version === 'vt-2.1', E.VT_RULES.version);
 ok('vt-1.3: the BI header is shared with the VAS BI Active export, so detection.vtBiFitted carries nameHint "fitted" and the engine tests names with it',
   E.VT_RULES.detection.vtBiFitted.nameHint === 'fitted' && E.isBiFittedName('BI Active Fitted 231126.xlsx') && !E.isBiFittedName('BI Active 231126.xlsx'), E.VT_RULES.detection.vtBiFitted.nameHint);
 { const c = SPEC._changes.find(x => x.date === '2026-11-24' && x.key === 'detection.vtBiFitted.nameHint');
