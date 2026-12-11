@@ -1825,6 +1825,22 @@ window.addEventListener('beforeunload',function(e){
    edit, a manual row — stays with this tab. Row-keyed stores union with this tab winning its own
    keys; snapshots take the newer stamp; the Agent List and everything that hangs off it move
    together, to the later receipt. Nothing either side uploaded is dropped. */
+/* ONE REGISTER ENTRY PER TYPE + NAME, FOR EVERY TYPE (2026-12-11). Two tabs saving the same upload at once used to leave it
+   in the register twice — the merge below unions by hash / stamp, so one file under two hashes (an attendance export, an
+   evaluations export) or two stamps (two Open Cases books) survived as twins, and verify-composite-score flagged four in the
+   live state. The 21 Sep fix collapsed Agent List twins only, because dropping a DATED twin could leave days no entry
+   claims. So: keep the NEWER entry (its hash, rows and stamp; on a tie the later in the list) and fold the twin's days
+   into it — every day either copy brought in stays claimed, and "remove file" still clears them all. regFile already
+   keeps one entry per type + name on upload; this is the same rule for merged and saved registers. */
+function collapseFileTwins(files){
+  const k=f=>String(f.type)+'|'+String(f.name||''), newest={}, days={}, n={};
+  for(const f of files){ if(!f) continue; const key=k(f); n[key]=(n[key]||0)+1;
+    if(!newest[key]||String(f.at||'')>=String(newest[key].at||'')) newest[key]=f;
+    const ds=days[key]||(days[key]=new Set()); for(const d of (f.dates||[])) ds.add(d); }
+  return files.filter(f=>f&&newest[k(f)]===f).map(f=>{ const key=k(f);
+    if(n[key]<2||!days[key].size) return f;
+    return Object.assign({},f,{dates:[...days[key]].sort()}); });
+}
 function mergeStates(mine,theirs){
   const out=Object.assign({},theirs);
   const fileKey=f=>f.hash||(String(f.name||'')+'|'+String(f.at||''));
@@ -1834,12 +1850,9 @@ function mergeStates(mine,theirs){
   /* regFile keeps ONE entry per type+name; the union must too. The adopted Agent List record
      carries no hash by design, so two tabs adopting the same record at different times both
      passed the key above and the register read "Agent List — published as of 2026-09-18" twice
-     (verify-composite-score, 2026-09-21). Keep the later stamp. ROSTER ENTRIES ONLY: they carry
-     no dates, so nothing is orphaned; a dated file's twin must go through regFile, whose
-     stale-day cleanup this collapse would bypass. */
-  { const isRoster=f=>/^roster/.test(String(f&&f.type||'')); const newest={};
-    for(const f of out.files){ if(!isRoster(f)) continue; const k=String(f.type)+'|'+String(f.name||''); if(!newest[k]||String(f.at||'')>String(newest[k].at||'')) newest[k]=f; }
-    out.files=out.files.filter(f=>!isRoster(f)||newest[String(f.type)+'|'+String(f.name||'')]===f); }
+     (verify-composite-score, 2026-09-21). Keep the later stamp. Since 2026-12-11 for EVERY type:
+     a dated twin's days fold into the kept entry (collapseFileTwins), so no day is orphaned. */
+  out.files=collapseFileTwins(out.files);   // every type since 2026-12-11 — a dated twin's days fold into the kept entry
   const newestAt=files=>{ const m={}; for(const f of files) for(const d of (f.dates||[])) if(!m[d]||String(f.at||'')>m[d]) m[d]=String(f.at||''); return m; };
   const mineAt=newestAt(myFiles), thAt=newestAt(thFiles);
   const mineWins=d=>{ const a=mineAt[d], b=thAt[d]; if(a==null&&b==null) return true; if(a==null) return false; if(b==null) return true; return a>=b; };
@@ -4625,12 +4638,10 @@ function pruneDeadFiles(){
      2026-09-10), which registered one hash twice and failed verify-no-duplicates. Stripped here so
      state saved before the fix heals on the next rebuild. */
   (S.files||[]).forEach(f=>{ if(f&&f.hash&&/^Agent List — published/.test(String(f.name||''))) delete f.hash; });
-  /* ONE ROSTER ENTRY PER TYPE+NAME (regFile's own rule). A compare-and-set merge before 2026-09-21
-     could keep two adopted-roster entries with different stamps; state saved that way heals here.
-     Roster entries only — they carry no dates, so dropping the older twin orphans nothing. */
-  { const isRoster=f=>/^roster/.test(String(f&&f.type||'')); const newest={};
-    for(const f of (S.files||[])){ if(!isRoster(f)) continue; const k=String(f.type)+'|'+String(f.name||''); if(!newest[k]||String(f.at||'')>String(newest[k].at||'')) newest[k]=f; }
-    S.files=(S.files||[]).filter(f=>f&&(!isRoster(f)||newest[String(f.type)+'|'+String(f.name||'')]===f)); }
+  /* ONE ENTRY PER TYPE+NAME (regFile's own rule). A compare-and-set merge could keep two entries for one
+     file (two stamps, or two hashes of one export); state saved that way heals here — every type since
+     2026-12-11, the twin's days folded into the kept entry so nothing is orphaned (collapseFileTwins). */
+  S.files=collapseFileTwins(S.files||[]);   // every type since 2026-12-11 (collapseFileTwins) — state saved with twins heals here
   S.files=(S.files||[]).filter(f=>{
     // Entries carrying a content hash were ingested AFTER the xlsx fix by a reader that
     // verified them — they are never phantoms, and a 0-date calls entry can be legitimate
