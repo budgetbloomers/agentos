@@ -437,8 +437,8 @@ input:focus,select:focus,textarea:focus{box-shadow:0 0 0 3px rgba(37,99,235,.12)
     <div class="app-switch">
       <select class="as-select" aria-label="Switch app" onchange="if(this.value)location.href=this.value">
         <option value="" selected>Ops Analytics</option>
-        <option value="pulse/index.html">VAS Analytics</option>
-        <option value="pulse/index.html?app=vt" data-vt-entry>Vehicle Tracking</option><!-- spec 071: PULSE in VT mode; auth-gate removes it for an account without VT -->
+        <option value="/pulse/">VAS Analytics</option>
+        <option value="/pulse/?app=vt" data-vt-entry>Vehicle Tracking</option><!-- spec 071: PULSE in VT mode; auth-gate removes it for an account without VT. ABSOLUTE (2026-12-15): a relative link opened from a stray address such as /dev/ resolved to /dev/pulse/…, which Pages answers with this Ops page — Avesh was sent back to Ops every time he picked Vehicle Tracking -->
       </select>
     </div>
     <nav class="nav" id="nav"></nav>
@@ -3075,7 +3075,7 @@ function cbxSideToggle(){
 }
 function go(id){
   if(id==='session'||id==='sess_uploads')ensureSession();   // 25.5 MB, only for the two pages that use it
-  if(id==='vas'){location.href='pulse/index.html';return}
+  if(id==='vas'){location.href='/pulse/';return}   // absolute: see the app switcher note
   if(pageBlockedForUser(id))id='exec';   // hard stop — a scoped TL cannot open admin/data pages
   state.route=id;document.getElementById('sidebar').classList.remove('open');render();window.scrollTo({top:0})}
 

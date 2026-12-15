@@ -89,7 +89,7 @@ if (fnSrc) {
 }
 ok(/option\[data-vt-entry\]/.test(GATE), 'auth-gate removes option[data-vt-entry] for an account without it');
 const OPS_SRC = fs.readFileSync(path.join(ROOT, 'Chatterbox_AgentOS_Analytics.html'), 'utf8');
-ok(/<option value="pulse\/index\.html\?app=vt" data-vt-entry>Vehicle Tracking<\/option>/.test(OPS_SRC), 'the Ops switcher carries the entry, opening pulse/index.html?app=vt');
+ok(/<option value="\/pulse\/\?app=vt" data-vt-entry>Vehicle Tracking<\/option>/.test(OPS_SRC), 'the Ops switcher carries the entry, opening /pulse/?app=vt (absolute — 2026-12-15, a relative link broke from a stray address like /dev/)');
 const WK = fs.readFileSync(path.join(ROOT, 'worker', 'src', 'rules.mjs'), 'utf8');
 ok(/VT_PAGE_TABS/.test(WK) && /export function vtReadAllowed/.test(WK), 'the Worker read rule (vtReadAllowed) is unchanged in shape');
 
@@ -161,7 +161,7 @@ try {
   const opsA = await open('admin', '/index.html'); await authed(opsA);
   const opsOpts = async (p) => p.evaluate(() => [...document.querySelectorAll('select[aria-label="Switch app"] option')].map((o) => o.textContent.trim() + '=' + o.value));
   const oa = await opsOpts(opsA);
-  ok(oa.join(' | ') === 'Ops Analytics= | VAS Analytics=pulse/index.html | Vehicle Tracking=pulse/index.html?app=vt', 'Ops switcher (admin): Ops / VAS / Vehicle Tracking', oa.join(' | '));
+  ok(oa.join(' | ') === 'Ops Analytics= | VAS Analytics=/pulse/ | Vehicle Tracking=/pulse/?app=vt', 'Ops switcher (admin): Ops / VAS / Vehicle Tracking', oa.join(' | '));
   await opsA.close();
   const opsN = await open('vasOnly', '/index.html'); await authed(opsN);
   const on = await opsOpts(opsN);
