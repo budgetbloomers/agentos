@@ -2,3 +2,9 @@
 # Wimpy Order left this site on 2026-10-09 (Spec Kit 018): it is its own service now. Bookmarks to /wimpy/ follow it.
 /wimpy/*  https://phoenix-wimpy.vercel.app/:splat  302
 /wimpy    https://phoenix-wimpy.vercel.app/  302
+# Addresses that are not pages (2026-12-15). Pages answers any unknown path with the Ops page, so a stray bookmark such as
+# /dev/ silently opened Ops, and its relative links went nowhere. The retired Tracker Analytics (spec 071) is Vehicle Tracking now.
+/dev/*      /pulse/  302
+/dev        /pulse/  302
+/tracker/*  /pulse/?app=vt  302
+/tracker    /pulse/?app=vt  302

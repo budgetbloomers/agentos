@@ -53,7 +53,7 @@ ok('Ops app switcher no longer offers "Tracker Analytics"', !/>\s*Tracker Analyt
 /* ---- 2b. the new Vehicle Tracking entry is PULSE in VT mode, not the old app ---- */
 console.log('\n2b · the "Vehicle Tracking" entry opens PULSE in VT mode, never /tracker/');
 const opsVt = (ops.match(/<option value="([^"]*)"[^>]*>Vehicle Tracking<\/option>/) || [])[1];
-ok('Ops switcher: "Vehicle Tracking" opens pulse/index.html?app=vt', opsVt === 'pulse/index.html?app=vt', String(opsVt));
+ok('Ops switcher: "Vehicle Tracking" opens /pulse/?app=vt (absolute — 2026-12-15, a relative link broke from a stray address like /dev/)', opsVt === '/pulse/?app=vt', String(opsVt));
 const vtApp = read('nicks_code/vt-app.js');
 ok('PULSE switcher: the entry comes from vt-app.js and switches PULSE in place (value "vt")', /<script src="vt-app\.js" data-inline><\/script>/.test(pulse) && /<option value="vt" data-vt-entry/.test(vtApp));
 ok('vt-app.js names no tracker path and no tracker app', !!vtApp && !/tracker\//i.test(vtApp) && !/'tracker'/.test(vtApp));
