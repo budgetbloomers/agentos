@@ -10356,6 +10356,8 @@ async function listCheck(name,text,relay){
      file fetched back from the archive would be published as today's */
   if(relay) return {skip:true};
   const ov=(S.settings&&S.settings.rosterAsOf)||'', known=/^\d{4}-\d{2}-\d{2}$/.test(ov)?ov:dateFromFilename(name);
+  /* signed out with no list loaded (the file opened from disk): nothing is published and there is nothing to replace */
+  if(!sessionStorage.getItem('cbx_token')&&!S.rosterEffect) return {asOf:''};
   const c=listChanges(rows);
   if(known&&!c.looksOld) return {asOf:''};
   const a=await askListDay(name,known,c);
@@ -11304,15 +11306,14 @@ function agentReportsLeadsPayload(){
       /* THE LIVE ANSWER FIRST (Spec Kit 086 R12, 2026-12-22): half-loaded figures are refused as partial_month, and the
          team leader reports and the month's own copy of the same figures then stay unsent. Sent alongside, they landed
          before the hold existed. Any other answer changes nothing for them. */
-      if(liveDigestMonthOk(__dm,Date.now())){
-        var liveDone=sent();
+      if(liveDigestMonthOk(__dm,Date.now()))
         fetch(API+'/api/kv?key=agent-digest',{method:'POST',
           headers:{'Content-Type':'text/plain','Authorization':'Bearer '+tk,'X-Cbx-Client':'v5'},
-          body:body}).then(function(r){
-            var held=r.status===409?r.clone().text().then(function(t){return /partial_month/.test(t)},function(){return false}):Promise.resolve(false);
-            held.then(function(h){ if(!h){ reports(); history(); } liveDone(r); });
-          },lost);
-      } else history();
+          body:body}).then(liveAnswer(sent()),lost);
+      else history();
+      function liveAnswer(done){ return function(r){
+        (r.status===409?r.clone().text().then(function(t){return /partial_month/.test(t)},function(){return false}):Promise.resolve(false))
+          .then(function(held){ if(!held){ reports(); history(); } done(r); }); }; }
       /* THE MONTH'S HISTORY COPY (Nick 2026-08-26): the same payload filed under its own
          month, so the portal can offer past months. Any month may refresh its own key;
          only the live key above is fenced to the current month. */

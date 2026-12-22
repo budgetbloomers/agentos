@@ -100,7 +100,7 @@ async function station(url) {
   await page.evaluate(() => { const S = window.__mtd.state();
     S.roster = [{ code: 'CB9150', name: 'Vas Person', sf: 'Vas Person', tl: 'Leader One', campaign: 'Courtesy', tenure: 'Exp', callx: '', target: 3, start: '2026-01-01' },
       { code: 'CB9151', name: 'Vas Other', sf: 'Vas Other', tl: 'Leader One', campaign: 'Cuddle', tenure: 'M2', callx: '', target: 2, start: '2026-09-01' }];
-    S.sales = {}; S.files = []; S.ui.month = '2026-11'; S.ui.preset = 'month';
+    S.sales = {}; S.files = []; S.relaySeen = {}; S.ui.month = '2026-11'; S.ui.preset = 'month';   // relaySeen: the relay's own empty register, which it adds 20 s in once the store has loaded
     window.__mtd.rebuild();
     window.__spy = {}; for (const fn of ['save', 'regFile', 'archiveUpload', 'rebuild', 'largeUpload', 'kickAgentDigest']) {
       if (typeof window[fn] !== 'function') continue; const f0 = window[fn]; window.__spy[fn] = 0;
