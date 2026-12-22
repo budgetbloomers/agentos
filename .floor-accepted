@@ -38,3 +38,6 @@ nicks_code/diagnostics/verify-vt-rating.mjs f84d656f658943e7  # E7 spec 083: nic
 nicks_code/diagnostics/verify-vt-rules.mjs a129f6022d87d682  # E7 spec 083: nicks_code/diagnostics/verify-vt-rules.mjs:62 (removed)
 nicks_code/diagnostics/verify-vt-rules.mjs f6c2ae5fd023c8c8  # E7 spec 083: nicks_code/diagnostics/verify-vt-rules.mjs:65 (removed)
 nicks_code/diagnostics/verify-vt-rules.mjs 02b6c11201b62ac9  # E7 spec 083: nicks_code/diagnostics/verify-vt-rules.mjs:71 (removed)
+nicks_code/diagnostics/verify-vt-app.mjs 13824cb5c175c915  # E8 spec 087: nicks_code/diagnostics/verify-vt-app.mjs:236 (removed)
+nicks_code/diagnostics/verify-vt-rules.mjs 4e2a5febd7b46639  # E8 spec 087: nicks_code/diagnostics/verify-vt-rules.mjs:98 (removed)
+nicks_code/diagnostics/verify-vt-station.mjs 71049fcc1e78dc23  # E8 spec 087: nicks_code/diagnostics/verify-vt-station.mjs:300 (removed)
