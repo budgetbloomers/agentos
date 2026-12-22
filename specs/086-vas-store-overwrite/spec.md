@@ -1,7 +1,6 @@
 # Spec 086: The VAS store can no longer be overwritten by a half-loaded page, or re-dated by an old Agent List
 
-**Status:** APPROVED 2026-12-22. `recover` R2–R4 done 20:38 SAST (747 files live). R3 and R6–R12 are built and tested on
-`feat/086-store-overwrite`, not deployed. The Agent List of record (R5) was published on
+**Status:** APPROVED 2026-12-22. `recover` R2–R4 done 20:38 SAST (747 files live). R3 and R6–R12 are LIVE since about 22:00 SAST from `feat/086-store-overwrite` (not yet merged to `main`). The Agent List of record (R5) was published on
 22 Dec with the one-off limit: 83 agents, logins and campaigns in step with the list.
 **Date:** 2026-12-22
 **Asked:** two floor complaints relayed by Avesh at 16:14 SAST:
