@@ -1,0 +1,69 @@
+# Spec 087: Vehicle Tracking takes three files, and BI Inactive brings the cancellations
+
+**Status:** BUILDING 2026-12-22 · **Module:** Vehicle Tracking only (`nicks_code/vt-engine.js` decides, `vt-pages.js` takes the files)
+**Supersedes:** the paused `078-vt-two-file-station` draft (7 Dec), whose one owner answer is kept: "Schedulers Data adds them".
+
+## The request, sharpened
+
+> Audit every Vehicle Tracking upload end to end with real files. The VT Upload Station shows exactly three files: BI Active
+> (fitted sales), BI Inactive (cancellations, new) and Schedulers Data (bookings, missed, scheduler, premium, sale date).
+> A cancelled contract in BI Inactive marks its sale Cancelled on its own deactivation date, never counts twice, and never
+> cancels a sale that is still active. Every file must load whatever its layout or name, say in plain words what it
+> changed, and be safe to load twice or late. Measure Supabase first, then fix what is slow, with identical answers.
+> No VAS figure may change. Spec, tests first, small commits; ask before the migration and the deploy.
+
+## What the audit found (live book and receipts, 22 Dec, read-only)
+
+| # | Finding | Evidence |
+|---|---|---|
+| A1 | No sale is Cancelled. Cancellation is only inferred on a day with both a BI file and a Scheduled & Missed file, and there has been no Scheduled & Missed since 7 Dec | 0 of 3,091 cases |
+| A2 | The schedulers typed "Cancelled" on 235 sales. The book shows 123 as Scheduled, 103 as Missed, 9 as Fitted | `result_rpt` against `status` |
+| A3 | 545 sales in the newest Schedulers Data were counted, then left out: only Scheduled & Missed could add an unfitted sale | receipt 10, `notInBook` |
+| A4 | A BI file with no date in its name was filed as 22 Dec, though the 14 Dec file holds more cases | receipts 9 and 11 |
+| A5 | 317 sales say Fitted on the sheet but not in the book. BI Active only exports the current sales month and the last November BI loaded is 10 Nov | receipts 2 and 6 |
+| A6 | `vt_dialled_leads` takes 27 s on average (47 s worst) and is 39% of all database time | `pg_stat_statements`, 105 calls |
+| A7 | `vt-upload-gap` complains for ever about a file the floor no longer sends | live alert |
+
+## What a BI Inactive file is (five real samples)
+
+- The same columns as BI Active, so **headers cannot tell them apart; the Contract Status column does** (every row Inactive).
+- Two layouts. The older one has "Marketing Type" and no first "Unit Type", so every later column sits one place along: read **by name**.
+- It can hold **no Vehicle Tracking line at all**. That is a normal day with no cancellation, not a bad file.
+- 8–30% of its cases (VAS lines, same day) also have another contract still active: "listed" is not "cancelled".
+- The newest contract date inside a BI file is its extract day, in every sample.
+
+## Requirements
+
+- **R1 Station.** Three cards: VT · BI Active, VT · BI Inactive, VT · Schedulers Data. A Scheduled & Missed file has no card; one dropped anyway still loads, so nothing old stops working.
+- **R2 Which BI file.** Among files on the Vehicle Tracking side, a BI file whose rows are all Inactive is BI Inactive, whichever VT card it was dropped on; the uploader is told. The VAS cards are untouched.
+- **R3 Cancelling.** A Vehicle Tracking case with an inactive line and no active line becomes `cancelled` / `deactivated`, dated its deactivation day (never before its last status day, never after the file's day).
+  - It stays as it is, and is counted, when BI Active carried it on that day or later.
+  - A case not in the book is counted and left alone: this file never adds a sale.
+  - It changes nothing but the status: not the fitment date, price, seller or last-seen day.
+- **R4 Coming back.** A later BI Active that carries the case makes it Fitted again. A BI Active older than the cancellation does not.
+- **R5 Schedulers Data adds the unfitted sales** (owner, 7 Dec). A case not in the book is added with its sale date, seller, appointment and Result. An open case takes Result Scheduled, Missed or Cancelled (`reported`). A Fitted or deactivated case is never moved by the sheet, and a typed "Fitted" is never applied: BI Active decides fitments, and fitments pay commission.
+- **R6 Only the newest sheet decides a status.** An older sheet loaded late still dates and names, and moves nothing. Without the receipts there is no proof, so the merge behaves exactly as before (old uploads replay identically).
+- **R7 File day.** Date in the name; else the newest day inside the file when it is in the same business month as the day it was saved; else the saved day; else today. The receipt says which.
+- **R8 Health and gaps.** Once a BI Inactive has been loaded, the watched files are BI Active and BI Inactive. Until then the old pair stands.
+- **R9 Database (migration-077).** Kind `bi_inactive`; reason `reported`; each reason accepted only from the kind that can prove it; `bi_inactive` never opens the book. `vt_dialled_leads` gives identical answers, reads only the months asked for, cleans each agent code once and remembers a closed window for a day. The never-used `vt_case_events_on_idx` goes.
+- **R10 Isolation.** `vas-state` byte-identical; no customer field leaves the browser.
+
+## Commands
+
+`node nicks_code/diagnostics/verify-vt-bi-inactive.mjs` (this spec) · every `verify-vt-*.mjs` (`verify-vt-build` alone: it writes `site/`) · `node tools/check.mjs fast` · `node tools/prepare-site.js`
+
+## Boundaries
+
+- **Always:** both copies of the rule book together, with a dated `_changes[]` entry; ES5 in browser files; fictional fixtures.
+- **Ask first:** applying migration-077; deploying the Worker, Pages and Railway.
+- **Never:** rewrite stored cases, events or receipts; apply a typed "Fitted"; edit an applied migration; commit a real file, name or CB.
+
+## Order of release
+
+Migration-077, then Worker, Pages and Railway. Before the migration a BI Inactive upload is refused by the database and nothing is saved.
+
+## Known limits
+
+- BI Inactive carries the current sales month only. A sale from an earlier month cancelled later needs that month's Inactive export.
+- A unit fitted and later cancelled still counts as a fitment done on its day (rule `fitDoneKeepsInstall`, unchanged).
+- A5 is fixed by an upload, not code: the full November BI Active export.
