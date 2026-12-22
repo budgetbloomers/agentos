@@ -1402,8 +1402,40 @@ async function handleFile(srcKey,file){
     openUploadModal();
   }catch(e){toast('Upload failed: '+e.message,'err')}
 }
+/* AN AGENT LIST SAYS ITS DAY, AND AN OLD ONE STOPS (Spec Kit 086 R10-R11, 2026-12-22). This station dated every list with the
+   upload day, so an old list dropped here became today's record: logins, teams and commission plans followed it. The same
+   signs as the VAS station (nicks_code/index.html LIST_OLD_SIGNS), measured on every list from 15 Sep to 18 Dec 2026. */
+const LIST_OLD_SIGNS={tenureBack:1,leaversBack:3};
+const listTenureStep=t=>{const v=String(t||'').trim();return /^exp/i.test(v)?3:/^m\s*2/i.test(v)?2:/^m\s*1/i.test(v)?1:0};
+function listDayInName(name){
+  let m=/(\d{4})[._-](\d{2})[._-](\d{2})/.exec(name||'');if(m&&+m[2]<=12)return m[1]+'-'+m[2]+'-'+m[3];
+  m=/(\d{2})[._-](\d{2})[._-](\d{4})/.exec(name||'');if(!m)return '';
+  let d=+m[1],mo=+m[2];if(mo>12&&d<=12)[d,mo]=[mo,d];
+  return mo<=12?m[3]+'-'+String(mo).padStart(2,'0')+'-'+String(d).padStart(2,'0'):'';
+}
+function listReview(name,data){
+  const cur=new Map((state.facts.AGENT_LIST||[]).map(a=>[a.cb_norm,a])),left=new Set((window.__rosterServed||{}).leavers||[]);
+  const seen=new Map();for(const r of data){const c=normCB(hcol(r,'Employee Code'));if(c)seen.set(c,hcol(r,'Tenure'))}
+  let tenureBack=0,leaversBack=0;
+  for(const [c,t] of seen){const p=cur.get(c);
+    if(!p){if(left.has(c))leaversBack++;continue}
+    const was=listTenureStep(p.tenure),now=listTenureStep(t);if(was&&now&&now<was)tenureBack++}
+  return {day:listDayInName(name),tenureBack,leaversBack,old:tenureBack>=LIST_OLD_SIGNS.tenureBack||leaversBack>=LIST_OLD_SIGNS.leaversBack};
+}
+/* '' = ready to load; anything else is the reason it is not */
+function listNotReady(){
+  const L=pendingUpload&&pendingUpload.list;if(!L)return '';
+  const day=L.day||($('#upAsOf')?.value||''),live=(window.__rosterServed||{}).as_of||'';
+  if(!day)return 'Say which day this list is for.';
+  if(day>sastDay())return 'That day has not come yet.';
+  if(!L.day&&live&&day<live)return 'The live list is newer ('+live+'), so this one cannot replace it.';
+  if(L.old&&!$('#upSure')?.checked)return 'Confirm that this is the right list.';
+  L.asOf=day;return '';
+}
+function listGate(){const w=listNotReady(),b=$('#confirmLoad'),n=$('#upListWhy');if(b)b.disabled=!!w||!pendingUpload.hv.ok;if(n)n.textContent=w}
 function openUploadModal(){
   const {srcKey,file,parsed,hv,dupe}=pendingUpload;const spec=SOURCES[srcKey];
+  const L=pendingUpload.list=srcKey==='AGENT_LIST'?listReview(file.name,parsed.data):null;
   const prevHead=parsed.headers.slice(0,10);
   const prevRows=parsed.data.slice(0,5);
   const chips=[
@@ -1421,12 +1453,17 @@ function openUploadModal(){
     <div style="font-size:11.5px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin-bottom:5px">Preview — first 5 rows</div>
     <div class="prev-wrap"><table><thead><tr>${prevHead.map(h=>'<th>'+esc(h)+'</th>').join('')}${parsed.headers.length>10?'<th>… +'+(parsed.headers.length-10)+' cols</th>':''}</tr></thead>
     <tbody>${prevRows.map(r=>'<tr>'+prevHead.map(h=>'<td>'+esc(String(r[h]??'').slice(0,34))+'</td>').join('')+(parsed.headers.length>10?'<td>…</td>':'')+'</tr>').join('')}</tbody></table></div>
+    ${L?(L.old?'<div style="font-size:12.5px;color:var(--red);margin-bottom:8px"><b>This list looks older than the live one:</b> '+[L.tenureBack?L.tenureBack+' agent(s) go back to an earlier tenure':'',L.leaversBack?L.leaversBack+' people who had left are back on it':''].filter(Boolean).join(', and ')+'. Loading an old list changes logins, teams and commission plans.</div>':'')
+      +(L.day?'':'<div class="field"><label for="upAsOf">The list is for (day)</label><input type="date" id="upAsOf" max="'+sastDay()+'" oninput="listGate()"></div>')
+      +(L.old?'<label style="display:block;font-size:12.5px;margin-bottom:8px"><input type="checkbox" id="upSure" onchange="listGate()"> This is the right list. Load it anyway.</label>':'')
+      +'<div id="upListWhy" role="alert" style="font-size:12px;color:var(--muted);margin-bottom:8px"></div>':''}
     <div class="field"><label>Upload notes (optional)</label><input type="text" id="upNotes" placeholder="e.g. Week 27 export, downloaded by Ryan"></div>
     ${dupe?'<div style="font-size:12px;color:var(--muted);margin-bottom:8px">This exact file is already loaded as <b>'+esc(dupe.batch_id)+'</b> ('+esc(dupe.original_file_name)+'). Loading it again <b>replaces that batch\'s rows</b> with this copy — the row count will not double. Any other file stays untouched.</div>':''}
     <div class="modal-foot">
       <button class="btn" onclick="closeModal()">Cancel</button>
       <button class="btn primary" id="confirmLoad" ${hv.ok?'':'disabled'} onclick="confirmLoad()">${hv.ok?(dupe?'Validate rows & update':'Validate rows & load'):'Fix headers to load'}</button>
     </div>`);
+  if(L)listGate();
 }
 /* The kv blob keeps this app working; it cannot be filtered in SQL. So the month's
    BI rows are ALSO written to Supabase as real rows (bi_active_cases) — that is the
@@ -1480,7 +1517,8 @@ async function _pushBI(batch,file,ep,t){
   }catch(e){toast('BI rows not written to the database: '+esc(e.message)+' — on-screen figures are unaffected.','err')}
 }
 async function confirmLoad(){
-  const {srcKey,file,parsed}=pendingUpload;
+  const {srcKey,file,parsed,list}=pendingUpload;
+  if(listNotReady()){listGate();return}
   const notes=($('#upNotes')?.value||'').trim();
   const res=applyLoad(srcKey,file,parsed,notes);
   // SPEED: the rows are already parsed, transformed and in state — the screen is correct
@@ -1500,7 +1538,7 @@ async function confirmLoad(){
     }catch(e){toast('Saved on screen, but the cloud save failed: '+esc(e.message||e),'err')}
   })();
   if(res.loaded)archiveForVAS(file,srcKey);   // the relay works BOTH ways — see archiveForVAS
-  if(res.loaded&&srcKey==='AGENT_LIST')publishRoster(file&&file.name);
+  if(res.loaded&&srcKey==='AGENT_LIST')publishRoster(file&&file.name,list&&list.asOf);
   autoMapAgents(); render();
 }
 /* The load core — parse-validated rows into state with every dedup guarantee. Shared by
@@ -1945,7 +1983,7 @@ let __rosterSyncBusy=false;
    dashboards drifted until somebody re-uploaded in VAS. Now whichever station receives a
    list publishes it, and the server picks the winner by as_of. Fire-and-forget for the
    upload, but never silent: an older list being refused is said out loud. */
-function publishRoster(fileName){
+function publishRoster(fileName,day){
   (async()=>{
     try{
       const t=sessionStorage.getItem('cbx_token'); if(!t)return;
@@ -1954,7 +1992,7 @@ function publishRoster(fileName){
         target:a.target,start:a.start_date}));
       if(!rows.length)return;                                   // never publish nothing
       const b=state.batches.find(x=>x.source_type==='AGENT_LIST'&&x.validation_status!=='failed');
-      const asOf=sastDay(b&&b.uploaded_at);          // the SAST day — a 01:30 upload is today's list, not yesterday's (spec 014 O12)
+      const asOf=day||sastDay(b&&b.uploaded_at);          // the SAST day — a 01:30 upload is today's list, not yesterday's (spec 014 O12)
       const r=await fetch('https://chatterbox-agentos-api.chatterbox-agentos.workers.dev/api/roster',
         {method:'POST',headers:{'Authorization':'Bearer '+t,'Content-Type':'application/json'},
          body:JSON.stringify({source:'ops',file:fileName||'',as_of:asOf,rows:rows,roster:rows})});   // rows = the file's rows; the server derives the roster
@@ -2039,6 +2077,7 @@ async function syncRosterFromVAS(){
     }catch(e){vasSyncFailed();return}
     vasSyncOk();
     if(!j||!Array.isArray(j.roster))return;
+    window.__rosterServed={as_of:j.as_of||'',leavers:(j.leavers||[]).map(a=>normCB(a&&a.code||a))};   // what an uploaded list is compared with (listReview)
     // rows the contract would reject (no code / no name) are dropped BEFORE ingest: a
     // degenerate payload must never snapshot-replace the roster with nothing.
     j.roster=j.roster.filter(a=>a&&String(a.code||'').trim()&&String(a.name||'').trim());

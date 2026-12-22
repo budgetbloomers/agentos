@@ -9,7 +9,7 @@
  * does, so the Worker runs sync_agent_list + sync_team_leaders + sync_campaigns and
  * answers with what changed. Nothing here parses a roster of its own.
  *
- *   node tools/publish-agent-list.mjs <path-to-Agent-List.xlsx> [--as-of YYYY-MM-DD] [--apply --as <your username>]
+ *   node tools/publish-agent-list.mjs <path-to-Agent-List.xlsx> [--as-of YYYY-MM-DD] [--apply --as <your username> --as-of YYYY-MM-DD]
  *
  * Without --apply it ingests and reports, and posts nothing. To publish, say WHO is publishing (--as): the list is
  * recorded under that account, exactly as an upload in the station is (spec 011, 2026-10-07 — it used to sign in as
@@ -38,8 +38,11 @@ const AS = asIdx > 0 ? String(process.argv[asIdx + 1] || '').trim().toLowerCase(
 const PORTAL_ROLES = new Set(['agent', 'team_leader', 'campaign_manager']);
 if (APPLY && !AS) { console.error('--apply needs --as <your username>: the list is recorded under the person who publishes it. Nothing was posted.'); process.exit(1); }
 const ai = process.argv.indexOf('--as-of');
-const asOf = ai > 0 ? process.argv[ai + 1] : new Date(Date.now() + 2 * 3600000).toISOString().slice(0, 10);
 const name = path.basename(file);
+/* THE DAY IS STATED, NEVER ASSUMED (Spec Kit 086 R11): a list of 23 Oct loaded as "today" replaced the whole floor on 22 Dec. */
+const asOf = ai > 0 ? String(process.argv[ai + 1] || '') : '';
+if (ai > 0 && !/^\d{4}-\d{2}-\d{2}$/.test(asOf)) { console.error('--as-of needs a date like 2026-12-22. Nothing was posted.'); process.exit(1); }
+if (APPLY && !asOf) { console.error('--apply needs --as-of YYYY-MM-DD: the day this list describes, which the file itself does not say. Nothing was posted.'); process.exit(1); }
 const bytes = fs.readFileSync(file);
 const hash = crypto.createHash('sha256').update(bytes).digest('hex');
 
@@ -82,7 +85,7 @@ console.log('ingested: ' + res.ok + ' · roster after: ' + res.n + ' ' + JSON.st
 for (const t of res.toasts) console.log('  toast: ' + t.slice(0, 220));
 if (errs.length) console.log('page errors: ' + errs.slice(0, 3).join(' | '));
 if (!res.ok || !res.roster.length) { console.error('the engine did not accept this file as an Agent List — nothing published'); process.exit(1); }
-if (!APPLY) { console.log('\ndry run — re-run with --apply to publish as of ' + asOf); process.exit(0); }
+if (!APPLY) { console.log('\ndry run — re-run with --apply --as-of ' + (asOf || 'YYYY-MM-DD') + ' to publish'); process.exit(0); }
 
 /* ---- publish AS THE OPERATOR, exactly as the page does (spec 011: never a stand-in account) ---- */
 const me = (await (await fetch(REST + 'app_users?username=eq.' + encodeURIComponent(AS) + '&select=id,username,full_name,role,active&limit=1', { headers: H })).json())[0];
