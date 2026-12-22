@@ -1,6 +1,6 @@
 # Spec 087: Vehicle Tracking takes three files, and BI Inactive brings the cancellations
 
-**Status:** BUILT and reviewed 2026-12-22, not applied or deployed · **Module:** Vehicle Tracking only (`nicks_code/vt-engine.js` decides, `vt-pages.js` takes the files)
+**Status:** LIVE 2026-12-22 (migration-077 applied; Worker, Pages and Railway from f6e8b6c, engine 48fa484f) · **Module:** Vehicle Tracking only (`nicks_code/vt-engine.js` decides, `vt-pages.js` takes the files)
 **Supersedes:** the paused `078-vt-two-file-station` draft (7 Dec), whose one owner answer is kept: "Schedulers Data adds them".
 
 ## The request, sharpened
