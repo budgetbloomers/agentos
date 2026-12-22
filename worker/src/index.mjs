@@ -2279,9 +2279,10 @@ export default {
              days replaces the pointer and so ends the hold. A failed read REFUSES, as above. */
           if (!payloadEmpty) {
             const dk = 'rules?key=eq.' + encodeURIComponent('kv:agent-digest');
-            let v = null, was = null;
+            let v = null, was = null, rowAt = '';
             try {
-              v = (((await DB.select(dk + '&select=value')) || [])[0] || {}).value || null;
+              const row = ((await DB.select(dk + '&select=value,updated_at')) || [])[0] || {};
+              v = row.value || null; rowAt = row.updated_at || '';
               if (v && qk === 'agent-digest') {
                 if (Number.isFinite(v.days)) was = { from: v.period, days: v.days };
                 else { const d = await loadDigest(DB); if (!d) throw new Error('the live digest has a row but its object did not read'); was = { from: (d.period || {}).from, days: digestSalesDays(d) }; }
@@ -2292,13 +2293,22 @@ export default {
             } else {
               digestDays = digestSalesDays(pj);
               if (was && coversFewerDays(from, digestDays, was.from, was.days)) {
-                await DB.update(dk, { value: { ...v, days: was.days, held: { at: (v.held && v.held.at) || new Date().toISOString(), days: digestDays, live: was.days } } });
+                /* only over the pointer that was judged: the Worker's publish moves the row's updated_at, the scheduled job's the value's own */
+                await DB.update(dk + (rowAt ? '&updated_at=eq.' + encodeURIComponent(rowAt) : '') + '&' + encodeURIComponent('value->>updated_at') + '=' + (v.updated_at ? 'eq.' + encodeURIComponent(v.updated_at) : 'is.null'), { value: { ...v, days: was.days, held: { at: (v.held && v.held.at) || new Date().toISOString(), days: digestDays, live: was.days } } });
                 if (globalThis.__digestCaches) delete globalThis.__digestCaches['kv:agent-digest'];
                 return json({ error: 'partial_month: these figures cover ' + digestDays + ' sales days and the live ones ' + was.days + '. The live ones stay until the uploads are complete.' }, 409);
               }
             }
           }
           if (qk === 'agent-digest') { digestFrom = from; digestEmpty = payloadEmpty; }
+        }
+        /* THE LIVE MONTH'S OWN COPY WAITS WITH IT (Spec Kit 086 R12): agent-digest-YYYY-MM is what "past months" opens. Decided from
+           the pointer, never by parsing this body (the CPU line above); the page sends it only after the live answer. */
+        if (/^agent-digest-\d{4}-\d{2}$/.test(qk)) {
+          let v = null;
+          try { v = (((await DB.select('rules?key=eq.' + encodeURIComponent('kv:agent-digest') + '&select=value')) || [])[0] || {}).value || null; }
+          catch (e) { return json({ error: 'live digest not readable — the month\'s copy is refused until it is (' + String(e && e.message || e).slice(0, 120) + ')' }, 503); }
+          if (v && v.held && String(v.period || '').slice(0, 7) === qk.slice(-7)) return json({ error: 'partial_month: the live figures are held until the uploads are complete; this month\'s copy waits with them' }, 409);
         }
         /* THE VEHICLE TRACKING DIGEST FENCE (spec 071, FR-050): kv:vt-digest is the CURRENT SAST business month (26th–25th,
            rollover grace), kv:vt-digest-cycle-YYYY-MM exactly that month, the whole month only, an empty payload never over

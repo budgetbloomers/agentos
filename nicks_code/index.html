@@ -1793,6 +1793,8 @@ setInterval(function(){ __vasSummaryCatchUp(); },600000);
 function __saveFail(msg,why){__vasFlightDone();
   if(typeof toast==='function') toast(msg,12000);
   if(why!=null) __saveFailReport(why);
+  window.__vasShrunk=/shrink_blocked/.test(String(why||''));
+  if(window.__vasShrunk){ clearTimeout(__cloudT); __unsavedBanner(); return; }   // the same copy would be refused again (Spec Kit 086 R9): the next edit or a reload saves
   /* retry with backoff — a failed save must never wait for the user's next edit */
   window.__saveFailN=(window.__saveFailN||0)+1;
   var d=window.__saveRetryMs||[30000,120000,300000][Math.min(window.__saveFailN-1,2)];   // override = test hook
@@ -1810,7 +1812,8 @@ function __unsavedBanner(){
   if(!el){ el=document.createElement('div'); el.id='cbxUnsaved'; document.body.appendChild(el); }
   el.setAttribute('style','position:fixed;top:0;left:0;right:0;z-index:2147483000;background:#7f1d1d;color:#fecaca;border-bottom:1px solid #ef4444;padding:9px 16px;text-align:center;font:700 13px system-ui,sans-serif');
   var t=new Date(window.__vasDirtySince).toTimeString().slice(0,5);
-  el.textContent='⚠ NOT SAVED to the database since '+t+' — retrying automatically. Keep this tab open; if this stays red, uploads are not being stored.';
+  el.textContent=window.__vasShrunk?'⚠ NOT SAVED since '+t+': this page holds far less than the database, which is safe. Reload the page, wait for it to load, then upload again.'
+    :'⚠ NOT SAVED to the database since '+t+' — retrying automatically. Keep this tab open; if this stays red, uploads are not being stored.';
 }
 setInterval(__unsavedBanner,15000);
 window.addEventListener('beforeunload',function(e){
@@ -1893,8 +1896,8 @@ function __takeMerged(cloud,ver){
   if(!window.__vasHydrated){ merged.settings=Object.assign({},S.settings||{},cloud.settings||{}); if(cloud.gwpPerUnit!=null) merged.gwpPerUnit=cloud.gwpPerUnit; }
   var ui=S.ui; Object.keys(S).forEach(function(k){delete S[k]}); Object.assign(S,merged); if(ui) S.ui=ui;
   window.__vasBase=ver;
-  try{ var u=S.ui,b; try{ delete S.ui; b=JSON.stringify(S); } finally { S.ui=u; } localStorage.setItem('vas_mtd_tracker_v1',b); }catch(e){ try{ localStorage.removeItem('vas_mtd_tracker_v1'); }catch(e2){} }   // no room: no stale cache either
-  try{ if(typeof rebuild==='function') rebuild(); if(typeof renderAll==='function') renderAll(); }catch(e){}
+  try{ var u=S.ui,b; try{ delete S.ui; b=JSON.stringify(S); } finally { S.ui=u; } localStorage.setItem('vas_mtd_tracker_v1',b); }catch(e){ try{ localStorage.removeItem('vas_mtd_tracker_v1'); }catch(e2){ console.warn('browser copy not cleared: '+(e2&&e2.message||e2)); } }   // no room: no stale cache either
+  try{ if(typeof rebuild==='function') rebuild(); if(typeof renderAll==='function') renderAll(); }catch(e){ console.error('the merged data did not draw: '+(e&&e.message||e)); }
 }
 function __cloudReplay(kl){
   var t=sessionStorage.getItem('cbx_token'); if(!t) return;
@@ -11271,7 +11274,7 @@ function agentReportsLeadsPayload(){
         if(String(p.period.to||'')!==__end) return; }
       var body=JSON.stringify(p);
       var cmp=JSON.stringify(p.agents)+p.period.from+p.period.to;   // ignore updatedAt churn
-      try{ pushReports(tk,p,liveDigestMonthOk(String(p.period.from).slice(0,7),Date.now())); }catch(e){}   // the reports follow the live digest's month rule
+      var reports=function(){ try{ pushReports(tk,p,liveDigestMonthOk(String(p.period.from).slice(0,7),Date.now())); }catch(e){ console.warn('team leader reports not sent: '+(e&&e.message||e)); } };   // the reports follow the live digest's month rule
       /* A STALE PUBLISHER MUST NOT WIN (2026-09-11). The GitHub runner republishes this key every
          fifteen minutes from whatever code main carries; while main lagged the deploy it put the
          retired R2A deductions back on 31 agents and dropped the Reports-tab summary, and an open
@@ -11279,7 +11282,7 @@ function agentReportsLeadsPayload(){
          when nothing changed here, look at the live copy: a digest without tlAgg was built by an
          older engine, and this tab's is republished over it. A copy that has it is left alone —
          two current tabs never ping-pong. */
-      if(cmp===last){ healStaleDigest(body,tk); return; }
+      if(cmp===last){ reports(); healStaleDigest(body,tk); return; }
       if(inFlight(sending,cmp)) return;                       // this payload is on its way — its answer decides (V6)
       sending.cmp=cmp; sending.at=Date.now();
       /* each request below counts itself as it is SENT (sent() runs while .then's arguments are evaluated) and its
@@ -11298,19 +11301,27 @@ function agentReportsLeadsPayload(){
       var __dm=(p.period&&p.period.from?String(p.period.from).slice(0,7):'');
       /* ROLLOVER GRACE (2026-10-01): the month just closed also offers itself live — the Worker accepts it
          only while the live key does not already hold the current month (worker/src/rules.mjs) */
-      if(liveDigestMonthOk(__dm,Date.now()))
+      /* THE LIVE ANSWER FIRST (Spec Kit 086 R12, 2026-12-22): half-loaded figures are refused as partial_month, and the
+         team leader reports and the month's own copy of the same figures then stay unsent. Sent alongside, they landed
+         before the hold existed. Any other answer changes nothing for them. */
+      if(liveDigestMonthOk(__dm,Date.now())){
+        var liveDone=sent();
         fetch(API+'/api/kv?key=agent-digest',{method:'POST',
           headers:{'Content-Type':'text/plain','Authorization':'Bearer '+tk,'X-Cbx-Client':'v5'},
-          body:body}).then(sent(),lost);
+          body:body}).then(function(r){
+            var held=r.status===409?r.clone().text().then(function(t){return /partial_month/.test(t)},function(){return false}):Promise.resolve(false);
+            held.then(function(h){ if(!h){ reports(); history(); } liveDone(r); });
+          },lost);
+      } else history();
       /* THE MONTH'S HISTORY COPY (Nick 2026-08-26): the same payload filed under its own
          month, so the portal can offer past months. Any month may refresh its own key;
          only the live key above is fenced to the current month. */
       /* …but an EMPTY current month (spec 002, C1) files no history key: it carries no figures to keep, and a stale
          tab must never be able to put it over a month that has data */
-      if(!p.empty&&/^\d{4}-\d{2}$/.test(__dm))
+      function history(){ if(!p.empty&&/^\d{4}-\d{2}$/.test(__dm))
         fetch(API+'/api/kv?key=agent-digest-'+__dm,{method:'POST',
           headers:{'Content-Type':'text/plain','Authorization':'Bearer '+tk,'X-Cbx-Client':'v5'},
-          body:body}).then(sent(),lost);
+          body:body}).then(sent(),lost); }
       if(!issued) settle();                                   // nothing to send for this payload: it is settled as it stands
     }catch(e){}
   }
@@ -11323,8 +11334,8 @@ function agentReportsLeadsPayload(){
           if(d&&Array.isArray(d.tlAgg)) return;                                   // a current engine wrote it
           if(!d||!d.period||String(d.period.from).slice(0,7)!==__cur) return;    // not this month's copy — not ours to touch
           var H={'Content-Type':'text/plain','Authorization':'Bearer '+tk,'X-Cbx-Client':'v5'};
-          fetch(API+'/api/kv?key=agent-digest',{method:'POST',headers:H,body:body}).catch(function(){});
-          fetch(API+'/api/kv?key=agent-digest-'+__cur,{method:'POST',headers:H,body:body}).catch(function(){});
+          fetch(API+'/api/kv?key=agent-digest',{method:'POST',headers:H,body:body}).then(function(r){
+            if(r.ok) return fetch(API+'/api/kv?key=agent-digest-'+__cur,{method:'POST',headers:H,body:body}); }).catch(function(){});
         }).catch(function(){});
     }catch(e){}
   }
@@ -11569,7 +11580,7 @@ function hydrate(){
         could then be saved over the store. It is read again, and __vasBase (the version a save is based on, compare-and-set,
         2026-09-15) moves only when the copy it names has been taken in: moving it first let an open tab's next save pass
         the Worker's check over data that tab had never seen. */
-     var cloud=null; try{cloud=JSON.parse(res.txt)}catch(e){}
+     var cloud=null; try{cloud=JSON.parse(res.txt)}catch(e){ console.warn('the stored data did not parse, reading it again: '+(e&&e.message||e)); }
      if(!cloud||typeof cloud!=="object"){ hydRetry(); return; }
      {
        /* DATA BEATS EMPTINESS, whatever the revision says. The 17 Aug wipe: a tab holding a FRESH state with a failed-save _rev stamp hydrated, judged itself newer than the cloud on _rev alone, kept itself, and pushed 0 files over 25. A revision number is a tiebreak between two states of the SAME data — it must never let nothing overwrite something. */var __lf=(S&&Array.isArray(S.files))?S.files.length:0;

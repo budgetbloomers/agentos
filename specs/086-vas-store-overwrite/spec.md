@@ -1,6 +1,7 @@
 # Spec 086: The VAS store can no longer be overwritten by a half-loaded page, or re-dated by an old Agent List
 
-**Status:** APPROVED 2026-12-22. `recover` R2–R4 done 20:38 SAST (747 files live); the Agent List (R5) and the code modules are in progress. Nothing is deployed.
+**Status:** APPROVED 2026-12-22. `recover` R2–R4 done 20:38 SAST (747 files live). R3 and R6–R12 are built and tested on
+`feat/086-store-overwrite`, not deployed. The Agent List of record (R5) is not published yet.
 **Date:** 2026-12-22
 **Asked:** two floor complaints relayed by Avesh at 16:14 SAST:
 1. "agents saw 8k comm yesterday on Cuddles, today it shows 5k"
@@ -78,16 +79,17 @@ Order: `recover` first, then `safe-save` + `list-date`, then `hold-partial`.
 - **R6** Files dropped before the store has loaded wait, with a visible message, and are read once it has.
 - **R7** `hydrate()` never pushes a local copy over the store. A newer local copy is merged with `mergeStates()`, then saved.
 - **R8** A store that does not parse is retried. The page is not marked as loaded and cannot save.
-- **R9** The Worker refuses a `vas-state` save that is under 70% of the stored `size` unless it is a deliberate clear
+- **R9** The Worker refuses a `vas-state` save that is under 50% of the stored `size` unless it is a deliberate clear
   (`force=1`), answers in plain words, and raises a critical health alert.
 
 ### `list-date`
-- **R10** A list with no date in its filename asks for its date. It is never silently dated today.
+- **R10** A list with no date in its filename asks for its date. It is never silently dated today. This holds in both Upload Stations and in
+  `tools/publish-agent-list.mjs`.
 - **R11** A list that looks older than the live one (tenure going backwards, or leavers returning) stops and shows what would
   change: people added and removed, leaders and campaigns moved. Applying it needs a deliberate confirmation.
 
 ### `hold-partial`
-- **R12** If a new digest covers fewer sales days of the same month than the live one, the live one stays, agents see "Figures
+- **R12** If a new digest covers two or more fewer sales days of the same month than the live one, the live one stays, agents see "Figures
   as of <time>, update in progress", and a health alert is raised.
 
 ## Success criteria
@@ -104,7 +106,10 @@ Order: `recover` first, then `safe-save` + `list-date`, then `hold-partial`.
 
 ```
 Build:    node tools/prepare-site.js
-Test:     node nicks_code/diagnostics/verify-store-overwrite.mjs     (new)
+Test:     node nicks_code/diagnostics/verify-store-overwrite.mjs     (R6-R8, R10-R11 in VAS)
+          node nicks_code/diagnostics/verify-store-guard.mjs         (R9, R12)
+          node nicks_code/diagnostics/verify-ops-list-day.mjs        (R10-R11 in Ops)
+          node nicks_code/diagnostics/verify-restore-state.mjs       (R3)
           node nicks_code/diagnostics/verify-agent-list.mjs
           node nicks_code/diagnostics/verify-save-acks.mjs
 Full:     npm run check:full
@@ -125,7 +130,7 @@ Restore:  node tools/restore-state.mjs --key vas-state --date 2026-12-21        
 Follow the file being edited. Guards say what was refused and why, in words the uploader can act on:
 
 ```js
-if (newSize < storedSize * MIN_KEEP_SHARE && !force)
+if (newSize < storedSize * VAS_MIN_KEEP_SHARE && !force)
   return json({ error: 'shrink_blocked: this save holds far less than the database. Reload the page and upload again.' }, 409);
 ```
 
@@ -145,4 +150,7 @@ if (newSize < storedSize * MIN_KEEP_SHARE && !force)
 
 1. **Which Agent List is correct today?** Answered 22 Dec: the 83-person file uploaded on 18 Dec and again at 08:42 today.
 2. **Did any of the five agents really move from Cuddle to Courtesy?** Answered by that list: no.
-3. **Is 70% the right limit in R9?** Assumed yes; a normal day's save grows the store.
+3. **Is 70% the right limit in R9?** No, it is 50%. Of 1,188 saves since 24 Sep, normal morning saves went
+   as low as 65% of the one before; the 22 Dec overwrite kept 17%.
+4. **Why two sales days in R12, not one?** A quiet day's only sale can cancel, which is a correct drop of one day. A genuine
+   larger drop is published with `tools/digest-republish.mjs --apply --allow-fewer-days`.

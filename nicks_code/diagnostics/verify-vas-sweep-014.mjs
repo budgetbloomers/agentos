@@ -462,6 +462,19 @@ try {
       await page.waitForTimeout(300);
       await pushNow(); await page.waitForTimeout(800); await pushNow(); await page.waitForTimeout(800);
       ok('V6 a deliberate refusal (409) is not hammered every tick', count('agent-digest') === d3 + 1, (count('agent-digest') - d3) + ' attempt(s)');
+
+      /* HALF-LOADED FIGURES (Spec Kit 086 R12): the reports and the month's own copy wait for the live answer, and go nowhere when it is held */
+      const heldKey = (u) => /\/api\/kv\?key=agent-digest$/.test(String(u));
+      let held = 0;
+      await page.route(heldKey, (route) => { if (route.request().method() !== 'POST') return route.continue(); held++; return route.fulfill({ status: 409, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: '{"error":"partial_month: held"}' }); });
+      await page.evaluate(() => { window.__v6n = 4; });
+      const r4 = count('agent-reports-variance'), h4 = count('agent-digest-' + mo);
+      await pushNow(); await until(() => held > 0); await page.waitForTimeout(600);
+      ok('086 held figures: no team leader report and no month copy is sent', held === 1 && count('agent-reports-variance') === r4 && count('agent-digest-' + mo) === h4, held + '/' + (count('agent-reports-variance') - r4) + '/' + (count('agent-digest-' + mo) - h4));
+      await page.unroute(heldKey);
+      await page.evaluate(() => { window.__v6n = 5; });
+      await pushNow(); await until(() => count('agent-reports-variance') > r4 && count('agent-digest-' + mo) > h4);
+      ok('086 accepted figures: the reports and the month copy follow', count('agent-reports-variance') === r4 + 1 && count('agent-digest-' + mo) === h4 + 1, (count('agent-reports-variance') - r4) + '/' + (count('agent-digest-' + mo) - h4));
     }
     await ctx.close();
   }

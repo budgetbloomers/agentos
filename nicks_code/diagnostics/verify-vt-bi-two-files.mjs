@@ -95,7 +95,8 @@ async function station(url) {
   await page.waitForFunction(() => window.__mtd && window.__mtd.state() && window.XLSX && typeof window.handleFiles === 'function', null, { timeout: 60000 });
   /* signed in only AFTER boot: hydrate() (the cloud vas-state read, which would replace the seeded state with the stub's empty
      answer at a moment of its own choosing) never runs, while archiveUpload — which needs a session — does */
-  await page.evaluate(() => { try { sessionStorage.setItem('cbx_token', 'two-files-test'); } catch (e) {} window.__vasHydrated = true; });
+  await page.evaluate(() => { try { sessionStorage.setItem('cbx_token', 'two-files-test'); } catch (e) {} });
+  await page.evaluate(() => { window.__vasHydrated = true; });   // the store has loaded: dropped files wait for it (Spec Kit 086 R6)
   await page.evaluate(() => { const S = window.__mtd.state();
     S.roster = [{ code: 'CB9150', name: 'Vas Person', sf: 'Vas Person', tl: 'Leader One', campaign: 'Courtesy', tenure: 'Exp', callx: '', target: 3, start: '2026-01-01' },
       { code: 'CB9151', name: 'Vas Other', sf: 'Vas Other', tl: 'Leader One', campaign: 'Cuddle', tenure: 'M2', callx: '', target: 2, start: '2026-09-01' }];

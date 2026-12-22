@@ -548,18 +548,18 @@ const emptyOverData = (payloadIsEmpty, from, live) => !!(payloadIsEmpty && live 
   && String(live.from).slice(0, 7) === String(from).slice(0, 7) && !live.empty);
 /*EMPTY-FENCE-END*/
 const liveStateNow = async () => {
-  const r = await fetch(`${env.SUPABASE_URL}/rest/v1/rules?key=eq.kv:agent-digest&select=value`, { headers: H });
+  const r = await fetch(`${env.SUPABASE_URL}/rest/v1/rules?key=eq.kv:agent-digest&select=value,updated_at`, { headers: H });
   if (!r.ok) throw new Error('live digest not read (HTTP ' + r.status + ')');
   const row = (await r.json())[0];
-  if (!row) return { from: '', empty: false, days: null, value: null };                    // nothing has ever been live
+  if (!row) return { from: '', empty: false, days: null, value: null, rowAt: '' };                    // nothing has ever been live
   let v = row.value || {}; if (typeof v === 'string') { try { v = JSON.parse(v); } catch { v = {}; } }
-  if (typeof v.period === 'string' && Number.isFinite(v.days)) return { from: v.period, empty: v.empty === true, days: v.days, value: v };   // stamped on the pointer since 2026-10-01 (empty since spec 002)
+  if (typeof v.period === 'string' && Number.isFinite(v.days)) return { from: v.period, empty: v.empty === true, days: v.days, value: v, rowAt: row.updated_at };   // stamped on the pointer since 2026-10-01 (empty since spec 002)
   let t = String(v.data || '');
   if (!t && v.store) { const s = await fetch(`${env.SUPABASE_URL}/storage/v1/object/${v.store}`, { headers: H }); if (s.ok) t = await s.text(); }
   /* a row whose digest will not read is "could not tell", never "nothing live" — fail closed (review, 2026-10-01) */
   if (!t) throw new Error('the live digest has a row but its object did not read');
   const d = JSON.parse(t);
-  return { from: String((d.period || {}).from || ''), empty: d.empty === true, days: digestSalesDays(d), value: v };
+  return { from: String((d.period || {}).from || ''), empty: d.empty === true, days: digestSalesDays(d), value: v, rowAt: row.updated_at };
 };
 /* what a live write would do — said in the dry run too (a read-only look at the live pointer) */
 const fenceVerdict = async (mk, body) => {
@@ -575,7 +575,7 @@ const fenceVerdict = async (mk, body) => {
   /* half-loaded figures wait, by the Worker's own rule (Spec Kit 086 R12). --allow-fewer-days: a person has checked them */
   const days = digestSalesDays(pj);
   if (!pj.empty && !process.argv.includes('--allow-fewer-days') && coversFewerDays(from, days, liveFrom, live.days))
-    return { write: false, held: { at: (live.value.held && live.value.held.at) || new Date().toISOString(), days, live: live.days }, value: live.value,
+    return { write: false, held: { at: (live.value.held && live.value.held.at) || new Date().toISOString(), days, live: live.days }, value: live.value, rowAt: live.rowAt,
       why: 'live key NOT written — it covers ' + days + ' sales days and the live one ' + live.days + ' (partial_month); agents keep the live figures' };
   return { write: true, why: '' };
 };
@@ -655,6 +655,7 @@ if (!APPLY) {
   }
   console.log('\ndry run — nothing written. Re-run with --apply to publish.'); process.exit(0); }
 
+jobs.sort((a, b) => (a[0] ? 1 : 0) - (b[0] ? 1 : 0));   // the live month is decided first (--history builds it last)
 let liveWritten = false, heldMonth = '';   // heldMonth: the live month's own history copy waits too
 /* ---- publish exactly where the Worker reads (the backfill tool's write, verbatim) ---- */
 for (const [mk, body] of jobs) {
@@ -664,7 +665,7 @@ for (const [mk, body] of jobs) {
       console.log(v.why);
       if (v.held) {
         heldMonth = String((JSON.parse(body).period || {}).from || '').slice(0, 7);
-        const h = await fetch(`${env.SUPABASE_URL}/rest/v1/rules?key=eq.kv:agent-digest`, { method: 'PATCH', headers: { ...H, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        const h = await fetch(`${env.SUPABASE_URL}/rest/v1/rules?key=eq.kv:agent-digest${v.rowAt ? '&updated_at=eq.' + encodeURIComponent(v.rowAt) : ''}&${encodeURIComponent('value->>updated_at')}=${v.value.updated_at ? 'eq.' + encodeURIComponent(v.value.updated_at) : 'is.null'}`, { method: 'PATCH', headers: { ...H, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
           body: JSON.stringify({ value: { ...v.value, days: v.held.live, held: v.held } }) });
         if (!h.ok) console.error('the hold could not be recorded (HTTP ' + h.status + '): agents are not told an update is in progress');
       }

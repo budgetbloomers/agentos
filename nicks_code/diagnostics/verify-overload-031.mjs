@@ -301,9 +301,9 @@ head('I · old tabs, bombs and non-JSON (review F1)');
   const bomb = zlib.gzipSync(Buffer.from('{"a":"' + ' '.repeat(33 * 1048576) + '"}'));
   const big = zlib.gzipSync(Buffer.from('{"a":"' + ' '.repeat(65 * 1048576) + '"}'));   // a DECLARED save may unpack to 64 MB since 2026-12-03 (VAS_STATE_MAX)
   const b1 = await call('POST', '/api/kv?key=vas-state&files=4&size=' + (65 * 1048576 + 8) + '&gz=' + big.length, big);
-  ok(b1.status === 413, 'a declared gzip that unpacks past 64 MiB → 413', String(b1.status));
+  ok(b1.status === 413, 'a gzip that unpacks past ' + 32 + ' MiB → 413 (declared or not)', String(b1.status));
   const b2 = await call('POST', '/api/kv?key=vas-state&files=4', bomb);
-  ok(b2.status === 413, '…and one past 32 MiB from an old tab (no declarations) → 413', String(b2.status));
+  ok(b2.status === 413, '…and from an old tab (no declarations) → 413', String(b2.status));
   const forged = Buffer.from(bomb); forged.writeUInt32LE(1048576, forged.length - 4);   // trailer lies: 1 MB
   resetInflate();
   const b3 = await call('POST', '/api/kv?key=vas-state&files=4', forged);

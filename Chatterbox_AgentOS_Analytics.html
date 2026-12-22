@@ -1395,6 +1395,7 @@ let pendingUpload=null;
 async function handleFile(srcKey,file){
   try{
     const parsed=await readUpload(file,srcKey);
+    if(srcKey==='AGENT_LIST'&&!window.__rosterServed)await syncRosterFromVAS();   // the live list's day and leavers, which this one is compared with
     if(isVtFile(parsed.headers,file&&file.name)){toast(VT_REFUSAL+' — nothing was stored.','err');return}   // spec 071 US1-7
     const hv=validateHeaders(srcKey,parsed.headers);
     const dupe=state.batches.find(b=>b.file_hash===parsed.textHash&&b.source_type===srcKey&&b.validation_status!=='failed');
@@ -1446,7 +1447,7 @@ function openUploadModal(){
     '<span class="chip n"><span class="dot"></span>'+parsed.data.length.toLocaleString()+' data rows detected</span>'
   ].filter(Boolean).join('');
   modal(`
-    <div class="modal-h"><div class="t">Confirm upload — ${esc(spec.label)}</div><button class="modal-x" onclick="closeModal()">✕</button></div>
+    <div class="modal-h"><div class="t">Confirm upload — ${esc(spec.label)}</div><button class="modal-x" onclick="skipUpload()">✕</button></div>
     <div style="font-size:12.5px;color:var(--muted);margin-bottom:10px"><b>${esc(file.name)}</b> · ${(file.size/1024).toFixed(1)} KB · detected as ${esc(spec.fmt)}</div>
     <div class="vh">${chips}</div>
     ${hv.missing.length?'<div style="font-size:12px;color:var(--amber);margin-bottom:8px"><b>Absent columns:</b> '+esc(hv.missing.join(', '))+'</div>':''}
@@ -1460,7 +1461,7 @@ function openUploadModal(){
     <div class="field"><label>Upload notes (optional)</label><input type="text" id="upNotes" placeholder="e.g. Week 27 export, downloaded by Ryan"></div>
     ${dupe?'<div style="font-size:12px;color:var(--muted);margin-bottom:8px">This exact file is already loaded as <b>'+esc(dupe.batch_id)+'</b> ('+esc(dupe.original_file_name)+'). Loading it again <b>replaces that batch\'s rows</b> with this copy — the row count will not double. Any other file stays untouched.</div>':''}
     <div class="modal-foot">
-      <button class="btn" onclick="closeModal()">Cancel</button>
+      <button class="btn" onclick="skipUpload()">${pendingUpload.next?'Skip this list':'Cancel'}</button>
       <button class="btn primary" id="confirmLoad" ${hv.ok?'':'disabled'} onclick="confirmLoad()">${hv.ok?(dupe?'Validate rows & update':'Validate rows & load'):'Fix headers to load'}</button>
     </div>`);
   if(L)listGate();
@@ -1516,8 +1517,9 @@ async function _pushBI(batch,file,ep,t){
     toast('BI rows not written to the database ('+esc(j.error||r.status)+') — figures on screen are correct, but SQL filtering will not see this month.','err');
   }catch(e){toast('BI rows not written to the database: '+esc(e.message)+' — on-screen figures are unaffected.','err')}
 }
+function skipUpload(){const next=pendingUpload&&pendingUpload.next;closeModal();if(next)next()}
 async function confirmLoad(){
-  const {srcKey,file,parsed,list}=pendingUpload;
+  const {srcKey,file,parsed,list,next}=pendingUpload;
   if(listNotReady()){listGate();return}
   const notes=($('#upNotes')?.value||'').trim();
   const res=applyLoad(srcKey,file,parsed,notes);
@@ -1540,6 +1542,7 @@ async function confirmLoad(){
   if(res.loaded)archiveForVAS(file,srcKey);   // the relay works BOTH ways — see archiveForVAS
   if(res.loaded&&srcKey==='AGENT_LIST')publishRoster(file&&file.name,list&&list.asOf);
   autoMapAgents(); render();
+  if(next)next();
 }
 /* The load core — parse-validated rows into state with every dedup guarantee. Shared by
    the single-file confirm modal and the bulk intake, so the two paths can never drift. */
@@ -1874,6 +1877,16 @@ async function handleBulkFiles(files){
 async function bulkLoadAll(){
   const items=(pendingBulk||[]).filter(i=>i.src&&!i.error);pendingBulk=null;
   closeModal();
+  /* AN AGENT LIST IN THE PILE GOES THROUGH ITS OWN DIALOG FIRST (Spec Kit 086 R10-R11): it says its day, an old one stops, and it
+     is published. A bulk load used to leave that to a VAS tab picking the file out of the archive, dated as that day's. */
+  const li=items.find(i=>i.src==='AGENT_LIST');
+  if(li){
+    if(!window.__rosterServed)await syncRosterFromVAS();
+    pendingBulk=items.filter(i=>i!==li);
+    pendingUpload={srcKey:'AGENT_LIST',file:li.file,parsed:li.parsed,hv:validateHeaders('AGENT_LIST',li.parsed.headers),
+      dupe:state.batches.find(b=>b.file_hash===li.parsed.textHash&&b.source_type==='AGENT_LIST'&&b.validation_status!=='failed'),next:bulkLoadAll};
+    openUploadModal();return;
+  }
   if(!items.length)return;
   const touched=new Set(),lines=[];
   for(const it of items){

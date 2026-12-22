@@ -11,7 +11,7 @@ let pass = 0, fail = 0;
 const ok = (c, m, x) => { if (c) { pass++; console.log('  ok   ' + m); } else { fail++; console.log('  FAIL ' + m + (x !== undefined ? '  — ' + JSON.stringify(x).slice(0, 300) : '')); } };
 
 const log = console.log; console.log = (...a) => { if (!(a[0] && a[0].ev === 'cbx_heavy')) log(...a); };   // the Worker's own request log
-const rules = {}, store = {};
+const rules = {}, store = {}; let beforePatch = null;
 const USER = { username: 'uploader', full_name: 'Up Loader', role: 'admin', apps: null, tabs: null, active: true, cb: null, team: null, hub_ids: null, must_change_password: false };
 const J = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } });
 const buf = async (b) => (b == null ? Buffer.alloc(0) : typeof b === 'string' ? Buffer.from(b) : Buffer.from(await new Response(b).arrayBuffer()));
@@ -22,7 +22,11 @@ globalThis.fetch = async (u, o = {}) => {
     const k = decodeURIComponent((/key=eq\.([^&]+)/.exec(url) || [])[1] || ''), list = decodeURIComponent((/key=in\.([^&]+)/.exec(url) || [])[1] || '').replace(/[()]/g, '').split(',').filter(Boolean);
     if (m === 'GET') return J((list.length ? list : [k]).filter((x) => rules[x]).map((x) => ({ key: x, ...rules[x] })));
     if (m === 'POST') { for (const r of JSON.parse(o.body)) rules[r.key] = { value: r.value, updated_at: r.updated_at }; return J([]); }
-    if (m === 'PATCH') { if (!rules[k]) return J([]); Object.assign(rules[k], JSON.parse(o.body)); return J([{ key: k }]); }
+    if (m === 'PATCH') { if (beforePatch) { const f = beforePatch; beforePatch = null; f(); }
+      const want = new URL(url).searchParams, row = rules[k] || {}, was = (row.value || {}).updated_at;   // PostgREST: a filter that does not match writes nothing
+      if (want.has('updated_at') && want.get('updated_at') !== 'eq.' + row.updated_at) return J([]);
+      if (want.has('value->>updated_at') && want.get('value->>updated_at') !== (was ? 'eq.' + was : 'is.null')) return J([]);
+      if (!rules[k]) return J([]); Object.assign(rules[k], JSON.parse(o.body)); return J([{ key: k }]); }
     if (m === 'DELETE') { delete rules[k]; return J([]); }
   }
   if (url.includes('/rest/v1/')) return J([]);
@@ -65,14 +69,20 @@ ok((await pub(digest(14))).s === 200 && ptr().days === 14, 'the live figures rec
 { const DB = { select: async (q) => { const k = decodeURIComponent((/key=eq\.([^&]+)/.exec(q) || [])[1] || ''); return rules[k] ? [{ key: k, ...rules[k] }] : []; }, storageGet: async (b, p) => (store[b + '/' + p] || '').toString() };
   globalThis.__digestCaches = {}; const d = await portal.loadDigest(DB, null); ok(d && d.held && d.held.at, 'agents are told: the hold travels with the figures', d && d.held);
   const at = ptr().held.at, a = health.evaluateFreshness({ now: Date.now(), digestHeld: { at, days: 6, live: 14 } }).find((x) => x.id === 'agent-digest-held'); ok(a && /14/.test(a.message) && /6/.test(a.message), 'an alert is raised', a); }
+{ const r = await pub(digest(6), 'agent-digest-' + month); ok(r.s === 409 && !store['raw/kv/agent-digest-' + month], 'the month\'s own copy waits too', r); }
+ok((await pub(digest(6), 'agent-digest-2025-01')).s === 200, 'another month\'s copy does not');
 ok((await pub(digest(13))).s === 200, 'one day fewer is allowed (a quiet day\'s only sale can cancel)');
 ok(!ptr().held, 'and the hold ends with the next figures that land', ptr()); await pub(digest(14));
 { const p = { ...ptr() }; delete p.days; rules['kv:agent-digest'].value = p; globalThis.__digestCaches = {}; ok((await pub(digest(6))).s === 409, 'a live copy from before this rule is measured from its own figures'); }
+{ await pub(digest(14)); const full = { store: 'raw/kv/agent-digest', period: month + '-01', days: 16, updated_at: 'tool-run' };
+  beforePatch = () => { rules['kv:agent-digest'].value = full; };   // the scheduled job lands complete figures while this refusal is being recorded
+  await pub(digest(6)); ok(ptr() === full, 'a hold never lands on top of newer figures', ptr()); }
 ok((await pub(digest(16))).s === 200 && live().agents[0].sales === 16, 'fuller figures always land');
 
 console.log('\nC · the scheduled job and the page use the same rule');
 const tool = fs.readFileSync(path.join(ROOT, 'tools/digest-republish.mjs'), 'utf8'), page = fs.readFileSync(path.join(ROOT, 'agent/index.html'), 'utf8');
 ok(/digestSalesDays/.test(tool) && /coversFewerDays/.test(tool) && /rules\.mjs/.test(tool), 'tools/digest-republish.mjs asks rules.mjs, never its own copy');
+ok(tool.indexOf('jobs.sort(') > 0 && tool.indexOf('jobs.sort(') < tool.indexOf('for (const [mk, body] of jobs) {\n  if (!mk)'.replace('\n', tool.includes('\r\n') ? '\r\n' : '\n')), 'the tool decides the live month first, so its own copy can wait');
 ok(/D\.held/.test(page) && /update in progress/i.test(page), 'the agent page says an update is in progress');
 const lt = fs.readFileSync(path.join(ROOT, 'tools/publish-agent-list.mjs'), 'utf8');
 ok(/APPLY && !asOf/.test(lt) && !/asOf = [^;]*new Date/.test(lt), 'the command-line list publish never assumes today');

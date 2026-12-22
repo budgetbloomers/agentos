@@ -46,6 +46,21 @@ await open('Agent List ' + TODAY + '.xlsx', [...same, ['CB9011', 'EXP'], ['CB901
 ok(s.sure && s.off, 'three leavers coming back stops it too', s);
 ok(!(await load()), 'and it is not published without the confirmation');
 await page.check('#upSure'); ok(!(await st()).off, 'ticking the box lets it through'); ok(!!(await load()), 'and then it is published');
+/* several files at once: the list still gets its own question, and the other files load either way */
+const bulk = () => page.evaluate(() => {
+  const list = { 'Employee Code': 'CB9001', 'Agent Name': 'Agent CB9001', 'Team Leader': 'Leader One', Campaign: 'Cuddle', Tenure: 'EXP', 'Call x': '', 'Sales Force': '', Target: '5', 'Start Date': '' };
+  closeModal(); state.batches = []; window.__loaded = []; const was = window.__applyWas || (window.__applyWas = applyLoad); applyLoad = (k, ...a) => { window.__loaded.push(k); return k === 'AGENT_LIST' ? was(k, ...a) : { loaded: 1, rejects: 0, batch: {} }; };
+  pendingBulk = [{ file: new File(['x'], 'Matrix - Agent List.xlsx'), src: 'AGENT_LIST', parsed: { data: [list], headers: Object.keys(list), textHash: 'b' + Math.random() } },
+    { file: new File(['x'], 'qa.csv'), src: 'QA_EVALUATIONS', parsed: { data: [{}], headers: [], textHash: 'q' + Math.random() } }];
+  return bulkLoadAll();
+});
+posts.length = 0; await bulk(); s = await st().catch(() => ({}));
+ok(s.day && s.off && !posts.length, 'a list dropped with other files asks for its day too', s);
+if (s.day) { await page.fill('#upAsOf', TODAY); await page.evaluate(() => confirmLoad()); await page.waitForTimeout(300); }
+ok(posts[0] && posts[0].as_of === TODAY, 'and is published', posts.length);
+ok((await page.evaluate(() => window.__loaded.join())) === 'AGENT_LIST,QA_EVALUATIONS', 'then the other files load', await page.evaluate(() => window.__loaded));
+posts.length = 0; await bulk(); await page.evaluate(() => [...document.querySelectorAll('.modal-foot .btn')].find((x) => /Cancel|Skip/.test(x.textContent)).click()); await page.waitForTimeout(300);
+ok(!posts.length && (await page.evaluate(() => window.__loaded.join())) === 'QA_EVALUATIONS', 'skipping the list loads only the others', await page.evaluate(() => window.__loaded));
 await page.evaluate(() => { closeModal(); pendingUpload = { srcKey: 'REFERRALS', file: new File(['x'], 'r.csv'), parsed: { data: [{ a: 1 }], headers: ['a'], textHash: 'r' }, hv: { ok: true, missingReq: [], missing: [], extra: [] }, dupe: null }; openUploadModal(); });
 s = await st(); ok(!s.day && !s.off, 'every other upload is unchanged', s);
 await b.close();
