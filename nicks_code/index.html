@@ -1815,7 +1815,7 @@ function __unsavedBanner(){
 setInterval(__unsavedBanner,15000);
 window.addEventListener('beforeunload',function(e){
   /* any dirty state at all — the 90s grace is for the banner, not for data loss */
-  if(window.__vasDirtySince){ e.preventDefault(); e.returnValue=''; }
+  if(window.__vasDirtySince||window.__vasFilesWaiting){ e.preventDefault(); e.returnValue=''; }
 });
 
 /* RELOAD AND REPLAY, FOR A BLOB (compare-and-set, 2026-09-15). Ops replays batches; PULSE has no
@@ -1885,6 +1885,17 @@ function mergeStates(mine,theirs){
   delete out.ui;
   return out;
 }
+/* THE STORE'S COPY WITH THIS TAB'S NEWER FACTS LAID OVER IT becomes the state, and the tab is now based on `ver`. One
+   path for the save conflict (replay) and for a load that finds newer local data (hydrate, Spec Kit 086). */
+function __takeMerged(cloud,ver){
+  var merged=mergeStates(S,cloud);
+  /* before the first load this tab's settings are a cache or the defaults, never an edit: the store's win */
+  if(!window.__vasHydrated){ merged.settings=Object.assign({},S.settings||{},cloud.settings||{}); if(cloud.gwpPerUnit!=null) merged.gwpPerUnit=cloud.gwpPerUnit; }
+  var ui=S.ui; Object.keys(S).forEach(function(k){delete S[k]}); Object.assign(S,merged); if(ui) S.ui=ui;
+  window.__vasBase=ver;
+  try{ var u=S.ui,b; try{ delete S.ui; b=JSON.stringify(S); } finally { S.ui=u; } localStorage.setItem('vas_mtd_tracker_v1',b); }catch(e){ try{ localStorage.removeItem('vas_mtd_tracker_v1'); }catch(e2){} }   // no room: no stale cache either
+  try{ if(typeof rebuild==='function') rebuild(); if(typeof renderAll==='function') renderAll(); }catch(e){}
+}
 function __cloudReplay(kl){
   var t=sessionStorage.getItem('cbx_token'); if(!t) return;
   fetch('https://chatterbox-agentos-api.chatterbox-agentos.workers.dev/api/kv?key=vas-state',{headers:{'Authorization':'Bearer '+t}})
@@ -1904,11 +1915,7 @@ function __cloudReplay(kl){
       return r.text().then(function(x){
         var cloud=null; try{ cloud=JSON.parse(x); }catch(e){}
         if(!cloud||typeof cloud!=='object'){ __saveFail('⚠ Cloud save failed — the cloud copy could not be read. Keep this tab open; it is retrying.','replay parse'); return; }
-        var merged=mergeStates(S,cloud);
-        var ui=S.ui; Object.keys(S).forEach(function(k){delete S[k]}); Object.assign(S,merged); if(ui) S.ui=ui;
-        window.__vasBase=ver;
-        try{ var u=S.ui,b; try{ delete S.ui; b=JSON.stringify(S); } finally { S.ui=u; } localStorage.setItem('vas_mtd_tracker_v1',b); }catch(e){}
-        try{ if(typeof rebuild==='function') rebuild(); if(typeof renderAll==='function') renderAll(); }catch(e){}
+        __takeMerged(cloud,ver);
         if(typeof toast==='function') toast('Another session saved while you were working — their data has been merged with yours; saving again.',6000);
         __cloudPush(kl,true);
       });
@@ -10116,7 +10123,7 @@ async function syncUploadsFromStation(){
          swallowed a quota error out of save(), a render throw, or a worker failure in the CSV
          parser — the file was already marked decided, never retried, and NOTHING was said.
          Ops' side raises an exception row and a toast; this now retries instead. */
-      try{ await handleFiles([new File([buf],fm.n)], null); ingested++; }
+      try{ await handleFiles([new File([buf],fm.n)], null, {relay:true}); ingested++; }
       catch(e){ delete seen[fm.h];                            // not deterministic — let it come round again
         toast('Relayed file "'+fm.n+'" could not be loaded — '+(e&&e.message||e)+'. It will be retried.',9000); }
     }
@@ -10269,13 +10276,28 @@ const LARGE_MIN=30*1048576;
    (largeUpload + the in-page Rake, minutes long, none of these globals) and never waits in the queue. The roster
    adopter, which writes the same globals, waits for the queue to drain (ingestIdle). */
 let __ingestChain=Promise.resolve(), __ingestQueued=0;
-function handleFiles(list, expected){
+/* FILES WAIT FOR THE STORE (Spec Kit 086 R6). Read into a page that has not loaded yet, they join a near-empty state: the
+   Agent List is not there to match people against, and that state then looks newer than the database. Signed out there is
+   nothing to wait for (the save says so itself). */
+async function storeLoaded(files){
+  const waiting=()=>!!sessionStorage.getItem('cbx_token')&&!window.__vasHydrated;
+  if(!waiting()) return;
+  window.__vasFilesWaiting=(window.__vasFilesWaiting||0)+files.length;
+  try{
+    for(let i=0;waiting();i++){
+      if(i%20===0) toast('Still loading the VAS data from the database. '+files.length+' file'+(files.length===1?'':'s')
+        +' will be read as soon as it is in. Keep this tab open.',600000);   // said again every 5 s: another message may have covered it
+      await new Promise(r=>setTimeout(r,250));
+    }
+  }finally{ window.__vasFilesWaiting-=files.length; }
+}
+function handleFiles(list, expected, opts){
   const files=Array.from(list||[]);       // copied NOW: the file input is cleared, and a drop's list emptied, straight after this call
   const large=files.filter(f=>f.size>LARGE_MIN), small=files.filter(f=>!(f.size>LARGE_MIN));
   const sent=large.length?routeLargeFiles(large):null;
   if(!small.length) return sent||Promise.resolve();
   __ingestQueued++;
-  const run=__ingestChain.then(()=>handleFilesNow(small,expected));
+  const run=__ingestChain.then(()=>storeLoaded(small)).then(()=>handleFilesNow(small,expected,opts));
   __ingestChain=run.then(()=>{},()=>{}).then(()=>{ __ingestQueued--; });
   return sent?Promise.all([sent,run]).then(()=>{}):run;
 }
@@ -10286,8 +10308,82 @@ async function routeLargeFiles(files){
     try{ await largeUpload(f); }catch(e){ toast('Could not hand '+f.name+' to the runner — '+((e&&e.message)||e)); }
   }
 }
+/* ---- THE AGENT LIST CHECK (Spec Kit 086 R10-R11, 2026-12-22) ----
+   The daily list is always called "Matrix - Agent List.xlsx", so its name never says which day it is for, and it was filed
+   as today's without a word. On 22 Dec mid-November lists became that day's list: 32 leavers got logins back, five agents
+   moved to another commission plan and a VAS team leader saw a Vehicle Tracking team. Now an undated list asks for its day,
+   and a list that looks older than the live one stops, says why, and loads only on a deliberate confirmation.
+   The signs were measured on every list from 15 Sep to 18 Dec 2026: any old list loaded over a newer one shows at least
+   one of them, and only 2 of 41 genuine changes did (they are asked, never refused). */
+const LIST_OLD_SIGNS={tenureBack:1,leaversBack:3};
+const tenureStep=t=>{ const v=String(t||'').trim(); return /^exp/i.test(v)?3:/^m\s*2/i.test(v)?2:/^m\s*1/i.test(v)?1:0; };   // 0 = a training group: not on the ladder
+async function rosterPreview(text){
+  const sheets=splitSheets(text), names=Object.keys(sheets);
+  if(isGeneratedTracker(names)||(typeof VTStation!=='undefined'&&VTStation.kindOfSheets(sheets,detectType))) return null;
+  const rank=n=>/agent list|vas$/i.test(n)?0:(/^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*$/i.test(n)?2:1);
+  const by=new Map(), covered=new Set(); let isList=false;
+  for(const sn of names.sort((a,b)=>rank(a)-rank(b))){
+    const {header,recs}=await toObjectsAsync(await parseCSVAsync(sheets[sn], sniffDelim(sheets[sn])));
+    if(!recs.length||detectType(header,sn,recs)!=='roster') continue;
+    isList=true; const vt=/^\s*vt\s*$|vehicle|tracker/i.test(sn), rows=[];
+    for(const r of recs){ const code=cbCode(String(r['Employee Code']||'')); if(!code) continue;
+      rows.push({code,tl:String(r['Team Leader']||'').trim(),campaign:vt?'VT':campOf(String(r['Campaign']||r['Que']||r['Queue']||'').trim()),tenure:String(r['Tenure']||'').trim()}); }
+    if(rows.every(a=>covered.has(a.campaign))) continue;   // a frozen month tab behind the live one, as INGEST.roster skips it
+    rows.forEach(a=>{ covered.add(a.campaign); if(!by.has(a.code)) by.set(a.code,a); });
+  }
+  return isList?[...by.values()]:null;
+}
+function listChanges(rows){
+  const cur=new Map((S.roster||[]).map(a=>[a.code,a])), on=new Set(rows.map(a=>a.code)), known=c=>!!((S.leavers||{})[c]||((S.orgHist||{})[c]||[]).length);
+  const c={added:0,removed:[...cur.keys()].filter(x=>!on.has(x)).length,moved:0,tenureBack:0,leaversBack:0};
+  for(const a of rows){ const p=cur.get(a.code);
+    if(!p){ c.added++; if(cur.size&&known(a.code)) c.leaversBack++; continue; }
+    if((!provisionalTL(a.tl)&&a.tl!==String(p.tl||'').trim())||a.campaign!==p.campaign) c.moved++;
+    const was=tenureStep(p.tenure), now=tenureStep(a.tenure); if(was&&now&&now<was) c.tenureBack++; }
+  c.looksOld=c.tenureBack>=LIST_OLD_SIGNS.tenureBack||c.leaversBack>=LIST_OLD_SIGNS.leaversBack;
+  return c;
+}
+/* null = not an Agent List · {skip} = do not read it · {asOf} = read it as that day's list ('' = the name or the "effective from" says) */
+async function listCheck(name,text,relay){
+  let rows; try{ rows=await rosterPreview(text); }catch(e){ console.error('list check: '+(e&&e.message||e)); return null; }   // unreadable here = unreadable to the ingest, which says so
+  if(!rows) return null;
+  /* a list from the archive relay is never the record: the published list reaches every tab through /api/roster, and an old
+     file fetched back from the archive would be published as today's */
+  if(relay) return {skip:true};
+  const ov=(S.settings&&S.settings.rosterAsOf)||'', known=/^\d{4}-\d{2}-\d{2}$/.test(ov)?ov:dateFromFilename(name);
+  const c=listChanges(rows);
+  if(known&&!c.looksOld) return {asOf:''};
+  const a=await askListDay(name,known,c);
+  if(!a){ toast('"'+name+'" was not loaded. The Agent List is unchanged.',7000); return {skip:true}; }
+  return {asOf:known?'':a};
+}
+function askListDay(name,known,c){
+  return new Promise(done=>{
+    const live=(S.rosterEffect&&/^\d{4}-\d{2}-\d{2}$/.test(S.rosterEffect.asOf||''))?S.rosterEffect.asOf:'', n=(k,one,many)=>k+' '+(k===1?one:many);
+    const d=document.createElement('dialog'); d.id='listCheck'; d.setAttribute('aria-labelledby','listCheckTitle');
+    d.style.cssText='max-width:520px;border:1px solid var(--line);border-radius:14px;padding:22px;background:var(--bg1);color:var(--ink)';
+    const why=[c.tenureBack?n(c.tenureBack,'agent goes','agents go')+' back to an earlier tenure':'', c.leaversBack?n(c.leaversBack,'person who had left is','people who had left are')+' back on it':''].filter(Boolean);
+    d.innerHTML='<h3 id="listCheckTitle" style="margin:0 0 8px">'+(c.looksOld?'This Agent List looks older than the live one':'Which day is this Agent List for?')+'</h3>'
+      +'<p style="margin:0 0 10px">'+esc(name)+(known?' (dated '+esc(known)+')':'')+'</p>'
+      +(c.looksOld?'<p style="margin:0 0 10px;color:var(--crit)">'+esc(why.join(', and '))+'. Loading an old list changes logins, teams and commission plans.</p>':'')
+      +'<p style="margin:0 0 14px">Against the live list'+(live?' ('+esc(live)+')':'')+': '+c.added+' added, '+c.removed+' removed, '+c.moved+' moved team leader or campaign.</p>'
+      +(known?'':'<label style="display:block;margin:0 0 6px">The list is for <input type="date" max="'+sastToday()+'"></label><p id="listCheckDay" role="alert" style="margin:0 0 12px;color:var(--crit)"></p>')
+      +(c.looksOld?'<label style="display:block;margin:0 0 14px"><input type="checkbox" id="listCheckSure"> This is the right list. Load it anyway.</label>':'')
+      +'<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="listCheckCancel">Do not load</button><button class="btn primary" id="listCheckLoad" disabled>Load this list</button></div>';
+    document.body.appendChild(d);
+    const q=x=>d.querySelector(x), day=q('input[type=date]'), sure=q('#listCheckSure'), load=q('#listCheckLoad');
+    const check=()=>{ const v=day?day.value:known, late=!!(day&&v&&live&&v<live), ahead=!!(day&&v&&v>sastToday());
+      if(day) q('#listCheckDay').textContent=late?'The live list is newer ('+live+'), so this one cannot replace it.':ahead?'That day has not come yet.':'';
+      load.disabled=!v||late||ahead||!!(sure&&!sure.checked); };
+    const end=v=>{ d.close(); d.remove(); done(v); };
+    if(day) day.oninput=check; if(sure) sure.onchange=check; check();
+    load.onclick=()=>end(day?day.value:known); q('#listCheckCancel').onclick=()=>end(null);
+    d.addEventListener('cancel',e=>{ e.preventDefault(); end(null); });
+    d.showModal();
+  });
+}
 let __vtBuf=null, __vtFileMs=null;
-async function handleFilesNow(list, expected){
+async function handleFilesNow(list, expected, opts){
   let ok=0, skipped=0;
   __uploadWarns=[];
   for(const f of list){
@@ -10332,9 +10428,13 @@ async function handleFilesNow(list, expected){
     if(text==null) continue;
     /* the VT-slot pass above holds only for a file whose columns are Vehicle Tracking's; anything else is the VAS duplicate it looked like */
     if(vasDup&&!(typeof VTStation!=='undefined'&&VTStation.kindOfSheets(splitSheets(text),detectType))){ skipVasDup(); continue; }
+    const lc=await listCheck(f.name,text,!!(opts&&opts.relay));   // an Agent List says its day, and an old one stops, before anything is read in
+    if(lc&&lc.skip) continue;
+    if(lc&&lc.asOf) S.settings.rosterAsOf=lc.asOf;
     __vtBuf=buf;   // the raw bytes, for a Vehicle Tracking file only (VTStation reads date serials from the workbook itself)
     __vtFileMs=f.lastModified;   // O2: the day the file was saved = its extract day when the name carries no ddmmyy
-    const got=await ingestText(f.name,text,expected,hash); __vtBuf=null; __vtFileMs=null;
+    let got; try{ got=await ingestText(f.name,text,expected,hash); }
+    finally{ __vtBuf=null; __vtFileMs=null; if(lc&&lc.asOf&&S.settings.rosterAsOf===lc.asOf) S.settings.rosterAsOf=''; }   // never left armed for the next list
     if(got==='vt') continue;   // VT: its own receipt and toasts; never counted, saved, rebuilt or relayed as VAS (spec 071)
     if(got){ ok++; archiveUpload(f.name,buf,hash); }
   }
@@ -11442,16 +11542,17 @@ function hydRetry(){
   // 401/5xx/network on hydrate used to leave __vasHydrated false FOREVER: every upload
   // then looked saved but silently never reached the cloud. Warn once, keep retrying.
   if(!hydWarned){ hydWarned=true; try{ if(typeof toast==="function") toast("⚠ Cloud not reachable — uploads are NOT saving to the database yet; retrying…"); }catch(e){} }
-  setTimeout(hydrate,30000);
+  setTimeout(hydrate,window.__hydRetryMs||30000);   // overridable so the test does not wait 30 s
 }
 function hydrate(){
   var t=sessionStorage.getItem("cbx_token"); if(!t) return;
   fetch("https://chatterbox-agentos-api.chatterbox-agentos.workers.dev/api/kv?key=vas-state",{headers:{"Authorization":"Bearer "+t}})
-   .then(function(r){ try{ window.__vasBase=(r.status===404)?'none':(r.ok?(r.headers.get('X-Cbx-Version')||null):window.__vasBase); }catch(e){}   // the version this tab is now based on (compare-and-set, 2026-09-15)
-     if(r.status===404) return {empty:true}; return r.ok ? r.text().then(function(x){return {txt:x}}) : {skip:true}; })
+   .then(function(r){ if(r.status===404) return {empty:true}; if(!r.ok) return {skip:true};
+     var ver=r.headers.get('X-Cbx-Version')||null; return r.text().then(function(x){return {txt:x,ver:ver}}); })
    .then(function(res){
      if(!res||res.skip){ hydRetry(); return; }  // auth/5xx — keep local, warn, retry; never push blind
      if(res.empty){
+       window.__vasBase='none';
        // no blob in the cloud. If THIS device holds real data (first-ever sync, or the
        // cloud copy was lost), push it up — factory-wiping local uploads loses work.
        if(S&&Array.isArray(S.files)&&S.files.length){ window.__vasHydrated=true; if(typeof __cloudPush==="function")__cloudPush(false); return; }
@@ -11462,13 +11563,21 @@ function hydrate(){
        try{ if(typeof rebuild==="function")rebuild(); if(typeof renderAll==="function")renderAll(); }catch(e){}
        window.__vasHydrated=true; return;
      }
-     var cloud; try{cloud=JSON.parse(res.txt)}catch(e){ window.__vasHydrated=true; return; }
-     if(cloud&&typeof cloud==="object"){
-       /* DATA BEATS EMPTINESS, whatever the revision says. The 17 Aug wipe: a tab holding a FRESH state with a failed-save _rev stamp hydrated, judged itself newer than the cloud on _rev alone, kept itself, and pushed 0 files over 25. A revision number is a tiebreak between two states of the SAME data — it must never let nothing overwrite something. */var __lf=(S&&Array.isArray(S.files))?S.files.length:0;var __cf=(cloud&&Array.isArray(cloud.files))?cloud.files.length:0;if(cloud._rev&&S&&S._rev&&S._rev>cloud._rev&&(__lf>0||__cf===0)){
-         // local is NEWER than the cloud blob (e.g. the push was aborted by a tab close).
-         // Keep local and re-push it — adopting the older cloud copy would destroy the upload.
-         window.__vasHydrated=true; if(typeof __cloudPush==="function")__cloudPush(false); return;
+     /* A STORE THAT DID NOT READ IS NOT LOADED (Spec Kit 086). This used to mark the page as loaded, so its near-empty copy
+        could then be saved over the store. It is read again, and __vasBase (the version a save is based on, compare-and-set,
+        2026-09-15) moves only when the copy it names has been taken in: moving it first let an open tab's next save pass
+        the Worker's check over data that tab had never seen. */
+     var cloud=null; try{cloud=JSON.parse(res.txt)}catch(e){}
+     if(!cloud||typeof cloud!=="object"){ hydRetry(); return; }
+     {
+       /* DATA BEATS EMPTINESS, whatever the revision says. The 17 Aug wipe: a tab holding a FRESH state with a failed-save _rev stamp hydrated, judged itself newer than the cloud on _rev alone, kept itself, and pushed 0 files over 25. A revision number is a tiebreak between two states of the SAME data — it must never let nothing overwrite something. */var __lf=(S&&Array.isArray(S.files))?S.files.length:0;
+       /* THIS COPY IS NEWER THAN THE STORE'S: MERGE IT, NEVER PUSH IT (Spec Kit 086, 2026-12-22). Local used to be kept and
+          saved as it stood. Files dropped a minute after sign-in, before the store had arrived, made a 9-file copy "newer":
+          it was saved over 739 files, with the right version, and every agent's commission fell. */
+       if(cloud._rev&&S&&S._rev&&S._rev>cloud._rev&&__lf>0){
+         __takeMerged(cloud,res.ver); window.__vasHydrated=true; if(typeof __cloudPush==="function")__cloudPush(false); return;
        }
+       window.__vasBase=res.ver;
        // cloud is same-or-newer — adopt it wholesale
        /* RENDER MUST NEVER BE A CASUALTY OF CACHING. setItem used to sit BEFORE rebuild/
           renderAll inside this one try — on a device whose origin quota is already exhausted

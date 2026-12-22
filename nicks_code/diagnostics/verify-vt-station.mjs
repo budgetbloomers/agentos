@@ -116,7 +116,7 @@ await page.route(API + '/**', async (route) => {
 });
 await page.goto('http://127.0.0.1:8271/index.html', { waitUntil: 'domcontentloaded' });
 await page.waitForFunction(() => window.__mtd && window.__mtd.state() && window.VTStation && window.XLSX, null, { timeout: 60000 });
-await page.evaluate(() => { try { sessionStorage.setItem('cbx_token', 'station-test'); } catch (e) {} });   // a signed-in station (the VT digest publish needs a session)
+await page.evaluate(() => { try { sessionStorage.setItem('cbx_token', 'station-test'); } catch (e) {} window.__vasHydrated = true; });   // a signed-in station (the VT digest publish needs a session)
 await page.evaluate(() => { window.__toasts = []; const t = window.toast; window.toast = function (m) { window.__toasts.push(String(m)); try { return t.apply(this, arguments); } catch (e) { return null; } }; });
 
 const drop = async (name, bytes, slot = null) => {
