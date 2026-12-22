@@ -22,6 +22,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(H
 globalThis.self = globalThis;   // the station keeps its receipts on the page's global
 const E = require(path.join(ROOT, 'nicks_code', 'vt-engine.js')), ST = require(path.join(ROOT, 'nicks_code', 'vt-pages.js'));
 const XLSX = createRequire(path.join(HERE, 'node_modules', 'x.js'))('xlsx');
+const RV = await import(pathToFileURL(path.join(ROOT, 'tools', 'vt-revert-upload.mjs')).href);
 const H = await import(pathToFileURL(path.join(ROOT, 'worker', 'src', 'vt-health.mjs')).href);
 let pass = 0, fail = 0;
 const ok = (c, m, d) => { if (c) { pass++; console.log('  ok   ' + m); } else { fail++; console.log('  FAIL ' + m + (d !== undefined ? ' — ' + String(d).slice(0, 400) : '')); } };
@@ -161,7 +162,7 @@ const db = new PGlite(), SQLF = (f) => fs.readFileSync(path.join(ROOT, 'supabase
 await db.exec(`create role service_role bypassrls; create role anon; create role authenticated;`);
 const pick = (file, re) => splitSql(SQLF(file)).filter((x) => re.test(strip(x)));
 for (const s of [...pick('migration-010-source-tables.sql', /^create table if not exists vici_calls/i), ...pick('migration-014-agent-list-sync.sql', /^create or replace function norm_cb/i)]) await db.exec(s);
-for (const f of ['migration-071-vt-facts.sql', 'migration-073-vt-schedulers.sql', 'migration-074-vt-score-inputs.sql']) for (const s of splitSql(SQLF(f))) await db.exec(s);
+for (const f of ['migration-071-vt-facts.sql', 'migration-073-vt-schedulers.sql', 'migration-074-vt-score-inputs.sql', 'migration-075-vt-upload-revert.sql', 'migration-076-vt-revert-delete-guard.sql']) for (const s of splitSql(SQLF(f))) await db.exec(s);
 await db.exec(`insert into vici_calls (call_date, call_day, agent_login, lead_id, status, employee_code)
   select ts, (ts at time zone 'Africa/Johannesburg')::date, a, l, 'A' || g, e from (select g, '2026-11-24 22:30+00'::timestamptz + (g * interval '97 minutes') ts, (array['0123','123','0456','VDAD',''])[1 + g % 5] a, (array['L1','L2','L3','','L5','L6','L7'])[1 + g % 7] l, (array['CB123','CB-123',null,'',' CB 456 '])[1 + (g / 3) % 5] e from generate_series(1, 700) g) x`);
 const one = async (q, p = []) => (await db.query(q, p)).rows[0], err = async (f) => { try { await f(); return ''; } catch (e) { return String(e.message || e); } };
@@ -177,7 +178,10 @@ eq('vt_dialled_leads answers exactly as before, in every window', await leads(),
   const cur = await n(`current_date - 3`, `current_date + 1`); await db.exec(`insert into vici_calls (call_date, call_day, agent_login, lead_id, status, employee_code) values (now(), (now() at time zone 'Africa/Johannesburg')::date, '0123','TODAY2','A','CB123')`);
   eq('an open window is always counted live', await n(`current_date - 3`, `current_date + 1`), cur + 1);
   await db.exec(`insert into vt_leads_cache (p_from, p_to, rows, built_at) values ('2026-01-01','2026-01-31','[{"code":"CB123","leads":77}]', now() - interval '2 hours'), ('2026-02-01','2026-02-28','[{"code":"CB123","leads":77}]', now() - interval '2 days')`);
-  eq('a closed window is remembered for a day, then counted again', [await n(`'2026-01-01'::date`, `'2026-01-31'::date`), await n(`'2026-02-01'::date`, `'2026-02-28'::date`)], [77, undefined]); }
+  const late = `(now() at time zone 'Africa/Johannesburg')::date - 2`, was = (await n(late, late)) || 0;
+  await db.exec(`insert into vici_calls (call_date, call_day, agent_login, lead_id, status, employee_code) values (now() - interval '2 days', ${late}, '0123','LATE1','A','CB123')`);
+  eq('a dialler file that arrives after the window ended is still counted', await n(late, late), was + 1);
+  eq('a window closed for a week is remembered for a day, then counted again', [await n(`'2026-01-01'::date`, `'2026-01-31'::date`), await n(`'2026-02-01'::date`, `'2026-02-28'::date`)], [77, undefined]); }
 await db.exec(`set vt.today = '2026-12-22'`);
 let hash = 0; const cyc = 'cycle-2026-12';
 async function commit(kind, on, m) {
@@ -195,6 +199,11 @@ await commit('bi_inactive', '2026-12-11', inOn(await book(), '2026-12-11', [inLi
   eq('three files through the real SQL give the engine\'s own book', pickRow(got), pickRow(want));
   const e = (b) => b.events.map((x) => [x.caseNumber, x.onDate, x.from, x.to, x.reason].join()).sort(); eq('and its events', e(got), e(want)); }
 await commit('bi_inactive', '2026-12-12', { cases: [], events: [], counts: {} }); ok(true, 'a BI Inactive with nothing to cancel commits');
+{ const base = await book(), m = merge(base, sheet([{ cn: 90870031, sold: '2026-12-10', result: 'Scheduled' }]), '2026-12-12', RC1), up = await commit('schedulers_data', '2026-12-12', m), rev = (await one('select rev from vt_book_rev')).rev;
+  const planned = RV.planRevert({ liveRows: (await db.query('select * from vt_cases')).rows, liveEvents: (await db.query('select * from vt_case_events')).rows, targetId: up.upload, targetExtract: '2026-12-12', targetKind: 'schedulers_data', replayBook: base, lastBy: {} });
+  eq('a sheet that added a sale sold before its own day is planned for removal', planned.delete, ['90870031']);
+  const undone = (await one('select vt_upload_revert($1,$2,$3,$4::jsonb,$5) v', [up.upload, rev, [90870031], '[]', 'tester'])).v;
+  eq('and can be undone in the database', [undone.deleted, !!(await book()).cases[90870031]], [1, false]); }
 { const b = await book(), forged = (reason) => { const r = { ...b.cases[X], status: 'cancelled', statusOn: '2026-12-13', cancelReason: reason }; return { cases: [r], events: [{ caseNumber: String(X), onDate: '2026-12-13', from: 'fitted', to: 'cancelled', apptOn: null, reason }], counts: {} }; };
   ok(/bad_cancel/.test(await err(() => commit('bi_inactive', '2026-12-13', forged('reported')))) && /bad_cancel/.test(await err(() => commit('schedulers_data', '2026-12-13', forged('deactivated')))), 'each reason is accepted only from the file that can prove it'); }
 { const g = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'vt\\_%' and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))`)).rows;

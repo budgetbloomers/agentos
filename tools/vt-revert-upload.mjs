@@ -69,7 +69,7 @@ export async function replay(earlier, rosterFor) {
 }
 
 /** the plan: what removing the target changes, and whether the replay can be trusted (fidelity over untouched cases) */
-export function planRevert({ liveRows, liveEvents, targetId, targetExtract, replayBook, lastBy }) {
+export function planRevert({ liveRows, liveEvents, targetId, targetExtract, targetKind, replayBook, lastBy }) {
   const replayRows = {};
   for (const r of Object.values(replayBook.cases)) replayRows[String(r.caseNumber)] = rowKey(ST.caseRowToDb(r));
   const touched = liveRows.filter((r) => Number(r.last_upload) === Number(targetId));
@@ -85,11 +85,13 @@ export function planRevert({ liveRows, liveEvents, targetId, targetExtract, repl
   }
   for (const cn of Object.keys(replayRows)) if (!liveRows.some((r) => String(r.case_number) === cn)) mismatches.push({ case: cn, why: 'in the replay, not in the live book' });
   const del = [], restore = [];
+  /* a sale Schedulers Data ADDED is first seen on its sale day (spec 087): its opening event, from nothing, proves who created it */
+  const opened = new Set(targetKind === 'schedulers_data' ? liveEvents.filter((e) => Number(e.upload_id) === Number(targetId) && e.from_status === null).map((e) => String(e.case_number)) : []);
   for (const r of touched) {
     const cn = String(r.case_number);
     /* a case the target CREATED was first seen on its extract day or later (review 30 Nov): one first seen earlier is not
        the target's to delete — the replay missed it, so the plan cannot be trusted (migration-076 refuses it too) */
-    if (!replayRows[cn] && targetExtract && String(r.first_seen).slice(0, 10) < targetExtract) mismatches.push({ case: cn, why: 'would be deleted, but was first seen ' + String(r.first_seen).slice(0, 10) + ', before the target (' + targetExtract + ')' });
+    if (!replayRows[cn] && !opened.has(cn) && targetExtract && String(r.first_seen).slice(0, 10) < targetExtract) mismatches.push({ case: cn, why: 'would be deleted, but was first seen ' + String(r.first_seen).slice(0, 10) + ', before the target (' + targetExtract + ')' });
     else if (!replayRows[cn]) del.push(cn);
     else restore.push({ ...replayRows[cn], last_upload: lastBy[cn] ?? null });
   }
@@ -128,9 +130,9 @@ async function main() {
   /* PostgREST answers at most 1,000 rows a request: read in pages, in a fixed order, until a short page */
   const all = async (p, order) => { const out = []; for (let off = 0; ; off += 1000) { const page = await get(p + '&order=' + order + '&limit=1000&offset=' + off); out.push(...page); if (page.length < 1000) return out; } };
   const liveRows = await all('vt_cases?select=*', 'case_number.asc');
-  const liveEvents = await all('vt_case_events?select=case_number,upload_id,on_date,to_status', 'case_number.asc,on_date.asc,to_status.asc');
+  const liveEvents = await all('vt_case_events?select=case_number,upload_id,on_date,from_status,to_status', 'case_number.asc,on_date.asc,to_status.asc');
   const rev = (await get('vt_book_rev?select=rev'))[0].rev;
-  const p = planRevert({ liveRows, liveEvents, targetId: target, targetExtract: tgt.extract_on, replayBook: book, lastBy });
+  const p = planRevert({ liveRows, liveEvents, targetId: target, targetExtract: tgt.extract_on, targetKind: tgt.kind, replayBook: book, lastBy });
   console.log('live book: ' + liveRows.length + ' cases, rev ' + rev + ' · replay: ' + Object.keys(book.cases).length + ' cases');
   console.log('fidelity over the ' + (liveRows.length - p.touched) + ' cases #' + target + ' did not touch: ' + (p.faithful ? 'EXACT' : p.mismatches.length + ' DIFFER'));
   for (const m of p.mismatches.slice(0, 10)) console.log('   ' + m.case + ' — ' + m.why + (m.fields ? ': ' + m.fields.join(', ') : ''));

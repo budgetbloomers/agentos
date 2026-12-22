@@ -45,7 +45,7 @@
 - **R6 Only the newest sheet decides a status.** An older sheet loaded late still dates and names, and moves nothing. Without the receipts there is no proof, so the merge behaves exactly as before (old uploads replay identically).
 - **R7 File day.** Date in the name; else the newest day inside the file when it is in the same business month as the day it was saved; else the saved day; else today. The receipt says which.
 - **R8 Health and gaps.** Once a BI Inactive has been loaded, the watched files are BI Active and BI Inactive. Until then the old pair stands.
-- **R9 Database (migration-077).** Kind `bi_inactive`; reason `reported`; each reason accepted only from the kind that can prove it; `bi_inactive` never opens the book. `vt_dialled_leads` gives identical answers, reads only the months asked for, cleans each agent code once and remembers a closed window for a day. The never-used `vt_case_events_on_idx` goes.
+- **R9 Database (migration-077).** Kind `bi_inactive`; reason `reported`; each reason accepted only from the kind that can prove it; `bi_inactive` never opens the book. `vt_dialled_leads` gives identical answers, reads only the months asked for, cleans each agent code once and remembers a window closed for a week, for a day at a time (a newer one may still be waiting for dialler files). An upload that added sales can still be reverted. The never-used `vt_case_events_on_idx` goes.
 - **R10 Isolation.** `vas-state` byte-identical; no customer field leaves the browser.
 
 ## Commands
