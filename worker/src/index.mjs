@@ -13,7 +13,7 @@ import { getCoaching, rollUp, sessionsForAgent, withinWindow, snapshotCoachingWa
 import { PORTAL_ROLES, PORTAL_ALLOWED, loadDigest, reportsRequest, listDigestMonths, overview, overviewRequest, cmVtOption, cmCoaching, coachingOthers, agentDetail, normCb } from './portal.mjs';
 import { helpRequest, helpList, helpDetail, helpStage, actionsList, actionSet, failsList, failSet, failDetail, syncCoaching, helpMine, helpCloseOwn, helpConfirm, helpPulse } from './help.mjs';
 import { campaignMoves, setCampaignMove } from './moves.mjs';
-import { liveDigestAllowed, emptyOverData, referralsReadAllowed, kvWriteAllowed, digestEmptiness, kvKeyValid, isFullScope, canUpload, isVtDigestKey, vtDigestFence, vtDigestReadAllowed, VT_DIGEST_MAX } from './rules.mjs';   // the live digest's month rule, incl. the rollover grace (2026-10-01)
+import { digestSalesDays, coversFewerDays, VAS_MIN_KEEP_SHARE, liveDigestAllowed, emptyOverData, referralsReadAllowed, kvWriteAllowed, digestEmptiness, kvKeyValid, isFullScope, canUpload, isVtDigestKey, vtDigestFence, vtDigestReadAllowed, VT_DIGEST_MAX } from './rules.mjs';   // the live digest's month rule, incl. the rollover grace (2026-10-01)
 import { hubIdsOf, coachingList, coachingCreate, kpiList, kpiWrite, COACH_TABLES, KPI_TITLES } from './hubs.mjs';
 import { draftsGet, draftsPost } from './drafts.mjs';
 import { loadCmContext, eodMarkdown, cmOverviewBody, cmSettingsBody, cmSettingsApply, rosterTargets, listTargetGroups, listTargetGroupValues } from './campaign.mjs';
@@ -82,6 +82,7 @@ const json = (data, status = 200, headers = {}) =>
    writers treat it as abandoned (the /api/kv CAS path, 2026-09-14). A fact-store upload is
    seconds; two minutes is a dead Worker, not a slow one. */
 const KV_WRITING_TTL_MS = 120000;
+const SHRINK_KEY = 'kv:vas-shrink-refused';   // the last VAS save refused for losing most of the store (health.mjs raises it)
 /* THE LINE PAST WHICH A SAVE IS NOT UNPACKED (spec 013): the Worker's memory is ~128 MB; 32 MiB catches Ops' call store
    (132.7 MB). Since spec 031 vas-state is never unpacked at all (it is kept as it arrives), so the line applies to the
    other keys only. */
@@ -2232,6 +2233,7 @@ export default {
           : /^agent-(digest|reports)/.test(qk) && /"scorecard"\s*:\s*"vt"/.test(String(body || '')))
           return json({ error: 'vt_payload: a Vehicle Tracking digest goes to kv:vt-digest, never to ' + qk }, 400);
         let digestFrom = null;   // the live digest's period, stamped on its pointer row below (rollover grace)
+        let digestDays = null;   // the sales days the live digest covers, stamped beside `period` (Spec Kit 086 R12)
         let digestEmpty = false;   // an `empty:true` payload (spec 002 C2): its pointer row is stamped `empty` beside `period`
         if (vasFenced) {
           let from = '', payloadEmpty = false;
@@ -2272,6 +2274,30 @@ export default {
             return json({ error: 'stale_month: the live agent digest must be the current month (' + cur + ') — or the month just closed until ' + cur + ' publishes; got ' + (from || 'no period') + '. Publish it under its own agent-digest-YYYY-MM key instead.' }, 409);
           if (emptyOverData(payloadEmpty, from, liveFrom, liveEmpty))
             return json({ error: 'empty_over_data', message: 'The live agent digest already holds ' + liveFrom.slice(0, 7) + ' figures; an empty month payload never replaces them.' }, 409);
+          /* HALF-LOADED FIGURES WAIT (Spec Kit 086 R12): the live digest stays, its pointer says a hold is on (agents read "update
+             in progress", the health cron raises it), and the team leader reports wait with it. The next digest that covers the
+             days replaces the pointer and so ends the hold. A failed read REFUSES, as above. */
+          if (!payloadEmpty) {
+            const dk = 'rules?key=eq.' + encodeURIComponent('kv:agent-digest');
+            let v = null, was = null;
+            try {
+              v = (((await DB.select(dk + '&select=value')) || [])[0] || {}).value || null;
+              if (v && qk === 'agent-digest') {
+                if (Number.isFinite(v.days)) was = { from: v.period, days: v.days };
+                else { const d = await loadDigest(DB); if (!d) throw new Error('the live digest has a row but its object did not read'); was = { from: (d.period || {}).from, days: digestSalesDays(d) }; }
+              }
+            } catch (e) { return json({ error: 'live digest not readable — nothing is published over it until it is (' + String(e && e.message || e).slice(0, 120) + ')' }, 503); }
+            if (qk !== 'agent-digest') {
+              if (v && v.held && String(v.period || '').slice(0, 7) === from.slice(0, 7)) return json({ error: 'partial_month: the live figures are held until the uploads are complete; the reports wait with them' }, 409);
+            } else {
+              digestDays = digestSalesDays(pj);
+              if (was && coversFewerDays(from, digestDays, was.from, was.days)) {
+                await DB.update(dk, { value: { ...v, days: was.days, held: { at: (v.held && v.held.at) || new Date().toISOString(), days: digestDays, live: was.days } } });
+                if (globalThis.__digestCaches) delete globalThis.__digestCaches['kv:agent-digest'];
+                return json({ error: 'partial_month: these figures cover ' + digestDays + ' sales days and the live ones ' + was.days + '. The live ones stay until the uploads are complete.' }, 409);
+              }
+            }
+          }
           if (qk === 'agent-digest') { digestFrom = from; digestEmpty = payloadEmpty; }
         }
         /* THE VEHICLE TRACKING DIGEST FENCE (spec 071, FR-050): kv:vt-digest is the CURRENT SAST business month (26th–25th,
@@ -2286,7 +2312,7 @@ export default {
         /* the size the wipe guard and the write log speak in: UNPACKED bytes — from the gzip trailer for a compressed
            body (spec 013/031), the byte length for one kept as sent, the text length otherwise (as before) */
         const newSize = gzRaw ? gzSize : rawBytes ? rawBytes.length : body.length;
-        if (qk === 'vas-state' && newSize < 120000 && !url.searchParams.get('force')) {
+        if (qk === 'vas-state' && !url.searchParams.get('force')) {
           /* THE STORED SIZE, UNPACKED (spec 031): a state kept compressed is ~1.5 MB of object for ~20 MB of data, so the
              object's length is not comparable — its pointer carries `size`. A pointer without one (written before 031,
              or by a tool) is measured by the object's length, as before. */
@@ -2296,14 +2322,22 @@ export default {
             const ps = pr && pr[0] && pr[0].value && pr[0].value.size;
             if (Number.isFinite(+ps) && +ps > 0) { cur = +ps; known = true; }
           } catch (e) { /* fall through to the object's own length */ }
-          if (!known) {
+          if (!known && newSize < 120000) {
             const head = await fetch(`${env.SUPABASE_URL}/storage/v1/object/${objPath}`, {
               method: 'HEAD', headers: { apikey: env.SUPABASE_SECRET_KEY, Authorization: 'Bearer ' + env.SUPABASE_SECRET_KEY },
             });
             if (head.ok) cur = parseInt(head.headers.get('content-length') || '0', 10);
           }
-          if (cur > newSize * 10) {
+          if (newSize < 120000 && cur > newSize * 10) {
             return json({ error: 'wipe_blocked: refusing to replace ' + cur + 'B of stored data with ' + newSize + 'B. If this clear is deliberate, use the app\'s Danger zone.' }, 409);
+          }
+          /* MOST OF THE STORE IS MISSING FROM THIS SAVE (Spec Kit 086 R9, 2026-12-22): 6.4 MB went over 36.5 MB with the
+             right version, and the guard above only looks under 120 KB. Refused, recorded, raised by the health cron. */
+          if (known && newSize < cur * VAS_MIN_KEEP_SHARE) {
+            const at = new Date().toISOString();
+            await DB.insert('rules', [{ key: SHRINK_KEY, value: { data: JSON.stringify({ at, by: user.username, from: cur, to: newSize }) }, updated_by: user.username, updated_at: at }], true)
+              .catch((e) => console.error('the refused save could not be recorded: ' + String((e && e.message) || e).slice(0, 160)));
+            return json({ error: 'shrink_blocked: this save holds far less than the database (' + Math.round(newSize / 1048576) + ' MB against ' + Math.round(cur / 1048576) + ' MB), so it was not stored. Reload the page and upload again. If this clear is deliberate, use the app\'s Danger zone.' }, 409);
           }
         }
         /* COMPARE-AND-SET (2026-09-14 — the Ops fact-store lost update). Every Ops session — a
@@ -2358,7 +2392,7 @@ export default {
         }
         const newAt = new Date().toISOString();
         /* the VAS state's pointer carries its unpacked size (the wipe guard's yardstick) and, when kept compressed, gz:true */
-        const pointer = digestFrom ? { store: objPath, period: digestFrom, ...(digestEmpty ? { empty: true } : {}) }
+        const pointer = digestFrom ? { store: objPath, period: digestFrom, ...(digestDays != null ? { days: digestDays } : {}), ...(digestEmpty ? { empty: true } : {}) }
           : vtPointer ? { store: objPath, ...vtPointer, size: newSize }   // the VT digest's pointer: its business month, order stamps, roster index and stored size (spec 071, review H2/M1)
           : keepAsSent ? { store: objPath, size: newSize, ...(gzRaw ? { gz: true } : {}) }
           : summaryOf ? { store: objPath, state_version: summaryOf } : { store: objPath };

@@ -1982,6 +1982,8 @@ var __cloudT=null;function __cloudPush(kl,own){var t=sessionStorage.getItem('cbx
  })().then(function(r){if(r&&r.ok){ var nv=null; try{ nv=r.headers.get('X-Cbx-Version'); if(nv) window.__vasBase=nv; }catch(e){} window.__vasCasTries=0; window.__pushWipN=0; __saveAck(); __vasFlightDone(); if(!kl&&nv&&__sum) __vasSummaryPush(nv,__sum); return }
      var why=(r?r.status:'?')+'';
      var say=function(){
+       /* the store is intact and this copy has lost most of it (Spec Kit 086 R9): retrying the same copy cannot help, reloading does */
+       if(r&&r.status===409&&/shrink_blocked/.test(why)){ __saveFail('⚠ Not saved: this page holds far less than the database, which is safe. Reload the page, wait for it to load, then upload again.',why); return; }
        /* a conflict because another tab is MID-WRITE is not one of the four tries: wait a moment, then reload (spec 014) */
        /* its OWN counter (review 014): the replay's counter resets on every good reload, so sharing it never capped this loop.
           Cleared only by a save that lands or by the backoff retry; after eight waits the failure is reported. */

@@ -230,6 +230,7 @@ export async function loadDigest(DB, month) {
   if (!payload && v.store) payload = (await DB.storageGet('raw', v.store.replace(/^raw\//, ''))) || '';
   if (!payload) return null;
   const d = JSON.parse(payload);
+  if (!month && v.held) d.held = { at: v.held.at };   // newer figures are waiting for the rest of the uploads (Spec Kit 086 R12)
   const teams = tr?.[0]?.value?.teams || null;
   if (teams) for (const list of [d.agents || [], d.notCovered || []])
     for (const a of list) if (!a.tl && teams[a.code]) a.tl = teams[a.code];
@@ -635,6 +636,7 @@ export const topPerformers = (digest, cb) => {
 const envelope = (digest) => ({
   period: digest.period,
   updatedAt: digest.updatedAt,
+  held: digest.held || undefined,   // an upload is part-way through: the page says "update in progress" (Spec Kit 086 R12)
   diallingDays: digest.diallingDays,
   workingDays: digest.workingDays,
   /* THE TWO DAY FACTS THE CALCULATOR DIVIDES BY (2026-11-24, owner: "the comms calculator the days are not right for

@@ -66,7 +66,7 @@ export const SNOOZES_KEY = 'kv:health-snoozes';   // spec 078: {"<alert id>": {b
 export const SNOOZABLE = new Set(['source-stale', 'vt-upload-gap', 'vt-schedulers-stale', 'vt-budget-missing', 'referrals-slot-missed',
   'coaching-stale', 'coaching-incomplete', 'agent-digest-stale', 'digest-behind-store', 'vas-state-stale', 'cb-config-stale',
   'agent-list-review', 'vt-unmatched', 'wimpy-board', 'wimpy-hl-stuck', 'wimpy-hl-not-configured']);
-export const NEVER_SNOOZE = new Set(['uploads-not-persisting', 'saves-failing', 'runner-silent', 'verification-failed',
+export const NEVER_SNOOZE = new Set(['vas-save-refused', 'uploads-not-persisting', 'saves-failing', 'runner-silent', 'verification-failed',
   'agent-digest-wrong-month', 'agent-list-not-published', 'database-size', 'rake-stuck', 'scheduled-step-failing']);
 export const isSnoozable = (id) => SNOOZABLE.has(id) && !NEVER_SNOOZE.has(id);
 /** Carry each still-active alert's firstSeen from the previous stored list; a new (or returning) alert starts now. Pure. */
@@ -234,6 +234,28 @@ export function evaluateFreshness(t) {
         + sast(Math.max(vas, ops))
         + ' — saves may be silently failing for everyone. Check the browser console on an open tab, and run verify-live-save.mjs --live.',
       since: new Date(manifest).toISOString(),
+    });
+  }
+
+  /* A SAVE THAT HAD LOST MOST OF THE STORE WAS REFUSED (Spec Kit 086 R9): the data is safe, but that person's upload is not in
+     it. Over once anybody saves again, or after a day. */
+  const sr = t.shrinkRefused, srAt = sr ? ms(sr.at) : 0;
+  if (srAt && srAt > vas && now - srAt < 24 * HOUR) {
+    const mb = (b) => Math.round(b / 1048576) + ' MB';
+    alerts.push({
+      id: 'vas-save-refused', severity: 'critical',
+      message: 'A VAS save by ' + sr.by + ' was refused at ' + sast(srAt) + ': it held ' + mb(sr.to) + ' against ' + mb(sr.from)
+        + ' in the database. Nothing was lost, but their upload is not stored. They need to reload VAS, wait for it to load, and upload again.',
+      since: new Date(srAt).toISOString(),
+    });
+  }
+  /* HALF-LOADED FIGURES ARE BEING HELD (Spec Kit 086 R12). */
+  if (t.digestHeld && ms(t.digestHeld.at)) {
+    alerts.push({
+      id: 'agent-digest-held', severity: 'warning',
+      message: 'New figures cover only ' + t.digestHeld.days + ' sales days of the month and the live ones ' + t.digestHeld.live
+        + ', so agents still see the live ones (held since ' + sast(ms(t.digestHeld.at)) + '). Finish the uploads. If the smaller figures are right, run tools/digest-republish.mjs --apply --allow-fewer-days.',
+      since: new Date(ms(t.digestHeld.at)).toISOString(),
     });
   }
 
@@ -643,14 +665,16 @@ export function evaluateFreshness(t) {
  */
 export async function runHealthChecks(DB, opts = {}) {
   const rows = await DB.select(
-    `rules?key=in.(${encodeURIComponent('kv:upload-manifest,kv:vas-state,kv:cb-config,kv:app-opened,kv:coaching,kv:referrals-sync-log,kv:wimpy-hl-status,kv:wimpy-ledger-failed,kv:wimpy-board-status,kv:vt-digest,kv:vt-trim-log,' + SIZE_KEY)})&select=key,updated_at,value`);
+    `rules?key=in.(${encodeURIComponent('kv:upload-manifest,kv:vas-state,kv:cb-config,kv:app-opened,kv:coaching,kv:referrals-sync-log,kv:wimpy-hl-status,kv:wimpy-ledger-failed,kv:wimpy-board-status,kv:vt-digest,kv:vt-trim-log,kv:vas-shrink-refused,' + SIZE_KEY)})&select=key,updated_at,value`);
   const at = {}; let opened = null;
   const sizeRow = ((rows || []).find((r) => r.key === SIZE_KEY) || {}).value || null;
   /* spec 015: the Wimpy cron's status and the last lost ledger row ride this same select — no extra subrequest */
+  let shrinkRefused = null, digestHeld = null;   // Spec Kit 086
   let wimpyHl = null, wimpyLedgerFailed = null, wimpyBoard = null;
   const small = (v) => { try { return v && typeof v.data === 'string' ? JSON.parse(v.data) : (v && typeof v === 'object' ? v : null); } catch (e) { return null; } };
   for (const r of rows || []) {
     if (r.key === 'kv:wimpy-hl-status') wimpyHl = small(r.value);
+    if (r.key === 'kv:vas-shrink-refused') shrinkRefused = small(r.value);
     if (r.key === 'kv:wimpy-ledger-failed') wimpyLedgerFailed = small(r.value);
     if (r.key === WIMPY_BOARD_KEY) wimpyBoard = small(r.value);
   }
@@ -682,6 +706,7 @@ export async function runHealthChecks(DB, opts = {}) {
   try {
     const dr = await DB.select(`rules?key=eq.${encodeURIComponent('kv:agent-digest')}&select=value`);
     const v = dr && dr[0] && dr[0].value;
+    digestHeld = (v && v.held) || null;
     let payload = v ? String(v.data || '') : '';
     if (!payload && v && v.store) payload = (await DB.storageGet('raw', String(v.store).replace(/^raw\//, ''))) || '';
     if (payload) { const d = JSON.parse(payload); digestMonth = String((d.period || {}).from || '').slice(0, 7) || null; digestAt = d.updatedAt || null; reach = d.dataReach || null; expectedReach = d.expectedReach || null; }
@@ -753,6 +778,7 @@ export async function runHealthChecks(DB, opts = {}) {
      (freshness, list refusal, integrity) was silent for a day. verify-roster-propagation caught it. */
   const helpCenter = await probeHelpCenter(opts.env);
   let alerts = evaluateFreshness({
+    shrinkRefused, digestHeld,
     helpCenter, coachingAt, coachingIncomplete, referralsLog, wimpyHl, wimpyLedgerFailed, wimpyBoard, wimpyBoardExpected,
     manifestAt: at['kv:upload-manifest'], vasAt: at['kv:vas-state'], opsAt: at['kv:cb-config'],
     staffLoginRecent, now: Date.now(), digestMonth, digestAt, curMonth, integrity, opened, saveFailures, opsFactsAt, jobs, cadence, reach, expectedReach, kick, rake, roster, db: dbh, dbUnreadable, dbHistory, runnerExpected: !!opts.runnerExpected,

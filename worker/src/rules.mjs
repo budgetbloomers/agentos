@@ -68,6 +68,26 @@ export function emptyOverData(payloadEmpty, periodFrom, liveFrom, liveEmpty) {
   return liveEmpty !== true;
 }
 
+/* HALF-LOADED FIGURES ARE NOT PUBLISHED (Spec Kit 086 R12, 2026-12-22). While the VAS store was being rebuilt, each upload
+   published what little was loaded: agents on R7,700 read R0, then R4,500, then climbed back. A digest that covers fewer
+   sales days of the SAME month than the live one is held and the live one stays. One day fewer is let through: a quiet
+   Sunday's only sale can cancel. digestSalesDays: the days on which anybody on the digest sold. Asked by the Worker's
+   POST /api/kv and by tools/digest-republish.mjs. */
+export const PARTIAL_DAYS = 2;
+export function digestSalesDays(body) {
+  const days = new Set();
+  for (const a of (body && Array.isArray(body.agents) ? body.agents : [])) for (const x of (a && Array.isArray(a.days) ? a.days : [])) if (x && x.d && x.s > 0) days.add(x.d);
+  return days.size;
+}
+export function coversFewerDays(periodFrom, days, liveFrom, liveDays) {
+  const m = String(periodFrom || '').slice(0, 7);
+  return !!m && m === String(liveFrom || '').slice(0, 7) && Number.isFinite(liveDays) && liveDays - days >= PARTIAL_DAYS;
+}
+
+/* A SAVE THAT LOST MOST OF THE STORE (Spec Kit 086 R9). The 22 Dec overwrite kept 17% of it. Half, not the 70% first
+   proposed: of 1,188 saves since 24 Sep, normal morning saves went as low as 65% of the one before. */
+export const VAS_MIN_KEEP_SHARE = 0.5;
+
 /* THE REFERRALS SNAPSHOT IS STAFF MATERIAL (spec 002, contract C3). GET /api/kv?key=referrals-latest carries
    every agent's referral counts; PULSE (staff) adopts it. Agents, team leaders and campaign managers must
    never read it — whatever management app a portal login also holds — and a wimpy-scoped session reaches

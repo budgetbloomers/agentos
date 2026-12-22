@@ -4183,7 +4183,8 @@ function freshHTML(){
   if(isAgentUser()) return '';
   var age=(Date.now()-Date.parse(D.updatedAt))/3600000;
   var col=age<6?'#34D399':(age<26?'#FBBF24':'#FB7185');
-  var word=age<6?'Up to date':(age<26?'Updated earlier today':'Waiting on new data');
+  if(D.held) col='#FBBF24';
+  var word=D.held?'Update in progress':age<6?'Up to date':(age<26?'Updated earlier today':'Waiting on new data');
   return '<div class="sys-card"><div class="t"><span class="sys-dot" style="background:'+col+'"></span>'+esc(word)+'</div>'
     +'<div class="l">Numbers last refreshed '+esc(stamp())+'.'
     +(D.coaching&&D.coaching.stale?'<br>Coaching is showing an older copy.':'')+'</div></div>';
@@ -6610,6 +6611,8 @@ function agentFreshLine(){
   /* ROLLOVER GRACE (2026-10-01): until the new month publishes, the live digest is the month just closed —
      the line says so ("September (final)") instead of reading like a month still running */
   var closed=!!(D.period&&D.period.to&&D.period.to<nowDay());
+  /* an upload is part-way through and these are the last complete figures (Spec Kit 086 R12) */
+  if(D.held) return '<div class="fresh-line">Figures as of '+esc(sastWhen(D.updatedAt))+' · update in progress</div>';
   return '<div class="fresh-line">'+(closed?esc(monthLabel())+' (final) · ':'')+(rl?(closed?'figures':'Figures')+' to '+esc(rl)+' · ':'')+'updated '+esc(sastWhen(D.updatedAt))+'</div>';
 }
 /* LEAVE IS NOT A SHIFT (decision D1, sprint 2026-09-29). PULSE excuses AL/SL/FRL/Suspended days

@@ -539,7 +539,7 @@ for (const x of rangeResults) console.log((APPLY ? 'will mark ' : 'would mark ')
    just closed only while the live key does not already hold the current month; nothing older. A refused live
    write still files the month's own history key; the report keys follow the live key. Since spec 002 the tool no longer
    NEEDS the grace (the empty current month publishes), but the rule stays: an older month never takes the live key. */
-const { liveDigestAllowed } = await import(pathToFileURL(path.join(ROOT, 'worker', 'src', 'rules.mjs')).href);
+const { liveDigestAllowed, digestSalesDays, coversFewerDays } = await import(pathToFileURL(path.join(ROOT, 'worker', 'src', 'rules.mjs')).href);
 /*EMPTY-FENCE-BEGIN*/
 /* Contract C2 (spec 002), mirrored from the Worker's `empty_over_data`: an EMPTY payload never replaces a NON-empty
    live digest of the SAME month (a stale tab or a tool run on an old state). `live` = {from, empty} as the live pointer
@@ -551,15 +551,15 @@ const liveStateNow = async () => {
   const r = await fetch(`${env.SUPABASE_URL}/rest/v1/rules?key=eq.kv:agent-digest&select=value`, { headers: H });
   if (!r.ok) throw new Error('live digest not read (HTTP ' + r.status + ')');
   const row = (await r.json())[0];
-  if (!row) return { from: '', empty: false };                    // nothing has ever been live
+  if (!row) return { from: '', empty: false, days: null, value: null };                    // nothing has ever been live
   let v = row.value || {}; if (typeof v === 'string') { try { v = JSON.parse(v); } catch { v = {}; } }
-  if (typeof v.period === 'string') return { from: v.period, empty: v.empty === true };   // stamped on the pointer since 2026-10-01 (empty since spec 002)
+  if (typeof v.period === 'string' && Number.isFinite(v.days)) return { from: v.period, empty: v.empty === true, days: v.days, value: v };   // stamped on the pointer since 2026-10-01 (empty since spec 002)
   let t = String(v.data || '');
   if (!t && v.store) { const s = await fetch(`${env.SUPABASE_URL}/storage/v1/object/${v.store}`, { headers: H }); if (s.ok) t = await s.text(); }
   /* a row whose digest will not read is "could not tell", never "nothing live" — fail closed (review, 2026-10-01) */
   if (!t) throw new Error('the live digest has a row but its object did not read');
   const d = JSON.parse(t);
-  return { from: String((d.period || {}).from || ''), empty: d.empty === true };
+  return { from: String((d.period || {}).from || ''), empty: d.empty === true, days: digestSalesDays(d), value: v };
 };
 /* what a live write would do — said in the dry run too (a read-only look at the live pointer) */
 const fenceVerdict = async (mk, body) => {
@@ -572,6 +572,11 @@ const fenceVerdict = async (mk, body) => {
   const liveFrom = live.from;
   if (!liveDigestAllowed(from, liveFrom, Date.now()))
     return { write: false, why: 'live key NOT written — ' + (from || 'no period') + ' may not replace the live ' + (live.from || 'nothing') + ' (current month always wins; the month just closed only until it publishes)' };
+  /* half-loaded figures wait, by the Worker's own rule (Spec Kit 086 R12). --allow-fewer-days: a person has checked them */
+  const days = digestSalesDays(pj);
+  if (!pj.empty && !process.argv.includes('--allow-fewer-days') && coversFewerDays(from, days, liveFrom, live.days))
+    return { write: false, held: { at: (live.value.held && live.value.held.at) || new Date().toISOString(), days, live: live.days }, value: live.value,
+      why: 'live key NOT written — it covers ' + days + ' sales days and the live one ' + live.days + ' (partial_month); agents keep the live figures' };
   return { write: true, why: '' };
 };
 const liveEmpty = jobs.some((j) => !j[0] && (JSON.parse(j[1]) || {}).empty);
@@ -650,14 +655,24 @@ if (!APPLY) {
   }
   console.log('\ndry run — nothing written. Re-run with --apply to publish.'); process.exit(0); }
 
-let liveWritten = false;
+let liveWritten = false, heldMonth = '';   // heldMonth: the live month's own history copy waits too
 /* ---- publish exactly where the Worker reads (the backfill tool's write, verbatim) ---- */
 for (const [mk, body] of jobs) {
   if (!mk) {
     const v = await fenceVerdict(null, body);
-    if (!v.write) { console.log(v.why); continue; }
+    if (!v.write) {
+      console.log(v.why);
+      if (v.held) {
+        heldMonth = String((JSON.parse(body).period || {}).from || '').slice(0, 7);
+        const h = await fetch(`${env.SUPABASE_URL}/rest/v1/rules?key=eq.kv:agent-digest`, { method: 'PATCH', headers: { ...H, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+          body: JSON.stringify({ value: { ...v.value, days: v.held.live, held: v.held } }) });
+        if (!h.ok) console.error('the hold could not be recorded (HTTP ' + h.status + '): agents are not told an update is in progress');
+      }
+      continue;
+    }
     liveWritten = true;
   }
+  if (mk && mk === heldMonth) { console.log('agent-digest-' + mk + ' NOT written — held with the live figures'); continue; }
   const keyName = mk ? 'agent-digest-' + mk : 'agent-digest';
   const store = 'raw/kv/' + keyName;
   const put = await fetch(`${env.SUPABASE_URL}/storage/v1/object/${store}`, {
@@ -667,7 +682,7 @@ for (const [mk, body] of jobs) {
   const r = await fetch(`${env.SUPABASE_URL}/rest/v1/rules?on_conflict=key`, {
     method: 'POST', headers: { ...H, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
     body: JSON.stringify([{ key: 'kv:' + keyName, value: mk ? { store, updated_at: new Date().toISOString() }
-      : { store, period: String((JSON.parse(body).period || {}).from || ''), ...(JSON.parse(body).empty ? { empty: true } : {}), updated_at: new Date().toISOString() } }]) });   // the live pointer carries its period — the Worker's fence reads it cheaply
+      : { store, period: String((JSON.parse(body).period || {}).from || ''), days: digestSalesDays(JSON.parse(body)), ...(JSON.parse(body).empty ? { empty: true } : {}), updated_at: new Date().toISOString() } }]) });   // the live pointer carries its period — the Worker's fence reads it cheaply
   if (!r.ok) { console.error(keyName + ' rules write failed: ' + r.status + ' ' + (await r.text()).slice(0, 200)); process.exit(1); }
   const pj = JSON.parse(body);
   console.log('published ' + keyName + (pj.empty ? ' (EMPTY month)' : '') + ' — ' + pj.agents.length + ' agents, ' + (pj.period ? pj.period.from + '..' + pj.period.to : '?'));
