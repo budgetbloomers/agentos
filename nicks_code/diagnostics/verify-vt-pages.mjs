@@ -380,6 +380,23 @@ try {
   }
   console.log('  screenshots: ' + ['mtd', 'weekly', 'daily'].map((v) => path.join(SHOTS, 'vt-pages-' + v + '.png')).join(' · '));
 
+  head('P17 · the dialler code is the Agent List code (spec 087 R13)');
+  const dial = await page.evaluate(() => { const S = window.__mtd.state(), keep = { roster: S.roster, att: S.att, calls: S.calls, evals: S.evals, map: S.map }, D = '2026-11-03';
+    try {
+      const row = (code, name) => ({ code, name, sf: name, tl: 'Lead Example', campaign: 'VT', tenure: 'Exp', target: 1 });
+      S.roster = [row('CB9', 'Zephyr Quillfeather'), row('CB88', 'Marigold Thistlewood'), row('CB77', 'Peregrine Oakhollow'), row('CB66', 'Clementine Ashgrove')];
+      S.att = { [D]: { CB9: 'P', CB88: 'P', CB77: 'P', CB66: 'P' } }; S.evals = {}; S.map = Object.assign({}, keep.map, { 'CB066': '__ignore__' });
+      const c = (talk, v) => ({ talk, calls: 5, ans: 5, opt: 0, saleD: 0, v });
+      S.calls = { [D]: { CB009: c(3600, 1), CB88: c(1800, 1), CB77: c(1200, 1), 'Peregrine Oakhollow': c(3000, 0), CB066: c(900, 1) } };
+      window.__mtd.rebuild();
+      return window.vtVasInputs(D, D, ['CB9', 'CB88', 'CB77', 'CB66']).days;
+    } finally { Object.assign(S, keep); window.__mtd.rebuild(); } });
+  const dayOf = (c) => (dial[c] || [])[0] || {};
+  ok(dayOf('CB9').act === 1 && dayOf('CB9').talk === 60, 'a login the dialler writes zero-padded (CB009) is the listed agent CB9: worked, with their talk', JSON.stringify(dial.CB9));
+  ok(dayOf('CB88').act === 1 && dayOf('CB88').talk === 30, 'a login written as on the list reads as before', JSON.stringify(dial.CB88));
+  ok(dayOf('CB77').act === 1 && dayOf('CB77').talk === 50, 'one agent on two diallers the same day is one shift: the fuller one, never the sum (the VAS rule)', JSON.stringify(dial.CB77));
+  ok(dayOf('CB66').act === 0 && dayOf('CB66').talk === 0, 'a login marked "ignore" credits nobody', JSON.stringify(dial.CB66));
+
   head('P16 · page errors and unit helpers');
   const gaps = PG.uploadGaps(FX.receipts, M11);
   ok(gaps.length === 1 && gaps[0].date === '2026-11-05' && gaps[0].missing.length === 2, 'uploadGaps (unit): only Thu 5 Nov, both files', JSON.stringify(gaps));

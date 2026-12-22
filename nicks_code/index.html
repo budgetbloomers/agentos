@@ -6177,6 +6177,20 @@ function leadsFor(code){
    a shift, terminated = none, otherwise the shift counts only if the agent talked. One difference, by necessity: a day's
    VT sales are in the VT book, not here, so "had activity" is talk alone (a VT sale is made on the phone). Talk travels in
    MINUTES. VTEngine.rating scores them through CompositeCore — the VAS card's own function. Read-only. */
+/* ONE DAY'S TALK PER LISTED AGENT, in seconds (spec 087 R13). S.calls keeps each dialler's own login ("CB014"), the Agent List
+   says CB14: a raw lookup missed three VT agents, who then read as absent every day. Same resolver as the VAS fact builder,
+   and its rule for two diallers on one day: each is totalled, the fuller one counts, never the sum. A login the list
+   cannot place keeps its own code; one marked "ignore" credits nobody. */
+function dialledTalkOf(d){
+  const slots={}, out={};
+  for(const [k,v] of Object.entries((S.calls&&S.calls[d])||{})){
+    if(!v||S.map[k]==='__ignore__') continue;
+    const c=resolveKey(k)||(/^CB\d+$/i.test(k)?cbCode(k):k.toUpperCase()), slot=slots[c]=slots[c]||{v:0,o:0};
+    slot[v.v?'v':'o']+=(+v.talk||0);
+  }
+  for(const c in slots) out[c]=Math.max(slots[c].v,slots[c].o);
+  return out;
+}
 function vtVasInputs(from,to,codes){
   const want=new Set((codes||[]).map(c=>String(c||'').toUpperCase()).filter(Boolean));
   const days={}, evals={}, term={};
@@ -6191,10 +6205,10 @@ function vtVasInputs(from,to,codes){
     if(attDayCovered(d)||has(S.calls)||has(S.evals)){ through=d; break; }
   }
   for(let d=from; d<=to; d=addDays(d,1)){
-    const att=(S.att&&S.att[d])||{}, calls=(S.calls&&S.calls[d])||{}, ev=(S.evals&&S.evals[d])||{};
+    const att=(S.att&&S.att[d])||{}, talk=dialledTalkOf(d), ev=(S.evals&&S.evals[d])||{};
     const covered=attDayCovered(d);
     for(const code of want){
-      const st=att[code], cd=calls[code], talkSec=cd?(+cd.talk||0):0;
+      const st=att[code], talkSec=talk[code]||0;
       const w=(st!=null)?attWeight(st,d):null;
       if(w===-1&&!term[code]) term[code]=d;
       let emp=term[code]?0:1, act=(w===0.5)?0.5:(w===-1?0:(talkSec>0?1:0));
