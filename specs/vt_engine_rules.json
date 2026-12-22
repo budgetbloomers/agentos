@@ -53,7 +53,7 @@
       "by": "Spec Kit 087 builder (client request, 2026-12-22)",
       "key": "detection.vtBiInactive / columns.biInactive / columns.schedulers.resultAppliesTo / status.cancellation.biInactive / status.cancellation.reported / detection.filenameDate.contents",
       "from": "cancellations were only inferred: a case absent from both BI Active and Scheduled & Missed on one day, or a deactivated BI Active row. The Schedulers Data Result was never applied and a sale only on that sheet was left out",
-      "to": "a third file, BI Inactive, marks a sale Cancelled (deactivated) on its deactivation day. Once one is loaded the inferred rule stops. The newest Schedulers Data adds the sales no daily file carries and places open ones as Scheduled, Missed or Cancelled (reported). A typed Fitted is still never applied: a sale only the sheet calls Fitted is counted and left out until BI Active carries it",
+      "to": "a third file, BI Inactive, marks a sale Cancelled (deactivated) on its deactivation day. Once one is loaded the inferred rule stops. The newest Schedulers Data adds the sales no daily file carries and places open ones as Scheduled, Missed or Cancelled (reported). A typed Fitted is still never applied: a sale only the sheet calls Fitted is counted and left out until BI Active carries it, and an unfitted sale of a closed month until that month's final BI Active is loaded",
       "why": "the client asked for three files, BI Active, BI Inactive for the cancellations and Schedulers Data (spec 087). Scheduled & Missed has not been loaded since 7 December, so the inferred rule could no longer fire and no sale showed as Cancelled. The dropped rule stands for a day that does have both old files; an upload merged without its receipts behaves exactly as before. No weight, target, window or VAS rule moved, so the version stays vt-2.1."
     }
   ],
@@ -111,6 +111,7 @@
       "discard": ["A", "G", "L", "N", "O", "P", "Q", "R"],
       "resultAppliesTo": ["scheduled", "missed", "cancelled"],
       "resultFittedIsNeverApplied": true,
+      "addsClosedMonth": "only once a BI Active of that month's last working day is loaded: the unfitted sales alone would pull its Fitment Rate down",
       "_discardWhy": "A = Month label ('Current'/'Rollover'), not a date field. G = Customer Contact, CUSTOMER DATA, discarded. L = Hrs Ahead, a TODAY()-dependent formula we recompute frozen from periods.leadTimeBuckets. N = blank by design. O/P/Q = reference helpers, not outcome fields. R = the Channel formula, which we recompute from channels.campaignMap.",
       "_quirks": {
         "referringAgentZero": "col I is the NUMBER 0, not blank, when there is no referrer — 2,382 of 3,010 rows. A blank test reports every sale as a referral (spec F0-19).",

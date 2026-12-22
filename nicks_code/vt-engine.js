@@ -84,7 +84,8 @@ var VT_RULES = {
       "apptOn": "M",
       "discard": ["A","G","L","N","O","P","Q","R"],
       "resultAppliesTo": ["scheduled","missed","cancelled"],
-      "resultFittedIsNeverApplied": true
+      "resultFittedIsNeverApplied": true,
+      "addsClosedMonth": "only once a BI Active of that month's last working day is loaded: the unfitted sales alone would pull its Fitment Rate down"
     },
     "biInactive": {
       "byName": true,
@@ -1229,6 +1230,14 @@ function sheetStatus(row, result, ext) {
   if (!says || says === row.status || ext < row.lastSeen || ext < row.statusOn) return null;
   return R.status.open.indexOf(row.status) > -1 || (row.status === 'cancelled' && row.cancelReason !== 'deactivated') ? says : null;
 }
+/* may Schedulers Data ADD a sale of this day? The sheet's own business month: yes. An earlier, closed month: only once its
+   final BI Active is in, because adding the unfitted sales without the fitted ones makes that month's rate wrong. */
+function monthTakesSales(soldOn, ext, receipts) {
+  var c = cycleOf(soldOn), last = c.to;
+  if (c.key >= cycleOf(ext).key) return true;
+  while (!isWorkingDay(last)) last = addDays(last, -1);
+  return receipts.some(function (u) { return u && u.state === 'committed' && u.kind === 'bi_fitted' && u.extract_on >= last && u.extract_on <= c.to; });
+}
 function newestReceipt(receipts, kind) { return (receipts || []).reduce(function (d, u) { return u && u.state === 'committed' && u.kind === kind ? maxD(d, u.extract_on) : d; }, null); }
 function merge(book, parsed, opts) {
   book = book || emptyBook(); opts = opts || {};
@@ -1250,12 +1259,14 @@ function merge(book, parsed, opts) {
     counts.schedulersSet = 0; counts.gwpSet = 0; counts.referrersSet = 0;
     /* only the NEWEST sheet places a sale (R6); with no receipts there is no proof it is, so nothing is added or moved */
     var newer = newestReceipt(opts.receipts, 'schedulers_data'), place = Array.isArray(opts.receipts) && !(newer && newer > ext);
-    if (Array.isArray(opts.receipts)) { counts.statusApplied = place; counts.cancelledReported = 0; counts.waitingForBi = 0; }
-    var uSch = {}, dir = {}, dtotal = 0, byCycle = {}, firstSale = null;
+    if (Array.isArray(opts.receipts)) { counts.statusApplied = place; counts.cancelledReported = 0; counts.waitingForBi = 0; counts.closedMonth = 0; }
+    var closed = {}, uSch = {}, dir = {}, dtotal = 0, byCycle = {}, firstSale = null;
     sortedKeys(parsed.cases).forEach(function (cn) {
       counts.cases++;
       var p = parsed.cases[cn], prev = cases[cn];
-      if (!prev && (!place || p.result === R.status.fromBi)) { counts.notInBook++; if (place) counts.waitingForBi++; return; }   /* counted, never invented */
+      var fitted = p.result === R.status.fromBi, shut = !prev && place && !fitted && !monthTakesSales(p.soldOn, ext, opts.receipts);
+      if (shut) { var mk = cycleOf(p.soldOn).key; closed[mk] = (closed[mk] || 0) + 1; counts.closedMonth++; }
+      if (!prev && (!place || fitted || shut)) { counts.notInBook++; if (place && fitted) counts.waitingForBi++; return; }   /* counted, never invented */
       var row = prev ? copy(prev) : newRow(cn, minD(p.soldOn, ext));
       var was = row.soldBasis, same = row.soldOn === p.soldOn && was === 'schedulers_data';
       row.soldOn = p.soldOn; row.soldBasis = 'schedulers_data';
@@ -1300,8 +1311,10 @@ function merge(book, parsed, opts) {
     sch = { disagree: { total: dtotal, byDirection: dir }, cycles: cyclesOf(byCycle, firstSale),
       unmatchedSchedulers: sortedKeys(uSch).map(function (n) { return { name: n, cases: uSch[n] }; }) };
     if (Array.isArray(opts.receipts) && !place) warnings.push('A newer Schedulers Data (' + newer + ') is already loaded, so this one adds no sale and moves no status.');
-    if (counts.notInBook && place) warnings.push(counts.notInBook + ' sale(s) this sheet calls Fitted are not in the Vehicle Tracking book. They are counted and left out until a BI Active file carries them: load the BI Active export of the month they were sold in.');
-    else if (counts.notInBook) warnings.push(counts.notInBook + ' case(s) in this file are not in the Vehicle Tracking book, so they were counted and left alone — the daily exports have not carried them yet.');
+    if (counts.closedMonth) warnings.push(counts.closedMonth + ' unfitted sale(s) of closed business months (' + sortedKeys(closed).map(function (k) { return k + ': ' + closed[k]; }).join(', ')
+      + ') are counted and left out, because the final BI Active of that month is not loaded and adding them alone would pull its Fitment Rate down. Load that month\'s full BI Active with its last day in the name (for example "BI Active 251126.xlsx"); the next Schedulers Data then adds them.');
+    if (counts.notInBook > counts.closedMonth && place) warnings.push((counts.notInBook - counts.closedMonth) + ' sale(s) this sheet calls Fitted are not in the Vehicle Tracking book. They are counted and left out until a BI Active file carries them: load the BI Active export of the month they were sold in.');
+    if (counts.notInBook && !place) warnings.push(counts.notInBook + ' case(s) in this file are not in the Vehicle Tracking book, so they were counted and left alone — the daily exports have not carried them yet.');
     if (dtotal && !place) warnings.push(dtotal + ' case(s) carry a Result that disagrees with the status the daily exports decided: counted and shown, never applied.');
   } else if (kind === 'bi_inactive') {
     /* SPEC 087 R3. The file says which contracts are cancelled; it changes a case's status and nothing else, and never

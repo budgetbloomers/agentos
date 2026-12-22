@@ -74,7 +74,11 @@ const S1 = [{ cn: X, sold: '2026-12-07', result: 'Cancelled' }, { cn: 90870011, 
   { cn: 90870013, sold: '2026-12-10', result: 'Cancelled' }, { cn: 90870014, sold: '2026-12-10', result: 'Fitted' }, { cn: 90870015, sold: '2026-11-03', result: 'Cancelled' }];
 const st = (b, cn) => b.cases[cn] && [b.cases[cn].status, b.cases[cn].cancelReason];
 { const old = merge(B0, sheet(S1), '2026-12-11'); eq('without the receipts nothing is added and no status moves (as before)', [old.events.length, old.counts.notInBook, old.counts['new']], [0, 5, 0]); }
-const m1 = merge(B0, sheet(S1), '2026-12-11', [rc('bi_fitted', '2026-12-08')]);
+const RC1 = [rc('bi_fitted', '2026-12-08'), rc('bi_fitted', '2026-11-25')];   // November's final BI Active is in
+const m1 = merge(B0, sheet(S1), '2026-12-11', RC1);
+{ const m = merge(B0, sheet(S1), '2026-12-11', [rc('bi_fitted', '2026-12-08'), rc('bi_fitted', '2026-11-10')]);
+  eq('a closed month takes no unfitted sale until its final BI Active is in', [!!m.book.cases[90870015], m.counts.closedMonth, m.counts['new']], [false, 1, 3]);
+  ok(m.warnings.some((w) => /cycle-2026-11: 1/.test(w) && /BI Active 251126/.test(w)), 'and the receipt names the month and the file to load', m.warnings.join('|')); }
 eq('unfitted sales are added with the Result', [st(m1.book, 90870011), st(m1.book, 90870012), st(m1.book, 90870013)], [['scheduled', null], ['missed', null], ['cancelled', 'reported']]);
 eq('a typed Fitted is never applied: it waits for BI Active', [st(m1.book, 90870014), m1.counts.waitingForBi], [undefined, 1]);
 eq('a case BI Active fitted is never moved by the sheet', st(m1.book, X), ['fitted', null]);
@@ -137,7 +141,7 @@ const INA = biInactiveFile([inLine({ cn: X }), inLine({ cn: Z }), inLine({ cn: Y
 { const r = await send('BI Inactive 111226.xlsx', [BI_HDR], 'vtBiInactive'); ok(r.res === false && !r.begin, 'an empty export with no filter line is refused, nothing begun'); }
 { const r = await send('BI Inactive 111226.xlsx', INA, 'vtBiInactive', { book: E.emptyBook() }); ok(r.res === false && !r.begin, 'on an empty book it is refused in words, nothing begun'); }
 { const r = await send('VT Scheduled Report (6am update).xlsx', schFile(S1), 'vtSchedulers', { sheetName: 'Schedulers Data', found: { kind: 'vtSchedulers', sheet: 'Schedulers Data' }, uploads: [rc('schedulers_data', '2026-12-05')] });
-  eq('Schedulers Data adds its sales through the station, dated from its contents', [r.begin && r.begin.p_extract_on, r.commit && r.commit.p_events], ['2026-12-10', 4]);
+  eq('Schedulers Data adds its sales through the station, dated from its contents', [r.begin && r.begin.p_extract_on, r.commit && r.commit.p_events], ['2026-12-10', 3]);
   ok(/added/i.test(r.lines.join('\n')) && !/no status \(Fitted/.test(r.lines.join('\n')), 'its receipt describes what it did', r.lines.join(' | ')); }
 { const cards = [...ST.slotsHtml().matchAll(/data-vtslot="(\w+)"/g)].map((m) => m[1]), names = [...ST.slotsHtml().matchAll(/<div class="shead"><b>([^<]+)</g)].map((m) => m[1]);
   eq('three cards', [cards, names], [['vtBiFitted', 'vtBiInactive', 'vtSchedulers'], ['VT · BI Active', 'VT · BI Inactive', 'VT · Schedulers Data']]); }
@@ -185,7 +189,7 @@ async function commit(kind, on, m) {
 const book = async () => E.bookFromRpc((await one('select vt_book(null) v')).v);
 ok(/opening_book_before_first_day/.test(await err(() => commit('bi_inactive', '2026-12-08', { cases: [], events: [], counts: {} }))), 'BI Inactive cannot open an empty book');
 await commit('bi_fitted', '2026-12-08', merge(E.emptyBook(), E.parseBi(biFile([{ cn: X, inst: '2026-12-08' }, { cn: Y, inst: '2026-12-08' }])), '2026-12-08', []));
-await commit('schedulers_data', '2026-12-11', merge(await book(), sheet(S1), '2026-12-11', [rc('bi_fitted', '2026-12-08')]));
+await commit('schedulers_data', '2026-12-11', merge(await book(), sheet(S1), '2026-12-11', RC1));
 await commit('bi_inactive', '2026-12-11', inOn(await book(), '2026-12-11', [inLine({ cn: Y })]));
 { const want = inOn(m1.book, '2026-12-11', [inLine({ cn: Y })]).book, got = await book(), pickRow = (b) => Object.keys(b.cases).sort().map((c) => cols.map((k) => { const v = b.cases[c][k]; return v == null ? null : k === 'chargeEx' || k === 'gwpRpt' ? +v : v; }));
   eq('three files through the real SQL give the engine\'s own book', pickRow(got), pickRow(want));
