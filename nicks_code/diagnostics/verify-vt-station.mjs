@@ -377,6 +377,15 @@ try {
   ok(W.rev === 2 && /cycle-2026-12/.test(sentKeys) && !/cycle-2026-11/.test(sentKeys) && t2.dirty && /cycle-2026-11/.test(t2.banner), 'two business months in one drop, the first refused by the server: the page says so although the second was published', W.rev + ' ' + sentKeys + ' ' + JSON.stringify(t2));
   W.kvFails = null; await page.evaluate(() => window.VTPublish.retry()); t2 = await two();
   ok(W.kv.some((x) => x.key === 'vt-digest-cycle-2026-11') && !t2.dirty && !t2.banner, '…and "Publish now" sends it', W.kv.map((x) => x.key).join() + ' ' + JSON.stringify(t2));
+  await dismiss(); resetWorker();
+  await dropAll([['BI Active 151226.xlsx', xlsxBytes(biFile(Array.from({ length: 12 }, (_, i) => ({ cn: 90000100 + i, inst: '2026-12-15' }))))]]);
+  const after = async (n, inst) => { await dismiss(); await dropAll([[n, xlsxBytes(biFile([{ cn: 90000201, inst }, { cn: 90000202, inst: '2026-12-21' }]))]]);
+    return page.evaluate(() => ({ banner: (document.getElementById('vtBanner') || {}).innerText || '', receipt: (document.getElementById('vtReceiptCard') || {}).innerText || '' })); };
+  const gapped = await after('BI Active 201226.xlsx', '2026-12-18');
+  ok(W.rev === 1 && /thin pull: 2 cases against 12/.test(gapped.banner) && /2026-12-17 would be in no file/.test(gapped.banner), 'R12 a short BI Active with a day missing is still refused, and the day is named', W.rev + ' ' + gapped.banner);
+  const next = await after('BI Active 211226.xlsx', '2026-12-16');
+  ok(W.rev === 2 && !next.banner && /starts on 2026-12-16.*no day is missing/.test(next.receipt) && Object.keys(W.cases).length === 14, 'R12 the export that restarted on 16 Dec carries on from 15 Dec: it loads, says so, and the earlier sales stay', W.rev + ' ' + next.banner + next.receipt);
+  ok(ST.orderFiles([{ name: 'Scheduled & Missed.xlsx' }, { name: 'BI Inactive 211226.xlsx' }, { name: 'BI Active 211226.xlsx' }]).map((f) => f.name.slice(0, 7)).join() === 'BI Acti,BI Inac,Schedul', 'R12 the retired Scheduled & Missed goes after BI Inactive');
 
   head('S15 · one sheet is read, not the whole workbook (unit)');
   { const XLSX = req('xlsx'), book = { Summary: [['a'], [1]], 'Schedulers Data': schFile([{ cn: 90000001 }, { cn: 90000002, result: 'Missed' }]), Extra: [['b'], [2]] };

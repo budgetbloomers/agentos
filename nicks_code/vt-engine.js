@@ -842,7 +842,7 @@ function makeWarn() { var seen = {}, list = []; return { list: list, add: functi
 function parseBi(aoa) {
   var C = R.columns.bi, H = (aoa[0] || []).map(norm), idx = {}, missing = [];
   Object.keys(BI_NAMES).forEach(function (f) { var i = colIndex(C[f]); idx[f] = i; if (H[i] !== BI_NAMES[f]) missing.push(BI_NAMES[f] + ' (column ' + C[f] + ')'); });
-  var out = { kind: 'bi', rows: 0, vtLines: 0, skippedFooter: 0, skippedBlank: 0, missing: missing, cases: {}, warnings: [], through: null };
+  var out = { kind: 'bi', rows: 0, vtLines: 0, skippedFooter: 0, skippedBlank: 0, missing: missing, cases: {}, warnings: [], from: null, through: null };
   if (missing.length) return out;
   var W = makeWarn(), VT = R.vtUnitTypes, foot = R.detection.vtBiFitted.footerPattern, D = R.status.cancellation.deactivated;
   (R.columns.biOptional || []).forEach(function (f) { idx[f] = optIndex(H, f); });
@@ -850,7 +850,7 @@ function parseBi(aoa) {
   for (var n = 1; n < aoa.length; n++) {
     var r = aoa[n]; if (blankRow(r)) continue;
     if (footer(r[0], foot)) { out.skippedFooter++; continue; }
-    out.rows++; out.through = maxD(out.through, serialDay(r[idx.contractCreatedOn]));
+    out.rows++; var made = serialDay(r[idx.contractCreatedOn]); out.through = maxD(out.through, made); out.from = minD(out.from, made);
     var cn = cnKey(r[idx.caseNumber]); if (!cn) { out.skippedBlank++; continue; }
     var unit = strCell(r[idx.unitType]); if (VT.indexOf(unit) < 0) continue;
     out.vtLines++;
@@ -1443,6 +1443,26 @@ function guardUpload(kind, cases, lastCount, quietAck, prevMonthCount) {
      uploader who knows better, exactly as for Scheduled & Missed. */
   var WHICH = { bi: 'BI file of this business month', sm: 'Scheduled & Missed file', schedulers: 'Schedulers Data file' };
   return { ok: false, reason: 'Refused as a thin pull: ' + cases + ' cases against ' + lastCount + ' on the previous ' + (WHICH[kind] || 'file of this kind') + '.' };
+}
+
+/* A BI ACTIVE THAT CARRIES ON FROM THE LAST ONE (spec 087 R12). The export holds Salesforce's CURRENT SALES MONTH, and that
+   restarted on 16 Dec 2026, inside our business month: 275 cases for 16-21 Dec against 986 for 26 Nov on. A count against the
+   last file cannot tell that from a cut-off export; the book can. The file is whole when (a) no day is missing between the last
+   fitment the book already has and the file's first day (Sundays and public holidays are not missed), and (b) it carries at least
+   thinBiShare of the fitments the book already has from the file's own days. → {ok, reason} in words either way. */
+function continuesBi(book, parsed, isDataOnlyDay) {
+  if (!book || !parsed || !parsed.from || !parsed.through) return { ok: false, reason: '' };
+  var upTo = null, known = 0, carried = 0, gap = [];
+  Object.keys(book.cases).forEach(function (cn) {
+    var c = book.cases[cn], d = c.fittedOn; if (!d) return;
+    if (d < parsed.from) upTo = maxD(upTo, d);
+    else if (d <= parsed.through && c.status === 'fitted') { known++; if (parsed.cases[cn]) carried++; }
+  });
+  if (!upTo) return { ok: false, reason: '' };
+  for (var d = addDays(upTo, 1); d < parsed.from && gap.length < 40; d = addDays(d, 1)) if (dow(d) === 6 || isWorkingDay(d, isDataOnlyDay)) gap.push(d);
+  if (gap.length) return { ok: false, reason: ' It starts on ' + parsed.from + ' and the newest fitment already loaded is ' + upTo + ', so ' + gap.slice(0, 5).join(', ') + (gap.length > 5 ? ' and more' : '') + ' would be in no file. Load the file that covers those days first.' };
+  if (carried < R.guards.thinBiShare * known) return { ok: false, reason: ' It covers ' + parsed.from + ' to ' + parsed.through + ' but carries only ' + carried + ' of the ' + known + ' fitments already loaded for those days, so it looks cut off. Export it again.' };
+  return { ok: true, reason: 'This BI Active starts on ' + parsed.from + ' (a new sales month in the export) and carries on from ' + upTo + ', already loaded: no day is missing.' };
 }
 
 /* ---------------------------------------------------------------- budgets ---- */
@@ -2614,7 +2634,7 @@ return {
   VT_RULES: VT_RULES, version: R.version, saHolidaysFor: saHolidaysFor, periods: periods, serialToISO: serialToISO, normCB: normCB,
   detect: detect, isBiFittedName: isBiFittedName, extractDate: extractDate, fileDay: fileDay, biFileKind: biFileKind, parseBi: parseBi, parseBiInactive: parseBiInactive, parseSm: parseSm, parseSchedulers: parseSchedulers, parseRoster: parseRoster,
   normSeller: normSeller, resolveSeller: resolveSeller, leadSourceOf: leadSourceOf, leadGroupOf: leadGroupOf, subOf: subOf,
-  emptyBook: emptyBook, merge: merge, reportDerived: reportDerived, bookFromRpc: bookFromRpc, BOOK_COLS: BOOK_COLS, guardUpload: guardUpload,
+  emptyBook: emptyBook, merge: merge, reportDerived: reportDerived, bookFromRpc: bookFromRpc, BOOK_COLS: BOOK_COLS, guardUpload: guardUpload, continuesBi: continuesBi,
   cyclesInBook: cyclesInBook, prevCycleFor: prevCycleFor,
   rates: rates, model: model, dashboard: dashboard, cycleBudgetFor: cycleBudgetFor, channelOf: channelOf, rating: rating, driversFor: driversFor, bandOf: bandOf, digest: digest, emptyCyclePayload: emptyCyclePayload, uploadGaps: uploadGaps,
   budgetFor: budgetFor, spdBudget: spdBudget, setCycleTargets: setCycleTargets, cycleTargets: cycleTargets, convTargetFor: convTargetFor, vasOf: vasOf,

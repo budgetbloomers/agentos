@@ -308,6 +308,17 @@ ok('the refusal names both counts in words', /89.*100|100.*89/.test(E.guardUploa
   eq('a normal first file of the month (1,050 vs 1,104) passes silently', [E.guardUpload('bi', 1050, null, false, 1104).ok, E.guardUpload('bi', 1050, null, false, 1104).reason], [true, null]);
   eq('no previous month on file → passes as before', E.guardUpload('bi', 5, null, false, null).ok, true);
   eq('inside a month a thin BI is still refused outright, confirmed or not', [E.guardUpload('bi', 89, 100, true, 1104).ok, !!E.guardUpload('bi', 89, 100, true, 1104).ask], [false, false]); }
+/* spec 087 R12: the export restarts at Salesforce's own sales month, so a short count is judged against the book */
+{ const bk = (days) => ({ cases: Object.fromEntries(days.map((d, i) => [String(90880000 + i), { status: 'fitted', fittedOn: d }])) });
+  const f = (from, through, cns = []) => ({ from, through, cases: Object.fromEntries(cns.map((c) => [String(c), {}])) });
+  const B = bk(['2026-12-11', '2026-12-14', '2026-12-15']);
+  ok('R12 a file that starts the day after the last loaded fitment carries on: accepted, and says so', E.continuesBi(B, f('2026-12-16', '2026-12-21')).ok && /2026-12-16.*2026-12-15/.test(E.continuesBi(B, f('2026-12-16', '2026-12-21')).reason));
+  ok('R12 a missing day is refused by name', !E.continuesBi(B, f('2026-12-18', '2026-12-21')).ok && /2026-12-17/.test(E.continuesBi(B, f('2026-12-18', '2026-12-21')).reason));
+  eq('R12 a missing Saturday counts; a Sunday and a public holiday do not', [E.continuesBi(bk(['2026-12-11']), f('2026-12-14', '2026-12-15')).ok, E.continuesBi(bk(['2026-12-12']), f('2026-12-14', '2026-12-15')).ok, E.continuesBi(B, f('2026-12-17', '2026-12-21')).ok], [false, true, true]);
+  const C = bk(['2026-12-15', ...Array(10).fill('2026-12-17')]), ten = Array.from({ length: 10 }, (_, i) => 90880001 + i);
+  eq('R12 the same days again must carry 90 % of what the book has for them', [E.continuesBi(C, f('2026-12-16', '2026-12-22', ten.slice(0, 9))).ok, E.continuesBi(C, f('2026-12-16', '2026-12-22', ten.slice(0, 8))).ok], [true, false]);
+  eq('R12 with no earlier fitment in the book there is nothing to carry on from', [E.continuesBi({ cases: {} }, f('2026-12-16', '2026-12-21')).ok, E.continuesBi(null, f('2026-12-16', '2026-12-21')).ok, E.continuesBi(B, f(null, null)).ok], [false, false, false]);
+  const p = E.parseBi(biFile([{ cn: 90880001, inst: '2026-12-16' }, { cn: 90880002, inst: '2026-12-21' }])); eq('R12 the file says its first and last day', [p.from, p.through], ['2026-12-16', '2026-12-21']); }
 eq('a file with no VT line is refused', E.guardUpload('bi', 0, null, false).ok, false);
 
 console.log('\n== seller resolution ==');

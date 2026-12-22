@@ -8535,7 +8535,7 @@ PAGES.data=()=>{
      receipts: no VAS slot, no VAS banner, no large-file card, nothing that cannot take a Vehicle Tracking file. */
   const vtOnly = typeof VTApp!=='undefined' && typeof VTApp.on==='function' && !!VTApp.on() && typeof VTStation!=='undefined';
   if(vtOnly) return `<div class="page-head"><h2>Vehicle Tracking · Upload station</h2>
-    <div class="sub">the two daily exports build every Vehicle Tracking report — drop each on its own slot, or click Choose file. The type is confirmed from the file's own columns, so a renamed file is fine. Nothing on this page can change a VAS figure.</div></div>
+    <div class="sub">three files build every Vehicle Tracking report: BI Active, BI Inactive and Schedulers Data. Drop them together or each on its own slot, or click Choose file. The type is confirmed from the file's own columns, so a renamed file is fine. Nothing on this page can change a VAS figure.</div></div>
     ${VTStation.slotsHtml()}${typeof VTPages!=='undefined'?VTPages.receiptsCardHtml():''}${typeof VTTargets!=='undefined'?VTTargets.cardHtml():''}`;
   return `${listRefusedBanner()}${listAppliedBanner()}${unattributedBanner()}${staleGrainBanner()}<div class="page-head"><h2>Upload station</h2>
     <div class="sub">one slot per file — drop the file on its slot or click Choose file. Renamed files are fine: the type is confirmed from the file's own columns, and anything dropped on the wrong slot gets filed correctly with a heads-up.</div></div>

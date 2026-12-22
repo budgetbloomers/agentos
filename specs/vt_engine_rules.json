@@ -55,6 +55,14 @@
       "from": "cancellations were only inferred: a case absent from both BI Active and Scheduled & Missed on one day, or a deactivated BI Active row. The Schedulers Data Result was never applied and a sale only on that sheet was left out",
       "to": "a third file, BI Inactive, marks a sale Cancelled (deactivated) on its deactivation day. Once one is loaded the inferred rule stops. The newest Schedulers Data adds the sales no daily file carries and places open ones as Scheduled, Missed or Cancelled (reported). A typed Fitted is still never applied: a sale only the sheet calls Fitted is counted and left out until BI Active carries it, and an unfitted sale of a closed month until that month's final BI Active is loaded",
       "why": "the client asked for three files, BI Active, BI Inactive for the cancellations and Schedulers Data (spec 087). Scheduled & Missed has not been loaded since 7 December, so the inferred rule could no longer fire and no sale showed as Cancelled. The dropped rule stands for a day that does have both old files; an upload merged without its receipts behaves exactly as before. No weight, target, window or VAS rule moved, so the version stays vt-2.1."
+    },
+    {
+      "date": "2026-12-23",
+      "by": "Spec Kit 087 R12 builder (owner report: BI Active 211226 refused)",
+      "key": "guards.thinBiShare",
+      "from": "a BI Active with under 90 % of the cases of the last file of the business month was refused",
+      "to": "the same 90 % is then judged against the book: accepted when no day is missing between the newest fitment loaded and the first day of the file, and the file carries 90 % of the fitments the book has for the days it covers; otherwise refused, naming the days",
+      "why": "the export holds the current sales month of Salesforce, which restarted on 16 December inside our business month, so every daily file since 17 December was refused although no day was missing"
     }
   ],
 

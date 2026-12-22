@@ -137,10 +137,11 @@ function sheetAoa(buf, XLSX, name) {
   return ws ? XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null, blankrows: false }) : [];
 }
 /* THE ORDER OF ONE DROP (spec 087 R11): BI Active opens the book and marks the fitments, Schedulers Data adds the unfitted sales,
-   and BI Inactive cancels last, because it can only cancel a sale that is already in the book. By NAME, a hint only: what each
+   and BI Inactive cancels last, because it can only cancel a sale that is already in the book. The retired Scheduled & Missed
+   goes after it: with BI Inactive in the book nothing is guessed cancelled for being in neither file. By NAME, a hint only: what each
    file is stays decided by its contents, and a file this cannot place keeps its turn in the middle. */
 function orderFiles(files) {
-  var rank = function (n) { n = String(n || ''); return /inactive/i.test(n) ? 2 : /\bactive\b/i.test(n) ? 0 : 1; };
+  var rank = function (n) { n = String(n || ''); return /missed/i.test(n) ? 3 : /inactive/i.test(n) ? 2 : /\bactive\b/i.test(n) ? 0 : 1; };
   return files.map(function (f, i) { return { f: f, i: i, r: rank(f.name) }; })
     .sort(function (a, b) { return a.r - b.r || a.i - b.i; }).map(function (x) { return x.f; });
 }
@@ -397,12 +398,18 @@ async function ingest(name, buf, hash, expected, found, opts) {
        "BI Active ddmmyy.xlsx" export, so the 30 Nov question ("does not say Fitted … load it?") is gone: a BI file that
        reaches this intake was dropped on a Vehicle Tracking slot (any of them - index.html ingestText, review R1) or inside the Vehicle Tracking station, and that is the uploader's
        declaration. The VAS station still files "BI Active" as VAS money and still refuses a "Fitted" name (index.html). */
+    /* the book is asked for now, beside the Agent List, and used by the guard below and by the merge; a failed read is thrown where the merge uses it */
+    var cns = Object.keys(parsed.cases).map(Number), firstBook = readBook(env, cyc.from, cns).then(function (b) { return { book: b }; }, function (e) { return { error: e }; });
     /* spec 072 U-6: no exemption any more - the Schedulers Data file takes the thin-pull guard like the daily files
        (its case count only grows), with the same genuine-quiet-day acknowledgement button where one applies. */
     /* BI Inactive has no such guard: it only ever cancels what it names, so a short file is a quiet day and harms nothing */
     if (kind !== 'vtBiInactive') {
       var g = eng.guardUpload(GUARD_KIND[kind], nCases, lastCountFor(kind, cyc.key, rec.uploads), opts.quietAck,
         kind === 'vtBiFitted' ? prevMonthCountFor(cyc.key, rec.uploads) : null);   // task B5: the first BI file of a month meets the previous month's last
+      if (!g.ok && !g.ask && kind === 'vtBiFitted' && nCases) {   // spec 087 R12: a short count is judged against the book before it is refused
+        var have = await firstBook, on = have.book ? eng.continuesBi(have.book, parsed, typeof root.dataOnlyDay === 'function' ? root.dataOnlyDay : undefined) : null;
+        g = on && on.ok ? on : { ok: false, reason: g.reason + (on ? on.reason : '') };
+      }
       if (!g.ok) {
         var label = g.ask ? 'Yes, it is the full BI Active export — load it' : 'This is a genuine quiet day — load it';   // N1 (review 2026-12-08): the file is "BI Active" since spec 079
         var again = (kind !== 'vtBiFitted' || g.ask) && nCases > 0 ? '<button type="button" class="btn small" onclick="VTStation.retryQuiet()">' + label + '</button>' : '';
@@ -411,9 +418,8 @@ async function ingest(name, buf, hash, expected, found, opts) {
       }
       if (kind === 'vtBiFitted' && g.reason) warnings.push(g.reason);   // a confirmed small first file says so on its receipt
     }
-    var roster, fallback = false, cns = Object.keys(parsed.cases).map(Number);
-    /* the Agent List and the book do not depend on each other, so they are read side by side; a failed book read is thrown where the book is used */
-    var rosterCall = call(env, 'GET', '/api/vt/roster?on=' + cyc.to), firstBook = readBook(env, cyc.from, cns).then(function (b) { return { book: b }; }, function (e) { return { error: e }; });
+    var roster, fallback = false;
+    var rosterCall = call(env, 'GET', '/api/vt/roster?on=' + cyc.to);
     try {
       var rv = must(await rosterCall, 'Reading the Agent List');
       roster = rosterFromRpc(rv);
