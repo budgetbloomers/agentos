@@ -33,6 +33,13 @@ var VT_RULES = {
       "runBefore": ["bi","inactive"],
       "footerPattern": "^Applied filters:"
     },
+    "vtBiInactive": {
+      "sameHeadersAs": "vtBiFitted",
+      "decidedBy": "contract status: every row that states one is Inactive; with no rows, the filter line",
+      "statusColumn": "contract status",
+      "activeStatus": "Active",
+      "emptyFooterPattern": "Contract Status is Inactive"
+    },
     "vtSchedMissed": {"requireHeaders":["missedandscheduledfitment","fitment date","case number","created by"],"footerPattern":"^No filters applied"},
     "vtSchedulers": {
       "sheetName": "Schedulers Data",
@@ -43,7 +50,7 @@ var VT_RULES = {
       "reUploadable": true,
       "retiredName": "vtOpeningBook (spec 071) - the same sheet, which only took the sale date; the kind 'opening_book' stays legal on stored rows and old receipts"
     },
-    "filenameDate": {"pattern":"(\\d{2})(\\d{2})(\\d{2})(?=\\D*\\.xlsx?$)","order":"ddmmyy","century":2000,"fallback":"todaySAST+warning"},
+    "filenameDate": {"pattern":"(\\d{2})(\\d{2})(\\d{2})(?=\\D*\\.xlsx?$)","order":"ddmmyy","century":2000,"fallback":"todaySAST+warning","contents":"the newest day inside the file, when it is in the same business month as the day the file was saved; tried after the name and before the saved day"},
     "refuseIn": ["ops.detectSource","pulse.rakeDetect","relay.archiveUpload"]
   },
   "columns": {
@@ -76,7 +83,16 @@ var VT_RULES = {
       "result": "K",
       "apptOn": "M",
       "discard": ["A","G","L","N","O","P","Q","R"],
-      "resultIsNeverApplied": true
+      "resultAppliesTo": ["scheduled","missed","cancelled"],
+      "resultFittedIsNeverApplied": true
+    },
+    "biInactive": {
+      "byName": true,
+      "caseNumber": "case number",
+      "contractStatus": "contract status",
+      "deactivateOn": "contract deactivate date",
+      "contractCreatedOn": "contract create date",
+      "unitType": "the first of two 'unit type' columns, else 'marketing type', else the only 'unit type'"
     },
     "discardAll": "every column not listed above — including Schedulers Data col G 'Customer Contact' — plus customer name, mobile, registration, chassis, box, account/contract numbers, consultants, fitment partner and last modified by",
     "dateSerial": "Excel 1900 serial, integer part; text dates refused"
@@ -101,6 +117,7 @@ var VT_RULES = {
         "absentFrom": "both files of the extract day",
         "trigger": "the commit of the second file of an extract day, only when no later extract day is complete",
         "onDate": "that extract day",
+        "until": "the first BI Inactive upload",
         "returns": "seen again in a file of that extract day or later: takes that file's status"
       },
       "deactivated": {
@@ -110,6 +127,20 @@ var VT_RULES = {
         "onDate": "the deactivate date, never before the case's previous status day nor after the extract day; no date: the extract day",
         "winsOverFitted": true,
         "returns": "a newer BI row that is Active with no deactivate date: fitted"
+      },
+      "biInactive": {
+        "reason": "deactivated",
+        "from": "bi_inactive",
+        "when": "a Vehicle Tracking case with an inactive line and no active line in the file",
+        "notWhen": "BI Active carried the case on the file's day or later, or the case is not in the book",
+        "changesOnly": ["status","statusOn","cancelReason"]
+      },
+      "reported": {
+        "reason": "reported",
+        "from": "schedulers_data",
+        "when": "Result Cancelled on the newest Schedulers Data, for a case that is new to the book or still open",
+        "onDate": "the sheet's day; for a new case never after the end of the business month it was sold in",
+        "returns": "BI Active carries it: fitted; a later sheet says Scheduled or Missed: that status"
       },
       "fitDoneKeepsInstall": true
     }
@@ -514,7 +545,7 @@ var VT_RULES = {
   },
   "disagree": {
     "resultApplied": false,
-    "words": "The Schedulers Data Result column is hand-typed and is not the system of record: it is parsed, compared and counted by direction, and never applied. Every count here is a count with words, never a hidden adjustment.",
+    "words": "The Schedulers Data Result is typed by hand. It places a sale no daily file has decided (Scheduled, Missed or Cancelled). A typed Fitted, or a Result against a case that BI Active or BI Inactive decided, is compared, counted by direction and never applied. Every count here is a count with words, never a hidden adjustment.",
     "carried": {
       "handCredits": 11,
       "leadSourceRelabelledShare": "6.6 %",
@@ -791,16 +822,26 @@ function extractDate(fileName, todaySAST) {
   }
   return { date: todaySAST || null, assumed: true };
 }
+/* THE FILE'S DAY (spec 087 R7). The ddmmyy in the name; else the newest day INSIDE the file (parsed.through), trusted only
+   when it is not after the day the file was saved and is in the same business month; else the saved day; else today.
+   A download carries no date in its name and may be loaded a week later: its contents know the day, the computer does not. */
+function fileDay(fileName, through, todaySAST, savedOn) {
+  var x = extractDate(fileName, null), base = savedOn || todaySAST;
+  if (x.date) return { date: x.date, assumed: false, from: 'name' };
+  if (through && base && through <= base && cycleOf(through).key === cycleOf(base).key) return { date: through, assumed: true, from: 'contents' };
+  return { date: base || null, assumed: true, from: savedOn ? 'saved' : 'today' };
+}
 function footer(cell, pattern) { return typeof cell === 'string' && new RegExp(pattern, 'i').test(cell.trim()); }
 function blankRow(r) { return !r || r.every(function (v) { return v == null || v === ''; }); }
 function dateCell(v, warn, what) { if (v == null || v === '') return null; if (typeof v === 'number') return serialToISO(v); warn(what + ' is text, not a date serial: ignored'); return null; }
+function serialDay(v) { return typeof v === 'number' ? serialToISO(v) : null; }
 function strCell(v) { var s = v == null ? '' : String(v).trim(); return s || null; }
 function makeWarn() { var seen = {}, list = []; return { list: list, add: function (w) { if (!seen[w]) { seen[w] = 1; list.push(w); } } }; }
 
 function parseBi(aoa) {
   var C = R.columns.bi, H = (aoa[0] || []).map(norm), idx = {}, missing = [];
   Object.keys(BI_NAMES).forEach(function (f) { var i = colIndex(C[f]); idx[f] = i; if (H[i] !== BI_NAMES[f]) missing.push(BI_NAMES[f] + ' (column ' + C[f] + ')'); });
-  var out = { kind: 'bi', rows: 0, vtLines: 0, skippedFooter: 0, skippedBlank: 0, missing: missing, cases: {}, warnings: [] };
+  var out = { kind: 'bi', rows: 0, vtLines: 0, skippedFooter: 0, skippedBlank: 0, missing: missing, cases: {}, warnings: [], through: null };
   if (missing.length) return out;
   var W = makeWarn(), VT = R.vtUnitTypes, foot = R.detection.vtBiFitted.footerPattern, D = R.status.cancellation.deactivated;
   (R.columns.biOptional || []).forEach(function (f) { idx[f] = optIndex(H, f); });
@@ -808,7 +849,7 @@ function parseBi(aoa) {
   for (var n = 1; n < aoa.length; n++) {
     var r = aoa[n]; if (blankRow(r)) continue;
     if (footer(r[0], foot)) { out.skippedFooter++; continue; }
-    out.rows++;
+    out.rows++; out.through = maxD(out.through, serialDay(r[idx.contractCreatedOn]));
     var cn = cnKey(r[idx.caseNumber]); if (!cn) { out.skippedBlank++; continue; }
     var unit = strCell(r[idx.unitType]); if (VT.indexOf(unit) < 0) continue;
     out.vtLines++;
@@ -833,6 +874,49 @@ function parseBi(aoa) {
   return out;
 }
 function byName(H, names) { var idx = {}, missing = []; Object.keys(names).forEach(function (f) { var i = H.indexOf(names[f]); idx[f] = i; if (i < 0) missing.push(names[f]); }); return { idx: idx, missing: missing }; }
+/* BI ACTIVE OR BI INACTIVE (spec 087 R2). The two exports have the same columns, so the Contract Status COLUMN decides:
+   'inactive' when rows state a status and none is Active; 'active' for everything else that has rows (an Active file with
+   an inactive row stays BI Active, which already reads deactivations). No row at all: the filter line Power BI prints
+   under the export says which; with neither there is nothing to go on → null. */
+function biFileKind(aoa) {
+  var D = R.detection.vtBiInactive, H = ((aoa && aoa[0]) || []).map(norm), at = H.indexOf(D.statusColumn), on = 0, off = 0, rows = 0, says = false;
+  for (var n = 1; n < (aoa || []).length; n++) {
+    var r = aoa[n]; if (blankRow(r)) continue;
+    if (footer(r[0], R.detection.vtBiFitted.footerPattern)) { if (new RegExp(D.emptyFooterPattern, 'i').test(String(r[0]))) says = true; continue; }
+    rows++;
+    var st = at > -1 ? strCell(r[at]) : null; if (!st) continue;
+    if (norm(st) === norm(D.activeStatus)) on++; else off++;
+  }
+  if (!rows) return says ? 'inactive' : null;
+  return off && !on ? 'inactive' : 'active';
+}
+/* BI INACTIVE (spec 087 R3): which Vehicle Tracking contracts were cancelled, and when. Read BY NAME, because the export
+   exists in two layouts one column apart. Only the case number and a day leave this function. No Vehicle Tracking line is
+   a normal day. A case with another line still Active in the same file is not a cancellation. */
+function parseBiInactive(aoa) {
+  var C = R.columns.biInactive, H = ((aoa && aoa[0]) || []).map(norm), out = { kind: 'bi_inactive', rows: 0, vtLines: 0, skippedFooter: 0, skippedBlank: 0,
+    missing: [], cases: {}, partlyActive: 0, warnings: [], through: null };
+  var col = function (name) { var i = H.indexOf(name); if (i < 0) out.missing.push(name); return i; };
+  var cnI = col(C.caseNumber), stI = col(C.contractStatus), deI = col(C.deactivateOn), crI = col(C.contractCreatedOn);
+  var u1 = H.indexOf('unit type'), mk = H.indexOf('marketing type'), unI = u1 > -1 && H.indexOf('unit type', u1 + 1) > -1 ? u1 : mk > -1 ? mk : u1;
+  if (unI < 0) out.missing.push('unit type');
+  if (out.missing.length) return out;
+  var W = makeWarn(), live = {}, active = norm(R.detection.vtBiInactive.activeStatus);
+  for (var n = 1; n < aoa.length; n++) {
+    var r = aoa[n]; if (blankRow(r)) continue;
+    if (footer(r[0], R.detection.vtBiFitted.footerPattern)) { out.skippedFooter++; continue; }
+    out.rows++; out.through = maxD(out.through, maxD(serialDay(r[crI]), serialDay(r[deI])));
+    var cn = cnKey(r[cnI]); if (!cn) { out.skippedBlank++; continue; }
+    if (R.vtUnitTypes.indexOf(strCell(r[unI])) < 0) continue;
+    out.vtLines++;
+    if (norm(r[stI]) === active) { live[cn] = 1; continue; }
+    var d = dateCell(r[deI], W.add, 'Contract Deactivate Date'), c = out.cases[cn] || (out.cases[cn] = { deactivatedOn: null });
+    c.deactivatedOn = minD(c.deactivatedOn, d);
+  }
+  for (var k in live) if (out.cases[k]) { delete out.cases[k]; out.partlyActive++; }
+  out.warnings = W.list;
+  return out;
+}
 function parseSm(aoa) {
   var H = (aoa[0] || []).map(norm), b = byName(H, SM_NAMES), idx = b.idx;
   var out = { kind: 'sm', rows: 0, lines: 0, skippedFooter: 0, skippedBlank: 0, missing: b.missing, cases: {}, warnings: [] };
@@ -872,13 +956,21 @@ function parseSm(aoa) {
    by name, like BI. It is the ONLY source of three facts the daily exports do not carry: the Scheduler (J),
    the GWP (E) and the true sale Date (B). Col G is `Customer Contact` and every unlisted column — the Month,
    the Hrs Ahead and Channel formulas, the three helper columns — is DISCARDED here: nothing but the ten listed
-   positions ever leaves this function. `Result` (K) is parsed for the disagreement count and NEVER applied. */
+   positions ever leaves this function. `Result` (K) is only read here; merge() decides what it may move (spec 087 R5). */
 var SCH_NAMES = { saleDate: 'date', agent: 'agent', saleCount: 'sale count', gwp: 'gwp', caseNumber: 'case number',
   campaignRaw: 'campaign/partner', referringAgent: 'referring agent', scheduler: 'scheduler', result: 'result', apptOn: 'date scheduled' };
+/* the newest sale day on the sheet; a day needs SHEET_DAY_ROWS sales, so one mistyped date never dates the file */
+var SHEET_DAY_ROWS = 3;
+function sheetDay(cases) {
+  var by = {}, top = null, solid = null;
+  Object.keys(cases).forEach(function (cn) { var d = cases[cn].soldOn; by[d] = (by[d] || 0) + 1; });
+  sortedKeys(by).forEach(function (d) { top = d; if (by[d] >= SHEET_DAY_ROWS) solid = d; });
+  return solid || top;
+}
 function parseSchedulers(aoa) {
   var C = R.columns.schedulers, H = (aoa[0] || []).map(norm), idx = {}, missing = [];
   Object.keys(SCH_NAMES).forEach(function (f) { var i = colIndex(C[f]); idx[f] = i; if (H[i] !== SCH_NAMES[f]) missing.push(SCH_NAMES[f] + ' (column ' + C[f] + ')'); });
-  var out = { kind: 'schedulers_data', rows: 0, cases: {}, skippedBlank: 0, skippedFooter: 0, missing: missing, duplicates: [], warnings: [] };
+  var out = { kind: 'schedulers_data', rows: 0, cases: {}, skippedBlank: 0, skippedFooter: 0, missing: missing, duplicates: [], warnings: [], through: null };
   if (missing.length) return out;
   var W = makeWarn(), seen = {}, dup = {}, STV = R.status.values;
   for (var n = 1; n < aoa.length; n++) {
@@ -907,6 +999,7 @@ function parseSchedulers(aoa) {
     if (out.cases[cn].saleCount != null && out.cases[cn].saleCount !== 1) W.add('a row carries a Sale Count that is not 1: counted as one case (spec A2)');
   }
   out.duplicates = sortedKeys(dup);
+  out.through = sheetDay(out.cases);
   /* A2: one row, one case. A repeated case number makes the whole file unusable, so it is refused and named. */
   if (out.duplicates.length) { out.cases = {}; W.add(out.duplicates.length + ' case number(s) appear more than once in this file: ' + out.duplicates.slice(0, 10).join(', ')); }
   out.warnings = W.list;
@@ -982,6 +1075,14 @@ function leadSourceOf(partner, sellerSub) {
   if (typeof hit === 'string') return hit;
   return (hit.ifSellerTeam && hit.ifSellerTeam[sellerSub]) || hit['else'];
 }
+/* a case's lead source: the Salesforce partner; until a daily file carries the case, the campaign typed on Schedulers Data */
+function leadOf(row, sellerSub) {
+  if (row.partnerRaw == null && row.campaignRpt != null) {
+    var map = R.derived.campaignFromLeadSource, c = norm(row.campaignRpt);
+    for (var k in map) if (norm(map[k]) === c) return k;
+  }
+  return leadSourceOf(row.partnerRaw, sellerSub);
+}
 function leadGroupOf(key) { var G = R.leadSources.groups; for (var g in G) if (G[g].indexOf(key) > -1) return g; return null; }
 function subOf(campaignRaw) { var m = String(campaignRaw == null ? '' : campaignRaw).match(new RegExp(R.teams.fromCampaignRaw)); return m ? R.teams.keys[m[1]] : null; }
 
@@ -1019,7 +1120,11 @@ function applyObs(prev, o, kind, ext, rel, ctx) {
   row.products = union(row.products, o.products);
   /* the seller and partner come from S&M first (identity.sellerFrom): BI only fills a blank */
   var smFirst = kind === 'sm' && wins;
-  if (o.seller && (smFirst || !row.sellerName)) { var who = resolveSeller(o.seller, ctx.roster, ctx.aliases); row.sellerName = who.name; row.sellerCb = who.code; row.sellerMatch = who.method; }
+  /* a sale Schedulers Data added carries the seller typed on the sheet: the first daily file to carry it names the
+     Salesforce seller, which is the record (identity.sellerFrom) — unless that name fits nobody and the typed one does */
+  var typed = !!prev && prev.soldBasis === 'schedulers_data' && !(prev.products || []).length && prev.smAttempt == null && prev.chargeEx == null;
+  var who = o.seller && (smFirst || !row.sellerName || typed) ? resolveSeller(o.seller, ctx.roster, ctx.aliases) : null;
+  if (who && (smFirst || !typed || who.code || !row.sellerCb)) { row.sellerName = who.name; row.sellerCb = who.code; row.sellerMatch = who.method; }
   set('partnerRaw', o.partner, smFirst);
   /* SPEC 081 D1: the two optional S&M columns fill the scheduler and the referrer through the Schedulers Data chain
      (scheduler against the scheduling sub only, referrer against the whole list). Fill-only: a blank never erases, and
@@ -1032,12 +1137,12 @@ function applyObs(prev, o, kind, ext, rel, ctx) {
     var rw = resolveSeller(o.referring, ctx.roster, ctx.aliases); row.referringName = rw.name; row.referringCb = rw.code; got.referring = rw;
   }
   var team = row.sellerCb && ctx.subOfCode[row.sellerCb];
-  row.leadSource = leadSourceOf(row.partnerRaw, team || null);
+  row.leadSource = leadOf(row, team || null);
   row.firstSeen = minD(row.firstSeen, ext); row.lastSeen = maxD(row.lastSeen, ext);
   if (!basisHolds(row.soldBasis)) { var sd = saleDayOf(row.firstSeen, ctx.openedOn); row.soldOn = sd.soldOn; row.soldBasis = sd.soldBasis; }
   var event = null;
   if (next !== row.status || st.reason !== row.cancelReason) {
-    var on = next === 'cancelled' && st.reason === 'deactivated' && row.status !== 'cancelled' ? deactDay(o.deactivatedOn, ext, row.statusOn) : ext;
+    var on = next === 'cancelled' && st.reason === 'deactivated' && row.status !== 'cancelled' ? deactDay(o.deactivatedOn, ext, row.statusOn) : maxD(ext, row.statusOn);
     event = { caseNumber: o.cn, onDate: on, from: row.status, to: next, apptOn: row.apptOn, reason: next === 'cancelled' ? st.reason : null };
     row.status = next; row.statusOn = on; row.cancelReason = next === 'cancelled' ? st.reason : null;
   }
@@ -1047,13 +1152,16 @@ function applyObs(prev, o, kind, ext, rel, ctx) {
    Fitted > Missed > Scheduled. Newer extract: decides between Missed and Scheduled; Fitted is terminal except to an explicit
    deactivation. A case cancelled because it DROPPED out of both files returns to whatever a file of its cancellation day or
    later says (a late file for an earlier day never un-cancels it). A DEACTIVATED case returns only on a newer BI row that is
-   Active again — a Scheduled & Missed booking cannot reactivate a contract. An older extract never changes a status. */
+   Active again, of its cancellation day or later — a Scheduled & Missed booking cannot reactivate a contract. A case the
+   schedulers REPORTED cancelled (spec 087) is Fitted as soon as BI Active carries it. An older extract never changes a status. */
 function nextStatus(row, obs, obsDeact, kind, ext, rel) {
   var prev = row.status, why = row.cancelReason || null, out = function (s) { return { status: s, reason: s === 'cancelled' ? 'deactivated' : null }; };
   if (rel === 'new') return out(obs);
-  if (prev === 'cancelled' && why === 'dropped') return ext >= row.statusOn ? out(obs) : { status: prev, reason: why };
-  if (prev === 'cancelled') return kind === 'bi' && !obsDeact && rel === 'newer' ? out(R.status.fromBi) : { status: prev, reason: why };
+  if (prev === 'cancelled' && why === 'reported' && kind === 'bi') return rel === 'older' ? { status: prev, reason: why } : out(obs);
+  if (prev === 'cancelled' && why !== 'deactivated') return ext >= row.statusOn ? out(obs) : { status: prev, reason: why };
+  if (prev === 'cancelled') return kind === 'bi' && !obsDeact && rel === 'newer' && ext >= row.statusOn ? out(R.status.fromBi) : { status: prev, reason: why };
   if (R.status.terminal.indexOf(prev) > -1) return obsDeact && rel !== 'older' ? out('cancelled') : { status: prev, reason: null };
+  if (kind === 'sm' && ext < row.statusOn) return { status: prev, reason: null };   // a newer sheet has already placed it (spec 087)
   if (rel === 'same') return out(better(prev, obs));
   if (rel === 'newer') return out(obs);
   return { status: prev, reason: why };
@@ -1105,6 +1213,23 @@ function prevCycleFor(book, roster, cycleKey, opts) {
 
 /* merge(book, parsed, {extractOn, roster, aliases}) → { book, cases (changed rows), events (new),
    counts, unmatched, warnings }. Pure and deterministic: the input book is never touched. */
+var CANCEL_COUNT = { dropped: 'cancelledDropped', deactivated: 'cancelledDeactivated', reported: 'cancelledReported' };
+function moveTo(row, to, on, reason) {
+  var e = { caseNumber: row.caseNumber, onDate: on, from: row.status, to: to, apptOn: row.apptOn, reason: to === 'cancelled' ? reason : null };
+  row.status = to; row.statusOn = on; row.cancelReason = e.reason;
+  return e;
+}
+/* WHERE SCHEDULERS DATA PLACES A SALE (spec 087 R5), or null to leave it. New to the book: the Result, else Scheduled — a
+   typed Fitted is not added at all (merge counts it): only BI Active says Fitted, because fitments pay commission, and
+   calling it Scheduled would be untrue. Still open, or cancelled on weaker evidence (dropped,
+   reported): the Result. Fitted and deactivated are BI Active's and BI Inactive's to decide. */
+function sheetStatus(row, result, ext) {
+  var says = R.columns.schedulers.resultAppliesTo.indexOf(result) > -1 ? result : null;
+  if (!row.status) return says || 'scheduled';
+  if (!says || says === row.status || ext < row.lastSeen || ext < row.statusOn) return null;
+  return R.status.open.indexOf(row.status) > -1 || (row.status === 'cancelled' && row.cancelReason !== 'deactivated') ? says : null;
+}
+function newestReceipt(receipts, kind) { return (receipts || []).reduce(function (d, u) { return u && u.state === 'committed' && u.kind === kind ? maxD(d, u.extract_on) : d; }, null); }
 function merge(book, parsed, opts) {
   book = book || emptyBook(); opts = opts || {};
   var ext = opts.extractOn, kind = parsed.kind, cases = copy(book.cases || {}), changed = [], events = [];
@@ -1112,7 +1237,7 @@ function merge(book, parsed, opts) {
     toCancelled: 0, cancelledDropped: 0, cancelledDeactivated: 0, reappeared: 0, completeDay: null,
     changed: 0, skippedFooter: parsed.skippedFooter || 0, skippedBlank: parsed.skippedBlank || 0, notInBook: 0 };
   var TO = { fitted: 'toFitted', missed: 'toMissed', scheduled: 'toScheduled', cancelled: 'toCancelled' }, cancel = null;
-  var tallyEvent = function (e) { counts[TO[e.to]]++; if (e.to === 'cancelled') counts[e.reason === 'dropped' ? 'cancelledDropped' : 'cancelledDeactivated']++; else if (e.from === 'cancelled') counts.reappeared++; };
+  var tallyEvent = function (e) { counts[TO[e.to]]++; if (e.to === 'cancelled') counts[CANCEL_COUNT[e.reason]]++; else if (e.from === 'cancelled') counts.reappeared++; };
   var out = { rev: book.rev || 0, openedOn: book.openedOn || null, openingBookOn: book.openingBookOn || null, cases: cases, events: null };
   var unmatched = {}, warnings = (parsed.warnings || []).slice(), sch = null;
   if (!ext) throw new Error('merge needs opts.extractOn');
@@ -1123,16 +1248,24 @@ function merge(book, parsed, opts) {
        disagrees is COUNTED BY DIRECTION and shown, never applied (FR-012, rule book disagree.resultApplied=false). */
     counts.redated = { from_schedulers_data: 0, from_opening_book: 0, from_first_seen: 0, from_unknown: 0, unchanged: 0 };
     counts.schedulersSet = 0; counts.gwpSet = 0; counts.referrersSet = 0;
+    /* only the NEWEST sheet places a sale (R6); with no receipts there is no proof it is, so nothing is added or moved */
+    var newer = newestReceipt(opts.receipts, 'schedulers_data'), place = Array.isArray(opts.receipts) && !(newer && newer > ext);
+    if (Array.isArray(opts.receipts)) { counts.statusApplied = place; counts.cancelledReported = 0; counts.waitingForBi = 0; }
     var uSch = {}, dir = {}, dtotal = 0, byCycle = {}, firstSale = null;
     sortedKeys(parsed.cases).forEach(function (cn) {
       counts.cases++;
       var p = parsed.cases[cn], prev = cases[cn];
-      if (!prev) { counts.notInBook++; return; }                /* named, counted, never invented */
-      var row = copy(prev);
+      if (!prev && (!place || p.result === R.status.fromBi)) { counts.notInBook++; if (place) counts.waitingForBi++; return; }   /* counted, never invented */
+      var row = prev ? copy(prev) : newRow(cn, minD(p.soldOn, ext));
       var was = row.soldBasis, same = row.soldOn === p.soldOn && was === 'schedulers_data';
       row.soldOn = p.soldOn; row.soldBasis = 'schedulers_data';
       counts.redated[same ? 'unchanged' : was === 'opening_book' ? 'from_opening_book' : was === 'schedulers_data' ? 'from_schedulers_data'
         : was === R.saleDay.basis ? 'from_first_seen' : 'from_unknown']++;
+      if (!prev) {
+        counts['new']++; counts.redated.from_unknown--;          /* a new sale is not a re-dated one */
+        var by = p.agent ? resolveSeller(p.agent, opts.roster, opts.aliases || {}) : null;
+        if (by) { row.sellerName = by.name; row.sellerCb = by.code; row.sellerMatch = by.method; if (!by.code) unmatched[by.name] = (unmatched[by.name] || 0) + 1; }
+      }
       if (p.scheduler) {
         var who = resolveSeller(p.scheduler, (opts.roster || []).filter(function (r) { return !r.sub || r.sub === 'scheduling'; }), opts.aliases || {});
         row.schedulerName = who.name; row.schedulerCb = who.code; counts.schedulersSet++;
@@ -1145,13 +1278,20 @@ function merge(book, parsed, opts) {
       }
       if (p.campaignRaw) row.campaignRpt = p.campaignRaw;
       row.resultRpt = p.result || null;
+      if (place) {
+        var to = sheetStatus(row, p.result, ext), open = !row.status || R.status.open.indexOf(row.status) > -1;
+        if (open && p.apptOn && ext >= row.lastSeen) row.apptOn = p.apptOn;
+        if (to) { var ev = moveTo(row, to, prev ? ext : minD(ext, cycleOf(p.soldOn).to), 'reported'); events.push(ev); tallyEvent(ev); }
+        if (p.result === R.status.fromBi && R.status.open.indexOf(row.status) > -1) counts.waitingForBi++;
+        if (!prev) row.leadSource = leadOf(row, null);
+      }
       if (p.result && R.status.values.indexOf(p.result) > -1 && row.status && p.result !== row.status) {
         var k = p.result + ' -> ' + row.status; dir[k] = (dir[k] || 0) + 1; dtotal++;
       }
       var ck = cycleOf(row.soldOn).key;
       byCycle[ck] = (byCycle[ck] || 0) + 1;
       firstSale = minD(firstSale, row.soldOn);
-      if (!sameRow(row, prev)) { cases[cn] = row; changed.push(row); }
+      if (!prev || !sameRow(row, prev)) { cases[cn] = row; changed.push(row); }
     });
     /* U-5 · the sheet's pre-upload sale dates are what opening_book_on has always meant, so it is set exactly as the
        opening book set it (first value kept). trackFrom, the working-day count, every SPD and every Target
@@ -1159,8 +1299,22 @@ function merge(book, parsed, opts) {
     out.openingBookOn = out.openingBookOn || ext;
     sch = { disagree: { total: dtotal, byDirection: dir }, cycles: cyclesOf(byCycle, firstSale),
       unmatchedSchedulers: sortedKeys(uSch).map(function (n) { return { name: n, cases: uSch[n] }; }) };
-    if (counts.notInBook) warnings.push(counts.notInBook + ' case(s) in this file are not in the Vehicle Tracking book, so they were counted and left alone — the daily exports have not carried them yet.');
-    if (dtotal) warnings.push(dtotal + ' case(s) carry a Result that disagrees with the status the daily exports decided: counted and shown, never applied.');
+    if (Array.isArray(opts.receipts) && !place) warnings.push('A newer Schedulers Data (' + newer + ') is already loaded, so this one adds no sale and moves no status.');
+    if (counts.notInBook && place) warnings.push(counts.notInBook + ' sale(s) this sheet calls Fitted are not in the Vehicle Tracking book. They are counted and left out until a BI Active file carries them: load the BI Active export of the month they were sold in.');
+    else if (counts.notInBook) warnings.push(counts.notInBook + ' case(s) in this file are not in the Vehicle Tracking book, so they were counted and left alone — the daily exports have not carried them yet.');
+    if (dtotal && !place) warnings.push(dtotal + ' case(s) carry a Result that disagrees with the status the daily exports decided: counted and shown, never applied.');
+  } else if (kind === 'bi_inactive') {
+    /* SPEC 087 R3. The file says which contracts are cancelled; it changes a case's status and nothing else, and never
+       marks the case as "seen", so the next BI Active still decides whether it is live. */
+    counts.stillActive = 0; counts.alreadyCancelled = 0; counts.partlyActive = parsed.partlyActive || 0;
+    sortedKeys(parsed.cases).forEach(function (cn) {
+      counts.cases++;
+      var prev = cases[cn]; if (!prev) { counts.notInBook++; return; }
+      if (prev.status === 'cancelled') { counts.alreadyCancelled++; return; }
+      if (prev.lastSeen > ext || (prev.lastSeen === ext && prev.status === R.status.fromBi)) { counts.stillActive++; return; }
+      var row = copy(prev), ev = moveTo(row, 'cancelled', deactDay(parsed.cases[cn].deactivatedOn, ext, prev.statusOn), 'deactivated');
+      cases[cn] = row; changed.push(row); events.push(ev); tallyEvent(ev);
+    });
   } else {
     if (!out.openedOn) out.openedOn = ext;
     var ctx = { roster: opts.roster || [], aliases: opts.aliases || {}, openedOn: out.openedOn, subOfCode: {} };
@@ -1225,6 +1379,8 @@ function dropCheck(kind, ext, receipts) {
   res.complete = full(ext);
   sortedKeys(have).forEach(function (d) { if (d > ext && full(d)) res.newerComplete = d; });
   var GAP = { bi_fitted: 'BI Active Fitted', sched_missed: 'Scheduled & Missed' };
+  /* once BI Inactive is in use the cancellations are read, not inferred (spec 087) */
+  if (newestReceipt(receipts, 'bi_inactive')) { res.note = 'Cancellations come from the BI Inactive file.'; return res; }
   if (!res.complete) { res.waitingFor = need.filter(function (k) { return !have[ext][k]; }).map(function (k) { return GAP[k]; }); res.note = 'Waiting for the ' + res.waitingFor.join(' and ') + ' file of ' + ext + ': one file alone never marks a sale cancelled.'; return res; }
   if (res.newerComplete) { res.note = ext + ' is complete, but a newer complete day (' + res.newerComplete + ') already decided which sales dropped out, so nothing is cancelled from this file.'; return res; }
   res.evaluate = true; res.note = ext + ' is complete (both files are in): open sales that are in neither file are now Cancelled (dropped out of both files).';
@@ -1373,7 +1529,7 @@ function rosterFor(roster, key) {
    for MTD, each week and each day, plus each agent's rating. */
 function model(book, roster, opts) {
   opts = opts || {};
-  var latest = null; for (var cn0 in book.cases) latest = maxD(latest, book.cases[cn0].lastSeen);
+  var latest = null; for (var cn0 in book.cases) latest = maxD(latest, book.cases[cn0].lastSeen, book.cases[cn0].statusOn);
   var asOf = opts.asOf || latest, cyc = opts.cycleKey ? cycleByKey(opts.cycleKey) : cycleOf(asOf);
   asOf = minD(asOf, cyc.to);
   var DO = opts.isDataOnlyDay, ros = rosterFor(roster, cyc.key), byCode = {};
@@ -1391,7 +1547,7 @@ function model(book, roster, opts) {
     var a = code ? byCode[code] : null, current = !!row.soldOn && row.soldOn >= cyc.from;
     var touched = (evs || []).some(function (e) { return e.onDate >= cyc.from && e.onDate <= asOf; });
     var inPlay = current || OPEN.indexOf(statusAt(row, evs, before)) > -1 || touched || inWin(row.fittedOn, { from: cyc.from, to: asOf }) || (!evs && row.lastSeen >= cyc.from);
-    var f = { cn: cn, sch: row.schedulerCb || null, code: code, tl: a ? a.tlCode : null, sub: a ? a.sub : null, lead: leadSourceOf(row.partnerRaw, a ? a.sub : null), st: st,
+    var f = { cn: cn, sch: row.schedulerCb || null, code: code, tl: a ? a.tlCode : null, sub: a ? a.sub : null, lead: leadOf(row, a ? a.sub : null), st: st,
       soldOn: row.soldOn, current: current, inPlay: inPlay, fittedOn: row.fittedOn, apptOn: row.apptOn, charge: +row.chargeEx || 0,
       /* a fitment done stays done: a unit fitted and later deactivated still counts as an install on its day (R4) */
       installed: st === 'fitted' || (st === 'cancelled' && row.cancelReason === 'deactivated' && !!row.fittedOn && R.status.cancellation.fitDoneKeepsInstall) };
@@ -1495,15 +1651,16 @@ function model(book, roster, opts) {
 /* THE UPLOAD GAP (moved here from the page in Phase E, so the digest carries it to Agent Analytics): every working day
    (the engine's calendar) from the first committed upload — or the business month's start — to the figures' date on which
    a daily file was not committed. No file carries a sale date (A5), so a sale first seen on a later upload is counted on
-   that later day; this says which days. receipts: vt_uploads rows {kind:'bi_fitted'|'sched_missed', state, extract_on}. */
-var GAP_KINDS = { bi_fitted: 'BI Active Fitted', sched_missed: 'Scheduled & Missed' };
+   that later day; this says which days. receipts: vt_uploads rows {kind, state, extract_on}. The two daily files are BI
+   Active and Scheduled & Missed until the first BI Inactive, then BI Active and BI Inactive (spec 087 R8). */
+var GAP_KINDS = { bi_fitted: 'BI Active Fitted', sched_missed: 'Scheduled & Missed', bi_inactive: 'BI Inactive' };
 function uploadGaps(receipts, M, isDataOnlyDay) {
-  var have = { bi_fitted: {}, sched_missed: {} }, first = null, out = [];
-  (receipts || []).forEach(function (u) { if (!u || u.state !== 'committed' || !have[u.kind]) return; have[u.kind][u.extract_on] = 1; if (!first || u.extract_on < first) first = u.extract_on; });
+  var have = { bi_fitted: {}, sched_missed: {}, bi_inactive: {} }, first = null, out = [], since = null;
+  (receipts || []).forEach(function (u) { if (!u || u.state !== 'committed' || !have[u.kind]) return; if (u.kind === 'bi_inactive') since = minD(since, u.extract_on); have[u.kind][u.extract_on] = 1; if (!first || u.extract_on < first) first = u.extract_on; });
   if (!first || !M || !M.period || !M.period.asOf) return out;
   for (var d = maxD(first, M.period.from); d <= M.period.asOf; d = addDays(d, 1)) {
     if (!isWorkingDay(d, isDataOnlyDay)) continue;
-    var miss = Object.keys(GAP_KINDS).filter(function (k) { return !have[k][d]; }).map(function (k) { return GAP_KINDS[k]; });
+    var miss = ['bi_fitted', since && d >= since ? 'bi_inactive' : 'sched_missed'].filter(function (k) { return !have[k][d]; }).map(function (k) { return GAP_KINDS[k]; });
     if (miss.length) out.push({ date: d, missing: miss });
   }
   return out;
@@ -2106,7 +2263,7 @@ function dashboard(book, roster, opts) {
   opts = opts || {}; book = book || emptyBook();
   var V = R.views, CH = R.channels, vd = viewDef(opts.view);
   var cyc = opts.cycleKey ? cycleByKey(opts.cycleKey) : cycleOf(opts.asOf);
-  var seen = null; for (var c0 in book.cases) seen = maxD(seen, book.cases[c0].lastSeen, book.cases[c0].soldOn);
+  var seen = null; for (var c0 in book.cases) seen = maxD(seen, book.cases[c0].lastSeen, book.cases[c0].statusOn, book.cases[c0].soldOn);
   var asOf = opts.asOf || seen, DO = opts.isDataOnlyDay;
   var F = dashFacts(book, cyc, asOf), facts = F.facts;
   var maxSold = null, minSold = null;
@@ -2314,7 +2471,7 @@ function dashboard(book, roster, opts) {
     loaded: F.schedulersLoaded, rows: schRows, headcount: schRows.length,
     headcountBudget: cb ? cb.headcount : null, headcountCell: cb ? cb.cells.headcount : null,
     unmatched: schRows.filter(function (r) { return !r.matched; }).map(function (r) { return r.name; }),
-    words: F.schedulersLoaded ? 'Schedulers come from the "Scheduled By" column of the Scheduled & Missed export, or from a Schedulers Data upload where one was made (it wins); a name not on the Agent List is counted as typed and listed as unmatched, never guessed away.'
+    words: F.schedulersLoaded ? 'Schedulers come from the Schedulers Data upload (or the "Scheduled By" column of a Scheduled & Missed export); a name not on the Agent List is counted as typed and listed as unmatched, never guessed away.'
       : 'Not in the daily files yet: the Scheduled & Missed export has no "Scheduled By" column, so no scheduler is named and nothing is painted here (Spec Kit 081: the Salesforce admin adds it).'
   };
   var pivotScope = function (scope) {
@@ -2433,7 +2590,7 @@ function dashboard(book, roster, opts) {
 
 return {
   VT_RULES: VT_RULES, version: R.version, saHolidaysFor: saHolidaysFor, periods: periods, serialToISO: serialToISO, normCB: normCB,
-  detect: detect, isBiFittedName: isBiFittedName, extractDate: extractDate, parseBi: parseBi, parseSm: parseSm, parseSchedulers: parseSchedulers, parseRoster: parseRoster,
+  detect: detect, isBiFittedName: isBiFittedName, extractDate: extractDate, fileDay: fileDay, biFileKind: biFileKind, parseBi: parseBi, parseBiInactive: parseBiInactive, parseSm: parseSm, parseSchedulers: parseSchedulers, parseRoster: parseRoster,
   normSeller: normSeller, resolveSeller: resolveSeller, leadSourceOf: leadSourceOf, leadGroupOf: leadGroupOf, subOf: subOf,
   emptyBook: emptyBook, merge: merge, reportDerived: reportDerived, bookFromRpc: bookFromRpc, BOOK_COLS: BOOK_COLS, guardUpload: guardUpload,
   cyclesInBook: cyclesInBook, prevCycleFor: prevCycleFor,

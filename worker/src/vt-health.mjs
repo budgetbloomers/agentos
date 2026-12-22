@@ -39,7 +39,7 @@ export const VT_HEALTH = {
 /* one-off holidays the Act does not list — = specs/vt_engine_rules.json periods.extraHolidays (verify-vt-health checks) */
 export const VT_EXTRA_HOLIDAYS = ['2026-11-04'];
 export const VT_TRIM_KEY = 'kv:vt-trim-log';
-const KIND_LABEL = { bi_fitted: 'BI Active Fitted', sched_missed: 'Scheduled & Missed' };
+const KIND_LABEL = { bi_fitted: 'BI Active Fitted', sched_missed: 'Scheduled & Missed', bi_inactive: 'BI Inactive' };
 
 /* @mirror:sa-holidays start — identical in nicks_code/index.html and agent/index.html; verify-public-holidays.mjs fails on any difference */
 /* SA PUBLIC HOLIDAYS, COMPUTED (Public Holidays Act 36 of 1994): the ten fixed dates, Good
@@ -168,7 +168,10 @@ export function evaluateVtHealth(t) {
 
   /* 2 · a working day passed with no file of a kind (only once that kind has ever been loaded) */
   const late = [];
-  for (const kind of Object.keys(KIND_LABEL)) {
+  /* spec 087: the daily pair is BI Active + BI Inactive once one BI Inactive has been loaded; the floor no longer sends
+     Scheduled & Missed, and an alert about it could never clear */
+  const daily = ['bi_fitted', committed.some((u) => u.kind === 'bi_inactive') ? 'bi_inactive' : 'sched_missed'];
+  for (const kind of daily) {
     const days = committed.filter((u) => u.kind === kind).map((u) => String(u.extract_on || '').slice(0, 10)).filter(Boolean).sort();
     if (!days.length) continue;
     const miss = overdueDays(days[days.length - 1], now, t.extraHolidays || VT_EXTRA_HOLIDAYS);

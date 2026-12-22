@@ -298,7 +298,7 @@ try {
     return { vas: vas.map((c) => c.dataset.slot), vt: vt.map((c) => c.dataset.vtslot + ':' + c.querySelector('b').innerText) };
   }, null, { timeout: 30000 })).jsonValue();
   ok(slots.vas.join(',') === 'bi,attendance,evals,roster,inactive,vici,board,opencasesLM,closedcases,referrals', 'the ten VAS slot cards are unchanged, in order', slots.vas.join(','));
-  ok(slots.vt.join(' | ') === 'vtBiFitted:VT · BI Active Fitted | vtSchedMissed:VT · Scheduled & Missed | vtSchedulers:VT · Schedulers Data', 'the three VT slots, in their own group, with Schedulers Data in place of the retired opening book', slots.vt.join(' | '));
+  ok(slots.vt.join(' | ') === 'vtBiFitted:VT · BI Active | vtBiInactive:VT · BI Inactive | vtSchedulers:VT · Schedulers Data', 'the three VT slots, in their own group: BI Active, BI Inactive, Schedulers Data (spec 087)', slots.vt.join(' | '));
   ok(!/Opening book \(once\)/.test(await page.evaluate(() => document.getElementById('view').innerText)), 'the retired Opening book slot is gone from the station');
   await dismiss(); resetWorker();
   const r10 = await drop('BI Active Fitted 091126.xlsx', BI1, 'bi');

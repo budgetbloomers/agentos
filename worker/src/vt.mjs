@@ -9,7 +9,7 @@
  *   POST /api/vt/book   {p_from, p_also}     → vt_book(p_from, p_also)       the station's merge read (≤ 256 KB body ≈ 20k
  *                                                                             case numbers; the station chunks above ~15k)
  *   POST /api/vt/upload/begin                → vt_upload_begin(…, p_user)    a LIVE upload of the same bytes → 409 busy
- *        (spec 072 B4: the kinds are 'bi_fitted', 'sched_missed' and 'schedulers_data' - the master VT report's own
+ *        (the kinds are 'bi_fitted', 'bi_inactive' (spec 087), 'sched_missed' and 'schedulers_data' (spec 072 B4) - the master VT report's own
  *         sheet, which replaced the retired 'opening_book'. The Worker CARRIES the kind and never reads it: the body
  *         IS the SQL function's arguments and migration-073's CHECK is the one place the legal kinds are written
  *         down. So this module needed no change for the new upload: no new route, no new auth rule, no new cap.)
@@ -90,7 +90,7 @@ const STEPS = new Set(['begin', 'stage', 'commit', 'abandon']);
 const json = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } });
 const NO_UPLOAD = () => json({ error: 'Not permitted — this needs Upload Station access.' }, 403);
 const NO_VT_READ = () => json({ error: 'Not permitted — this needs a Vehicle Tracking page in VAS Analytics.' }, 403);
-const REFUSALS = /^(stage_incomplete|not_staging|batch_too_large|unknown_upload|rows_not_array|not_owner|upload_too_large|too_many_uploads|bad_extract_on|bad_cycle_key|bad_date|bad_file_name|bad_user|duplicate_case|duplicate_event|bad_receipt|commit_too_large|bad_cancel)\b/;
+const REFUSALS = /^(stage_incomplete|not_staging|batch_too_large|unknown_upload|rows_not_array|not_owner|upload_too_large|too_many_uploads|bad_extract_on|bad_cycle_key|bad_date|bad_file_name|bad_user|duplicate_case|duplicate_event|bad_receipt|commit_too_large|bad_cancel|bad_status)\b/;
 
 /* what PostgREST answered for a failed function call → a status and a short reason the station can show */
 function refusal(step, status, text) {
@@ -98,7 +98,7 @@ function refusal(step, status, text) {
   if (/version_conflict/.test(msg)) return json({ error: 'version_conflict' }, 409);
   /* spec 072 U-1: the same guard now covers the Schedulers Data file (kind 'schedulers_data'), which replaced the
      retired opening book. The database keeps the error NAME so nothing has to learn a new code; only the words moved. */
-  if (/opening_book_before_first_day/.test(msg)) return json({ error: 'Load the Schedulers Data file after the first day\'s two files (BI Active Fitted and Scheduled & Missed): it only dates cases already in the book.' }, 409);
+  if (/opening_book_before_first_day/.test(msg)) return json({ error: 'Load the first day\'s BI Active file before this one: Schedulers Data and BI Inactive work on the case book it opens, and that book is still empty.' }, 409);
   const code = (REFUSALS.exec(msg) || [])[1];
   if (code) return json({ error: code, detail: msg.slice(0, 200) }, 409);
   const ck = /violates check constraint "(\w{1,80})"/.exec(msg);

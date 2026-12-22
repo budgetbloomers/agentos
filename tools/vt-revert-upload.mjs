@@ -55,10 +55,12 @@ export async function replay(earlier, rosterFor) {
     const { receipt, buf } = earlier[i];
     const aoaAll = ST.workbookAoa(buf, XLSX), found = ST.kindOfSheets(aoaAll, null);
     if (!found) throw new Error('upload #' + receipt.id + ': the file is not a Vehicle Tracking file');
+    if (receipt.kind === 'bi_inactive') found.kind = 'vtBiInactive';          // same columns as BI Active: the receipt says which (spec 087)
     const parsed = ST.parseFor(found.kind, aoaAll[found.sheet] || []);
     const cyc = E.periods.cycleByKey(receipt.cycle_key);
     const rv = await rosterFor(cyc.to), roster = Array.isArray(rv) ? rv : ST.rosterFromRpc(rv);   // vt_roster_at's answer, or a roster already parsed (the suite)
-    const receiptsSoFar = found.kind === 'vtSchedulers' ? null : earlier.slice(0, i).map((x) => x.receipt);
+    /* a Schedulers Data loaded before spec 087 placed no sale; its receipt says so, and the replay must not either */
+    const receiptsSoFar = found.kind === 'vtSchedulers' && !(receipt.counts && 'statusApplied' in receipt.counts) ? null : earlier.slice(0, i).map((x) => x.receipt);
     const plan = ST.planCommit(book, parsed, { extractOn: receipt.extract_on, roster, warnings: [], quietAck: !!receipt.quiet_day_ack, receipts: receiptsSoFar });
     for (const r of plan.cases) lastBy[String(r.case_number)] = receipt.id;
     book = plan.merged.book;

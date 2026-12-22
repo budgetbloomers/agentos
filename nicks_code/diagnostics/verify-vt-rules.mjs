@@ -95,7 +95,7 @@ console.log('\n== 2b. vt-1.4 (spec 072): the dashboard keys, and the rating left
   ok('columns.schedulers never takes the Hrs Ahead or Channel formula columns, and discards Customer Contact (col G)',
     V.columns.schedulers.hrsAhead == null && V.columns.schedulers.channel == null && V.columns.schedulers.discard.includes('G') && V.columns.schedulers.discard.includes('L') && V.columns.schedulers.discard.includes('R'));
   ok('columns.discardAll names Customer Contact explicitly (F0-22)', /Customer Contact/i.test(V.columns.discardAll));
-  ok('the Schedulers Data Result is never applied', V.columns.schedulers.resultIsNeverApplied === true && V.disagree.resultApplied === false);
+  ok('the Schedulers Data Result places only Scheduled, Missed or Cancelled; a typed Fitted, or one against BI, is never applied (spec 087)', V.columns.schedulers.resultFittedIsNeverApplied === true && JSON.stringify(V.columns.schedulers.resultAppliesTo) === '["scheduled","missed","cancelled"]' && V.disagree.resultApplied === false);
   ok('four channels, every campaign maps to one of them, unmapped falls to other', JSON.stringify(V.channels.keys) === JSON.stringify(['lead_gen', 'referral', 'predictive', 'other']) &&
     Object.values(V.channels.campaignMap).every(c => V.channels.keys.includes(c)) && V.channels.unmapped === 'other');
   ok('the Sales Review labels Lead Gen as Digital, and Panimax is a roll-up of referral + predictive, never a key',

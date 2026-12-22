@@ -544,7 +544,7 @@ function breakdownHtml(D) {
     body: strip, figuresLabel: N(D.breakdown.length) + ' channels and the total, with each one\'s target, achievement and change',
     figures: table(sp.cols, sp.rows),
     notes: ['Totals are the engine\'s own: ' + esc(D.breakdownTotals.words) + ' — never a mean of the rows on screen.',
-      'Cancelled is <b>derived</b>: no upload carries a cancellation, so a Scheduled or Missed sale in neither file of a day with both files in counts as cancelled from that day, and a contract the BI file shows deactivated counts as cancelled too. A cancelled sale stays in Sales and is not fitted.',
+      'Cancelled comes from the <b>BI Inactive</b> file (a contract that was deactivated) and from <b>Schedulers Data</b> (a sale the schedulers mark Cancelled). Before the first BI Inactive file it was <b>derived</b>: a Scheduled or Missed sale in neither daily file of a day with both files in. A cancelled sale stays in Sales and is not fitted.',
       'The outcome-mix bar carries no numbers of its own — the row\'s cells are the figures.'] });
 }
 
@@ -963,7 +963,7 @@ function render() {
   if (!ready()) return headHtml(null) + '<div class="card vt-loading"><div class="empty"><div class="big">Reading the Vehicle Tracking book…</div>The case book and the Agent List for this business month are loading.</div></div>';
   var committed = C.receipts.filter(function (u) { return u.state === 'committed'; }).length;
   if (!Object.keys(C.book.cases).length && !committed) return headHtml(null) + '<div class="card vt-empty"><div class="empty"><div class="big">No Vehicle Tracking uploads yet</div>'
-    + 'Load the day\'s <b>BI Active Fitted</b> and <b>Scheduled &amp; Missed</b> exports in the Upload Station and this page fills in. No master workbook is needed: Campaign and fitted GWP are derived from these two files, and the scheduler and referring agent come from the Scheduled &amp; Missed export once it carries its <b>Scheduled By</b> and <b>Referring Agent</b> columns. A <b>Schedulers Data</b> upload stays possible as an override.'
+    + 'Load the day\'s <b>BI Active</b>, <b>BI Inactive</b> and <b>Schedulers Data</b> files in the Upload Station and this page fills in. BI Active brings the fitted sales, BI Inactive the cancellations, and Schedulers Data the scheduler, the GWP, the sale date and the sales that are not fitted yet.'
     + (typeof root.tabAllowed !== 'function' || root.tabAllowed('data') ? '<p style="margin:12px 0 0"><button class="btn small primary" onclick="go(\'data\')">Open the Upload Station</button></p>' : '') + '</div></div>';
   var D = model();
   /* "no figures yet" is NO SALE IN THIS VIEW AT ALL — read off the model (no sale, so no week), never a screen of

@@ -55,6 +55,14 @@ export const smFile = (lines, footer = true) => [SM_HDR, ...lines.map(smLine), .
 export const schFile = (lines, blanks = 2) => [SCH_HDR, ...lines.map(schLine),
   ...Array.from({ length: blanks }, () => new Array(18).fill(null).map((v, i) => (i === 11 || i === 17 ? '' : null)))];
 export const openFile = schFile;
+/* BI Inactive (spec 087): the BI Active columns, every row Inactive. layout 'old' = the export of April-August 2026, which
+   carries "Marketing Type " after Contract Number and no first "Unit Type", so the columns in between sit one place along. */
+export function biInactiveFile(lines, { layout = 'new', footer = true } = {}) {
+  const rows = [BI_HDR.slice(), ...lines.map((o) => { const r = biLine(o), s = o.status || 'Inactive';
+    r[1] = s; r[17] = s === 'Active' ? 'Yes' : 'No'; r[15] = o.deact ? serial(o.deact) : null; return r; })];
+  const old = (r, i) => { const unit = i ? r[24] : 'Marketing Type ', x = r.slice(0, 24).concat(r.slice(25)); x.splice(9, 0, unit); return x; };
+  return [...(layout === 'old' ? rows.map(old) : rows), ...(footer ? [['Applied filters:\nContract Status is Inactive']] : [])];
+}
 
 /* A VAS Power BI Active Cases export: the money source. Shares Account Number / Charge Amount / Contract Create Date with
    BI Active Fitted, carries none of the VT-only columns. */

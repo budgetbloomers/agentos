@@ -24,14 +24,16 @@ var API = 'https://chatterbox-agentos-api.chatterbox-agentos.workers.dev';
 var STAGE_ROWS = 1000;                 // rows per stage call (plan DB-3)
 var STAGE_BYTES = 480 * 1024;          // and under the Worker's 512 KB stage cap, with headroom
 var MAX_TRIES = 3;                     // FR-008: a conflict re-reads, re-merges and retries up to 3 times
-/* THE THREE VT SLOTS (spec 072 U-2). 'VT · Schedulers Data' REPLACED 'VT · Opening book (once)': the same sheet of the
+/* THE THREE VT SLOTS (spec 087, owner 2026-12-22): BI Active, BI Inactive, Schedulers Data. Scheduled & Missed has no card
+   any more; one that is dropped still loads. Before that (spec 072 U-2): 'VT · Schedulers Data' REPLACED 'VT · Opening book (once)': the same sheet of the
    same master report, now read for the three facts the daily exports do not carry (Scheduler, GWP, true sale date)
    instead of the sale date alone, and re-uploadable instead of once-only. The old DB kind 'opening_book' is still legal
    in the database and still names itself on the receipts already stored (KIND below) - nothing historical stops reading. */
-var DB_KIND = { vtBiFitted: 'bi_fitted', vtSchedMissed: 'sched_missed', vtSchedulers: 'schedulers_data' };
-var LABEL = { vtBiFitted: 'VT · BI Active Fitted', vtSchedMissed: 'VT · Scheduled & Missed', vtSchedulers: 'VT · Schedulers Data' };
-var REFUSE_DATING_FIRST = 'Load the Schedulers Data file after the first day\'s two files (BI Active Fitted and Scheduled & Missed). '
-  + 'It only adds the scheduler, the GWP and the sale date to cases that are already in the book, so on an empty book it has nothing to date.';
+var DB_KIND = { vtBiFitted: 'bi_fitted', vtSchedMissed: 'sched_missed', vtSchedulers: 'schedulers_data', vtBiInactive: 'bi_inactive' };
+var LABEL = { vtBiFitted: 'VT · BI Active Fitted', vtBiInactive: 'VT · BI Inactive', vtSchedMissed: 'VT · Scheduled & Missed', vtSchedulers: 'VT · Schedulers Data' };
+var CARD = { vtBiFitted: 'VT · BI Active' };   // what the card is called where that differs from the receipt's label
+var REFUSE_DATING_FIRST = 'Load the Schedulers Data file after the first day\'s BI Active file. It works on the case book BI Active opens, and that book is still empty.';
+var REFUSE_INACTIVE_FIRST = 'Load a BI Active file before the first BI Inactive file. BI Inactive cancels sales that are in the case book, and that book is still empty.';
 /* the retired slot\'s name still answers, for anything that already asked for it */
 var REFUSE_OPENING_FIRST = REFUSE_DATING_FIRST;
 
@@ -128,7 +130,7 @@ function workbookAoa(buf, XLSX) {
   wb.SheetNames.forEach(function (n) { out[n] = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null, blankrows: false }); });
   return out;
 }
-function parseFor(kind, aoa) { var eng = E(); return kind === 'vtBiFitted' ? eng.parseBi(aoa) : kind === 'vtSchedMissed' ? eng.parseSm(aoa) : eng.parseSchedulers(aoa); }
+function parseFor(kind, aoa) { var eng = E(); return kind === 'vtBiFitted' ? eng.parseBi(aoa) : kind === 'vtBiInactive' ? eng.parseBiInactive(aoa) : kind === 'vtSchedMissed' ? eng.parseSm(aoa) : eng.parseSchedulers(aoa); }
 /* the case count the thin-pull guard compares with (FR-006): BI = the last BI of the same business month; S&M = the
    last S&M; Schedulers Data = the last Schedulers Data file, whichever month it was loaded in (the sheet is the whole
    history, so its case count only ever grows - a sudden short file is a bad export, spec 072 U-6). */
@@ -142,6 +144,21 @@ function prevMonthCountFor(cycleKey, receipts) {
   var hit = (receipts || []).filter(function (u) { return u.state === 'committed' && u.kind === DB_KIND.vtBiFitted && u.cycle_key && u.cycle_key < cycleKey; })
     .sort(function (a, b) { return String(b.cycle_key).localeCompare(String(a.cycle_key)) || String(b.extract_on).localeCompare(String(a.extract_on)) || (b.id - a.id); })[0];
   return hit && hit.counts && hit.counts.cases != null ? hit.counts.cases : null;
+}
+/* the newest committed file day of one kind, or null */
+function newestDay(kind, receipts) {
+  return (receipts || []).reduce(function (d, u) { return u.state === 'committed' && u.kind === DB_KIND[kind] && (!d || u.extract_on > d) ? u.extract_on : d; }, null);
+}
+/* THE FILE'S DAY (spec 087 R7), and in words where it came from. A Schedulers Data sheet only grows, so one with at least
+   as many cases as the last is not older than it, whatever its newest sale day says: it then takes the day it was saved. */
+function dayFor(kind, name, parsed, today, saved, receipts) {
+  var eng = E(), ex = eng.fileDay(name, parsed.through, today, saved);
+  if (kind === 'vtSchedulers' && ex.from === 'contents' && (newestDay(kind, receipts) || '') > ex.date
+    && Object.keys(parsed.cases).length >= (lastCountFor(kind, null, receipts) || 0)) ex = eng.fileDay(name, null, today, saved);
+  ex.words = { name: null, contents: 'extract date ' + ex.date + ' taken from the newest day inside the file: the file name carries no ddmmyy date',
+    saved: 'extract date ' + ex.date + ' taken from the day the file was saved on this computer: the file name carries no ddmmyy date',
+    today: 'extract date assumed (' + ex.date + '): the file name carries no ddmmyy date' }[ex.from];
+  return ex;
 }
 /* one merge, turned into what the Worker carries: stage rows (PII-free by construction) and the commit's arguments */
 function planCommit(book, parsed, ctx) {
@@ -168,6 +185,8 @@ function receiptLines(r) {
     lines.push('Sale dates re-stated: ' + num(c.changed === 0 ? 0 : (rd.from_first_seen || 0) + (rd.from_unknown || 0) + (rd.from_opening_book || 0))
       + ' (from the upload day ' + num(rd.from_first_seen || 0) + ' · from go-live, undated ' + num(rd.from_unknown || 0)
       + ' · from the retired opening book ' + num(rd.from_opening_book || 0) + ') · unchanged ' + num(rd.unchanged || 0));
+    if (c.statusApplied) lines.push('Sales added that no daily file carries: ' + num(c['new']) + ' · to Scheduled ' + num(c.toScheduled) + ' · to Missed ' + num(c.toMissed)
+      + ' · to Cancelled ' + num(c.toCancelled) + ' (the schedulers\' Result)' + (c.reappeared ? ' · back from Cancelled ' + num(c.reappeared) : ''));
     lines.push('Schedulers set: ' + num(c.schedulersSet) + ' · GWP set: ' + num(c.gwpSet) + ' · referrers set: ' + num(c.referrersSet));
     var ds = r.disagree || {}, byd = ds.byDirection || {};
     lines.push('Where this sheet disagrees with the daily exports: ' + num(ds.total || 0) + ' case' + ((ds.total || 0) === 1 ? '' : 's')
@@ -178,7 +197,13 @@ function receiptLines(r) {
     var us = r.unmatchedSchedulers || [];
     lines.push('Schedulers not on the Agent List: ' + (us.length ? us.map(function (u) { return u.name + ' (' + u.cases + ')'; }).join(', ') + ' — counted under the name as typed, never guessed' : 'none'));
     lines.push('Cases named here that are not in the book yet: ' + num(c.notInBook) + ' — counted, never invented.');
-    lines.push('NOT changed by this file: no status (Fitted / Scheduled / Missed / Cancelled stays as the daily exports decided), no VAS figure, no agent score.');
+    if (c.statusApplied) lines.push('NOT changed by this file: no status that BI Active or BI Inactive decided, no VAS figure. A sale typed Fitted waits for BI Active (' + num(c.waitingForBi) + ' waiting).');
+    else lines.push('NOT changed by this file: no status (Fitted / Scheduled / Missed / Cancelled stays as the daily exports decided), no VAS figure, no agent score.');
+  } else if (r.kind === 'vtBiInactive') {
+    lines.push('VT lines ' + num(c.vtLines) + ' of ' + num(c.rows) + ' rows · cases ' + num(c.cases) + (c.cases ? '' : ' — No Vehicle Tracking contract is cancelled in this file, which is a normal day'));
+    lines.push('Now Cancelled: ' + num(c.toCancelled) + ' (each on the day its contract was deactivated) · already Cancelled ' + num(c.alreadyCancelled));
+    lines.push('Left alone: ' + num(c.stillActive) + ' still in a BI Active file of that day or later · ' + num(c.partlyActive) + ' with another contract still active · '
+      + num(c.notInBook) + ' not in the book (this file never adds a sale)');
   } else {
     lines.push((r.kind === 'vtBiFitted' ? 'VT lines ' + num(c.vtLines) + ' of ' + num(c.rows) + ' rows' : num(c.vtLines) + ' rows') + ' · cases ' + num(c.cases)
       + (c.skippedFooter || c.skippedBlank ? ' · skipped ' + num((c.skippedFooter || 0) + (c.skippedBlank || 0)) + ' footer/blank rows' : ''));
@@ -228,6 +253,7 @@ var WORDS = {
   bad_cancel: 'This upload would have marked sales cancelled for a day that is not complete on the server (its other file is missing, or a newer day is already complete). Nothing was saved — drop the file again.',
   too_many_uploads: 'Too many Vehicle Tracking uploads are being loaded at the same time. Wait for the others to finish, then drop this file again.',
   upload_too_large: 'This file carries more rows than one upload may hold. Export a smaller date range and load it in parts.',
+  bad_status: 'This file may not give a sale the status it was sent with, so nothing was saved. Refresh the page and drop the file again.',
   commit_too_large: 'This upload changes more cases than one save may carry. Export a smaller date range and load it in parts.',
   batch_too_large: 'A part of this upload was larger than the server takes in one call. Drop the file again.',
   stage_incomplete: 'Not every part of the upload reached the server, so nothing was saved. Drop the file again.',
@@ -293,14 +319,14 @@ function showReceipt(r) {
 }
 /* the three VT cards: their own group under the VAS slots, so the VAS cards (and their layout guard) are unchanged */
 function slotsHtml() {
-  var cards = [['vtBiFitted', 'The daily BI Active export (BI Active ddmmyy.xlsx). Only the Vehicle Tracking lines are kept (Unit Type BEAME, MXV or Matrix Vision); every VAS line and every customer field stays in this browser. It never touches VAS money.'],
-    ['vtSchedMissed', 'The daily Scheduled & Missed export: open fitment bookings and missed appointments. Mobile numbers, registrations and chassis numbers are dropped before anything is sent.'],
-    ['vtSchedulers', 'The Schedulers Data sheet of the master VT report: the scheduler, the GWP and the true sale date for every case. Upload it whenever the master is updated — it may be re-uploaded as often as you like. It never changes a status: the daily exports decide those, and where the sheet disagrees the receipt says so. Load it after the first two daily files — it can only add to cases that are already in the book.']];
+  var cards = [['vtBiFitted', 'The daily BI Active export: the fitted sales. Only the Vehicle Tracking lines are kept (Unit Type BEAME, MXV or Matrix Vision); every VAS line and every customer field stays in this browser. It never touches VAS money.'],
+    ['vtBiInactive', 'The daily BI Inactive export: the cancellations. A Vehicle Tracking sale whose contract is inactive becomes Cancelled on the day the contract was deactivated. A sale that is still in BI Active is left alone, and a file with no Vehicle Tracking line is a normal day.'],
+    ['vtSchedulers', 'The Schedulers Data sheet of the master VT report: the scheduler, the GWP and the true sale date, and the sales that are not fitted yet, as Scheduled, Missed or Cancelled. Upload it whenever the master is updated, as often as you like. It never marks a sale Fitted: BI Active does that.']];
   return '<div class="card mt" id="vtStation"><div class="cardhead"><div><h3>Vehicle Tracking</h3><div class="sub">Vehicle Tracking files keep their own case book. They never change a VAS figure.</div></div></div>'
     + '<div class="slots vt-slots">' + cards.map(function (c) {
-      return '<div class="slot vtslot" data-vtslot="' + c[0] + '" tabindex="0" role="button" aria-label="Upload ' + esc(LABEL[c[0]]) + '"'
+      return '<div class="slot vtslot" data-vtslot="' + c[0] + '" tabindex="0" role="button" aria-label="Upload ' + esc(CARD[c[0]] || LABEL[c[0]]) + '"'
         + ' onclick="VTStation.pick(\'' + c[0] + '\')" ondragover="event.preventDefault()" ondrop="VTStation.drop(event,\'' + c[0] + '\')">'
-        + '<div class="shead"><b>' + esc(LABEL[c[0]]) + '</b><button type="button" class="btn small spick">Choose file</button></div>'
+        + '<div class="shead"><b>' + esc(CARD[c[0]] || LABEL[c[0]]) + '</b><button type="button" class="btn small spick">Choose file</button></div>'
         + '<div class="sdesc">' + esc(c[1]) + '</div></div>'; }).join('') + '</div></div>';
 }
 function pick(kind) { var d = doc(); if (!d) return; root.__slotExpected = kind; var fi = d.getElementById('fileInput'); if (fi) fi.click(); }
@@ -312,7 +338,6 @@ function drop(ev, kind) { ev.preventDefault(); if (typeof root.handleFiles === '
 async function ingest(name, buf, hash, expected, found, opts) {
   opts = opts || {}; var env = { fetch: opts.fetch }, eng = E(), kind = found.kind;
   var fail = function (msg, actions) { banner(msg, actions); toast(name + ': ' + msg, 'err', 20000); return false; };
-  if (expected && expected !== kind) toast('Heads up: "' + name + '" is actually ' + LABEL[kind] + ' — filed there instead', 'err', 9000);
   if (!/^[0-9a-f]{64}$/.test(String(hash || ''))) return fail('This browser could not fingerprint the file (it needs a secure https page). Nothing was sent.');
   try {
     var rec = must(await call(env, 'GET', '/api/vt/uploads?limit=60'), 'Reading the VT receipts');
@@ -333,28 +358,34 @@ async function ingest(name, buf, hash, expected, found, opts) {
       return true;
     }
     var XL = opts.XLSX || root.XLSX; if (!XL) return fail('The spreadsheet reader did not load. Refresh the page and drop the file again.');
-    var aoa = workbookAoa(buf, XL)[found.sheet] || [], parsed = parseFor(kind, aoa);
+    var aoa = workbookAoa(buf, XL)[found.sheet] || [];
+    /* BI Active and BI Inactive have the same columns: the rows say which this is, whatever card it was dropped on (R2) */
+    var which = kind === 'vtBiFitted' ? eng.biFileKind(aoa) : null;
+    if (which === 'inactive') kind = 'vtBiInactive';
+    if (expected === 'vtBiInactive' && kind === 'vtBiFitted' && which === null) return fail('This file has no rows and no filter line, so it cannot be told from a failed export. Nothing was sent. Export BI Inactive again and drop it.');
+    if (expected && expected !== kind) toast('Heads up: "' + name + '" is actually ' + LABEL[kind] + ' — filed there instead', 'err', 9000);
+    var parsed = parseFor(kind, aoa);
     if (parsed.missing && parsed.missing.length) return fail('Missing required columns: ' + parsed.missing.join(', ') + '.');
     /* spec A2: one row, one case. A repeated case number makes the whole file unusable, so nothing is sent and the
        duplicates are named - the pattern publish_agent_list() uses for a duplicate CB inside one Agent List. */
     if (parsed.duplicates && parsed.duplicates.length) return fail('This file carries ' + num(parsed.duplicates.length)
       + ' case number' + (parsed.duplicates.length === 1 ? '' : 's') + ' more than once (' + parsed.duplicates.slice(0, 5).join(', ')
       + (parsed.duplicates.length > 5 ? ', …' : '') + '). One row is one case, so nothing was sent. Fix the sheet and drop it again.');
-    /* THE EXTRACT DAY (review 2026-12-08, O2): the ddmmyy in the name; else the day the file was SAVED on this computer
+    /* THE EXTRACT DAY (review 2026-12-08, O2; spec 087 R7): the ddmmyy in the name; else the newest day inside the file (dayFor); else the day the file was SAVED on this computer
        (File.lastModified, handed over as opts.fileMs, in SAST) when that is not in the future and not over 45 days old;
        else today. "Scheduled & Missed (2).xlsx" (no date) was stamped with the upload day, so a file exported one day and
        loaded the next put its sales a day late. The receipt says which source gave the day. */
     var today = sastToday(opts.now), saved = savedDay(opts.fileMs, today);
-    var ex = eng.extractDate(name, saved || today), cyc = eng.periods.cycleOf(ex.date), nCases = Object.keys(parsed.cases).length;
-    var warnings = !ex.assumed ? [] : saved ? ['extract date ' + ex.date + ' taken from the day the file was saved on this computer: the file name carries no ddmmyy date']
-      : ['extract date assumed (' + ex.date + '): the file name carries no ddmmyy date'];
+    var ex = dayFor(kind, name, parsed, today, saved, rec.uploads), cyc = eng.periods.cycleOf(ex.date), nCases = Object.keys(parsed.cases).length;
+    var warnings = ex.words ? [ex.words] : [];
     /* (task C1, 30 Nov 2026, held a BI file not named "Fitted" and asked; RETIRED by spec 079.) SPEC 079 (owner, 2026-12-07: "make it not ask about Fitted for BI Active"). The Vehicle Tracking BI file IS the daily
        "BI Active ddmmyy.xlsx" export, so the 30 Nov question ("does not say Fitted … load it?") is gone: a BI file that
        reaches this intake was dropped on a Vehicle Tracking slot (any of them - index.html ingestText, review R1) or inside the Vehicle Tracking station, and that is the uploader's
        declaration. The VAS station still files "BI Active" as VAS money and still refuses a "Fitted" name (index.html). */
     /* spec 072 U-6: no exemption any more - the Schedulers Data file takes the thin-pull guard like the daily files
        (its case count only grows), with the same genuine-quiet-day acknowledgement button where one applies. */
-    {
+    /* BI Inactive has no such guard: it only ever cancels what it names, so a short file is a quiet day and harms nothing */
+    if (kind !== 'vtBiInactive') {
       var g = eng.guardUpload(GUARD_KIND[kind], nCases, lastCountFor(kind, cyc.key, rec.uploads), opts.quietAck,
         kind === 'vtBiFitted' ? prevMonthCountFor(cyc.key, rec.uploads) : null);   // task B5: the first BI file of a month meets the previous month's last
       if (!g.ok) {
@@ -376,9 +407,10 @@ async function ingest(name, buf, hash, expected, found, opts) {
       var book = await readBook(env, cyc.from, Object.keys(parsed.cases).map(Number));
       if (!book) continue;   // the book moved between two parts of the read: re-read (a conflict, FR-008)
       if (kind === 'vtSchedulers' && !book.openedOn) return fail(REFUSE_DATING_FIRST);
+      if (kind === 'vtBiInactive' && !book.openedOn) return fail(REFUSE_INACTIVE_FIRST);
       /* the receipts are read AFTER the book, every attempt (derived cancellation, R1): a file committed after the book read
          moves the revision, so this commit is refused and re-merged; one committed before it is in both reads */
-      var rcp = kind === 'vtSchedulers' ? null : (must(await call(env, 'GET', '/api/vt/uploads?limit=60'), 'Reading the VT receipts').uploads || []);
+      var rcp = must(await call(env, 'GET', '/api/vt/uploads?limit=60'), 'Reading the VT receipts').uploads || [];
       var plan = planCommit(book, parsed, { extractOn: ex.date, roster: roster, warnings: warnings, quietAck: opts.quietAck, receipts: rcp });
       /* p_user is never sent (review fix 6): the Worker appends the session's own username to every write */
       var br = await call(env, 'POST', '/api/vt/upload/begin', { p_sha256: hash, p_kind: DB_KIND[kind], p_file_name: String(name).slice(0, 300), p_extract_on: ex.date, p_cycle_key: cyc.key });
@@ -403,7 +435,7 @@ async function ingest(name, buf, hash, expected, found, opts) {
         disagree: plan.merged.disagree, unmatchedSchedulers: plan.merged.unmatchedSchedulers, cycles: plan.merged.cycles };
       banner(null); showReceipt(r);
       toast(LABEL[kind] + ' loaded: ' + num(plan.merged.counts.cases) + ' cases, ' + num(plan.events.length) + ' status changes'
-        + (plan.merged.counts.cancelledDropped ? ' (' + num(plan.merged.counts.cancelledDropped) + ' cancelled: in neither file of the day)' : '') + ' · VAS money unchanged', '', 9000);
+        + (plan.merged.counts.cancelledDropped ? ' (' + num(plan.merged.counts.cancelledDropped) + ' cancelled: in neither file of the day)' : plan.merged.counts.toCancelled ? ' (' + num(plan.merged.counts.toCancelled) + ' cancelled)' : '') + ' · VAS money unchanged', '', 9000);
       root.__vtBook = plan.merged.book; root.__vtRoster = roster;
       if (root.VTPages && typeof root.VTPages.adopt === 'function') { try { root.VTPages.adopt(r, plan.merged.book, roster); } catch (e) { /* the pages re-read the book on their next open */ } }
       /* the VT Report takes the same hand-over (spec 072 Phase C note → D5): an upload refreshes the dashboard
@@ -419,7 +451,7 @@ async function ingest(name, buf, hash, expected, found, opts) {
 }
 function retryQuiet() { return root.__vtQuietRetry ? root.__vtQuietRetry() : null; }
 
-return { API: API, LABEL: LABEL, DB_KIND: DB_KIND, GUARD_KIND: GUARD_KIND, REFUSE_DATING_FIRST: REFUSE_DATING_FIRST, REFUSE_OPENING_FIRST: REFUSE_OPENING_FIRST,
+return { API: API, LABEL: LABEL, DB_KIND: DB_KIND, GUARD_KIND: GUARD_KIND, REFUSE_DATING_FIRST: REFUSE_DATING_FIRST, REFUSE_INACTIVE_FIRST: REFUSE_INACTIVE_FIRST, dayFor: dayFor, REFUSE_OPENING_FIRST: REFUSE_OPENING_FIRST,
   caseRowToDb: caseRowToDb, eventToDb: eventToDb, batches: batches, rosterFromRpc: rosterFromRpc, rosterFromPulse: rosterFromPulse,
   headerOf: headerOf, kindOfSheets: kindOfSheets, workbookAoa: workbookAoa, parseFor: parseFor, lastCountFor: lastCountFor, planCommit: planCommit,
   receiptLines: receiptLines, slotsHtml: slotsHtml, pick: pick, drop: drop, ingest: ingest, retryQuiet: retryQuiet, call: call, must: must, afterCommit: null, prevMonthCountFor: prevMonthCountFor,
@@ -809,7 +841,7 @@ function statesHtml(M) {
     'A scheduler makes no sales of their own, so their sales columns stay empty and Fitment Rate, Target Achievement and Conversion are not measured for them. Their commission is paid on the cases the Schedulers Data file names them on. The Hrs Ahead table is the scheduling-speed view.', 'info'));
   /* 25 Nov 2026: this was the ONE block on the page that sat outside a card - bare full-bleed text between two
      carded warnings, which is what "the format is all off" looked like next to everything around it. */
-  out.push('<div class="card vt-note"><p class="note vt-cancel-note" style="margin:0;max-width:none">Cancelled includes sales that dropped out of both daily files: a Scheduled or Missed sale that is in neither the BI Active Fitted nor the Scheduled & Missed file of a day with both files in counts as Cancelled from that day (no file says "cancelled", so this is inferred), and a contract the BI file shows as deactivated. A cancelled sale stays in Sales, is no longer Scheduled or Missed, and comes back if a later file carries it; it is not fitted, so it lowers the agent\'s Fitment Rate (the one place the rating counts it). Cancellation % = cancelled ÷ sales, beside the ' + fmtCell('p', (((M.budgets || {}).cancelled) || {})['*']) + ' budget. Fitted value is the Charge Amount × VAT, not the bundle price.</p></div>');
+  out.push('<div class="card vt-note"><p class="note vt-cancel-note" style="margin:0;max-width:none">Cancelled comes from the BI Inactive file (a contract that was deactivated, on that day) and from Schedulers Data (a sale the schedulers mark Cancelled). For days before the first BI Inactive file, Cancelled includes sales that dropped out of both daily files: a Scheduled or Missed sale that is in neither the BI Active Fitted nor the Scheduled & Missed file of a day with both files in counts as Cancelled from that day (this is inferred), and a contract the BI file shows as deactivated. A cancelled sale stays in Sales, is no longer Scheduled or Missed, and comes back if a later file carries it; it is not fitted, so it lowers the agent\'s Fitment Rate (the one place the rating counts it). Cancellation % = cancelled ÷ sales, beside the ' + fmtCell('p', (((M.budgets || {}).cancelled) || {})['*']) + ' budget. Fitted value is the Charge Amount × VAT, not the bundle price.</p></div>');
   return out.join('');
 }
 function render(view) {
@@ -821,7 +853,7 @@ function render(view) {
   if (!ready()) return headHtml(view, null) + '<div class="card vt-loading"><div class="empty"><div class="big">Reading the Vehicle Tracking book…</div>The case book and the Agent List for this business month are loading.</div></div>';
   var committed = C.receipts.filter(function (u) { return u.state === 'committed'; }).length;
   if (!Object.keys(C.book.cases).length && !committed) return headHtml(view, null) + '<div class="card vt-empty"><div class="empty"><div class="big">No Vehicle Tracking uploads yet</div>'
-    + 'Load the day\'s <b>BI Active Fitted</b> and <b>Scheduled &amp; Missed</b> exports in the Upload Station; these reports build themselves from them.'
+    + 'Load the day\'s <b>BI Active</b>, <b>BI Inactive</b> and <b>Schedulers Data</b> files in the Upload Station; these reports build themselves from them.'
     + (typeof root.tabAllowed !== 'function' || root.tabAllowed('data') ? '<p style="margin:12px 0 0"><button class="btn small primary" onclick="go(\'data\')">Open the Upload Station</button></p>' : '') + '</div></div>';
   var M = model(), f = validFilters(M);
   /* E2: a staff page open on the latest business month republishes the VT digest when an upload landed after the live
@@ -879,13 +911,13 @@ function receiptsCardHtml() {
   }
   var rows = C.receipts.filter(function (u) { return u.state === 'committed'; }).slice(0, 10);
   if (!rows.length) return top + '<p class="note">' + (C.recErr ? 'The receipts could not be read.' : 'No Vehicle Tracking file has been uploaded yet.') + '</p></div>';
-  var KIND = { bi_fitted: 'BI Active Fitted', sched_missed: 'Scheduled & Missed', schedulers_data: 'Schedulers Data', opening_book: 'Opening book (retired)' };
-  var H = ['Committed', 'Kind', 'File', 'Extract date', 'Cases', 'New', 'To Fitted', 'To Missed', 'To Scheduled', 'Unmatched sellers', 'Warnings'];
+  var KIND = { bi_fitted: 'BI Active Fitted', sched_missed: 'Scheduled & Missed', bi_inactive: 'BI Inactive', schedulers_data: 'Schedulers Data', opening_book: 'Opening book (retired)' };
+  var H = ['Committed', 'Kind', 'File', 'Extract date', 'Cases', 'New', 'To Fitted', 'To Missed', 'To Scheduled', 'To Cancelled', 'Unmatched sellers', 'Warnings'];
   return top + '<div class="tablewrap"><table class="data"><thead><tr>' + H.map(function (h, i) { return '<th class="' + (i < 4 ? 'l' : '') + '">' + h + '</th>'; }).join('') + '</tr></thead><tbody>'
     + rows.map(function (u) { var c = u.counts || {};
       return '<tr><td class="l">' + esc(u.committed_at ? new Date(u.committed_at).toLocaleString('en-ZA', { timeZone: 'Africa/Johannesburg', hour12: false }).slice(0, 17) : '—')
         + '</td><td class="l">' + esc(KIND[u.kind] || u.kind) + '</td><td class="l">' + esc(u.file_name) + '</td><td class="l">' + esc(u.extract_on) + '</td>'
-        + [c.cases, c['new'], c.toFitted, c.toMissed, c.toScheduled, (u.unmatched || []).length].map(function (v) { return '<td>' + esc(fmtCell('n', v)) + '</td>'; }).join('')
+        + [c.cases, c['new'], c.toFitted, c.toMissed, c.toScheduled, c.toCancelled, (u.unmatched || []).length].map(function (v) { return '<td>' + esc(fmtCell('n', v)) + '</td>'; }).join('')
         + '<td>' + esc(fmtCell('n', (u.warnings || []).length) + (u.quiet_day_ack ? ' · quiet day' : '')) + '</td></tr>'; }).join('')
     + '</tbody></table></div></div>';
 }

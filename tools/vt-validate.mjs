@@ -23,7 +23,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const VT = require(path.join(HERE, '..', 'nicks_code', 'vt-engine.js'));
 /* spec 072 U-1/U-3: the third file is the master report's Schedulers Data sheet. The retired 'VT opening book' slot
    is named as retired wherever a stored receipt or an old habit still calls it that. */
-const KIND = { vtBiFitted: 'BI Active Fitted', vtSchedMissed: 'Scheduled & Missed', vtSchedulers: 'Schedulers Data' };
+const KIND = { vtBiFitted: 'BI Active Fitted', vtSchedMissed: 'Scheduled & Missed', vtSchedulers: 'Schedulers Data', vtBiInactive: 'BI Inactive' };
 const RETIRED = { opening_book: 'the VT opening book slot, retired by spec 072 - the same sheet is now the Schedulers Data upload' };
 const GUARD_KIND = { vtBiFitted: 'bi', vtSchedMissed: 'sm', vtSchedulers: 'schedulers' };
 
@@ -56,6 +56,7 @@ export function validateVtPackage({ files = [], agentList = null, periodEnd = nu
       f('LOW', `${file.name}: has the BI Active columns but no "Fitted" in its name — read as the VAS BI Active export, not Vehicle Tracking (the Vehicle Tracking file must keep "Fitted" in its name).`);
       continue;
     }
+    if (hit.kind === 'vtBiFitted' && VT.biFileKind(hit.aoa) === 'inactive') hit.kind = 'vtBiInactive';   // the rows decide (spec 087)
     vtFiles.add(file.name);
     const label = KIND[hit.kind];
     const ex = VT.extractDate(file.name, periodEnd);
@@ -66,13 +67,13 @@ export function validateVtPackage({ files = [], agentList = null, periodEnd = nu
       src.cases = Object.keys((p && p.cases) || {}).length; src.rows = (p && p.rows) || 0; src.skippedBlank = (p && p.skippedBlank) || 0;
       if (p.missing && p.missing.length) f('CRITICAL', `${file.name}: looks like the Schedulers Data sheet but the engine cannot find ${p.missing.join(', ')} — the sheet's column layout changed; the station will refuse it.`);
       else if (p.duplicates && p.duplicates.length) f('CRITICAL', `${file.name}: ${p.duplicates.length} case number(s) appear more than once (${p.duplicates.slice(0, 5).join(', ')}) — one row is one case, so the station refuses the whole file.`);
-      else f('MEDIUM', `${file.name}: the Schedulers Data sheet of the master VT report — ${src.cases} cases, ${src.skippedBlank} empty rows skipped. It supplies the scheduler, the GWP and the true sale date, may be re-uploaded as often as the master is updated, and NEVER changes a status (its Result column is counted as a disagreement, never applied). The station refuses it on an empty book: load it after the first day's two daily files.`);
+      else f('MEDIUM', `${file.name}: the Schedulers Data sheet of the master VT report — ${src.cases} cases, ${src.skippedBlank} empty rows skipped. It supplies the scheduler, the GWP and the true sale date, may be re-uploaded as often as the master is updated, adds the sales no daily file carries and places the open ones by its Result (Scheduled, Missed, Cancelled). It NEVER changes a status that BI Active or BI Inactive decided, and a typed Fitted is never applied. The station refuses it on an empty book: load it after the first day's BI Active file.`);
       (p.warnings || []).slice(0, 5).forEach((w) => f('MEDIUM', `${file.name}: ${typeof w === 'string' ? w : JSON.stringify(w)}`));
     } else {
-      const p = hit.kind === 'vtBiFitted' ? VT.parseBi(hit.aoa) : VT.parseSm(hit.aoa);
+      const p = hit.kind === 'vtBiFitted' ? VT.parseBi(hit.aoa) : hit.kind === 'vtBiInactive' ? VT.parseBiInactive(hit.aoa) : VT.parseSm(hit.aoa);
       src.rows = p.rows || 0; src.vtLines = p.vtLines != null ? p.vtLines : (p.lines || 0); src.cases = Object.keys(p.cases || {}).length;
       if (p.missing && p.missing.length) f('CRITICAL', `${file.name}: looks like ${label} but the engine cannot find ${p.missing.join(', ')} — the export's column layout changed; the station will refuse it.`);
-      else if (!src.cases) f('HIGH', `${file.name}: ${label} with no Vehicle Tracking lines (${src.rows} rows read) — the station refuses it ("This file has no Vehicle Tracking lines").`);
+      else if (!src.cases && hit.kind !== 'vtBiInactive') f('HIGH', `${file.name}: ${label} with no Vehicle Tracking lines (${src.rows} rows read) — the station refuses it ("This file has no Vehicle Tracking lines").`);
       (p.warnings || []).slice(0, 5).forEach((w) => f('MEDIUM', `${file.name}: ${typeof w === 'string' ? w : JSON.stringify(w)}`));
     }
     sources.push(src);
