@@ -150,10 +150,11 @@ function newestDay(kind, receipts) {
   return (receipts || []).reduce(function (d, u) { return u.state === 'committed' && u.kind === DB_KIND[kind] && (!d || u.extract_on > d) ? u.extract_on : d; }, null);
 }
 /* THE FILE'S DAY (spec 087 R7), and in words where it came from. A Schedulers Data sheet only grows, so one with at least
-   as many cases as the last is not older than it, whatever its newest sale day says: it then takes the day it was saved. */
+   as many cases as the last is not older than it, whatever its newest sale day says: it then takes the day it was saved. That also tells two sheets
+   with the same newest sale day apart; saved on the same day, the one loaded last stands. */
 function dayFor(kind, name, parsed, today, saved, receipts) {
   var eng = E(), ex = eng.fileDay(name, parsed.through, today, saved);
-  if (kind === 'vtSchedulers' && ex.from === 'contents' && (newestDay(kind, receipts) || '') > ex.date
+  if (kind === 'vtSchedulers' && ex.from === 'contents' && (newestDay(kind, receipts) || '') >= ex.date
     && Object.keys(parsed.cases).length >= (lastCountFor(kind, null, receipts) || 0)) ex = eng.fileDay(name, null, today, saved);
   ex.words = { name: null, contents: 'extract date ' + ex.date + ' taken from the newest day inside the file: the file name carries no ddmmyy date',
     saved: 'extract date ' + ex.date + ' taken from the day the file was saved on this computer: the file name carries no ddmmyy date',
@@ -340,7 +341,7 @@ async function ingest(name, buf, hash, expected, found, opts) {
   var fail = function (msg, actions) { banner(msg, actions); toast(name + ': ' + msg, 'err', 20000); return false; };
   if (!/^[0-9a-f]{64}$/.test(String(hash || ''))) return fail('This browser could not fingerprint the file (it needs a secure https page). Nothing was sent.');
   try {
-    var rec = must(await call(env, 'GET', '/api/vt/uploads?limit=60'), 'Reading the VT receipts');
+    var rec = must(await call(env, 'GET', '/api/vt/uploads?limit=100'), 'Reading the VT receipts');
     var seen = (rec.uploads || []).filter(function (u) { return u.sha256 === hash && u.state === 'committed'; })[0];
     /* A DUPLICATE IS THE COMMONEST "nothing happened" (25 Nov 2026, the owner: "I uploaded again nothing").
        The fingerprint is the file's BYTES, so renaming yesterday's export to today's date changes nothing - it is
@@ -410,7 +411,7 @@ async function ingest(name, buf, hash, expected, found, opts) {
       if (kind === 'vtBiInactive' && !book.openedOn) return fail(REFUSE_INACTIVE_FIRST);
       /* the receipts are read AFTER the book, every attempt (derived cancellation, R1): a file committed after the book read
          moves the revision, so this commit is refused and re-merged; one committed before it is in both reads */
-      var rcp = must(await call(env, 'GET', '/api/vt/uploads?limit=60'), 'Reading the VT receipts').uploads || [];
+      var rcp = must(await call(env, 'GET', '/api/vt/uploads?limit=100'), 'Reading the VT receipts').uploads || [];
       var plan = planCommit(book, parsed, { extractOn: ex.date, roster: roster, warnings: warnings, quietAck: opts.quietAck, receipts: rcp });
       /* p_user is never sent (review fix 6): the Worker appends the session's own username to every write */
       var br = await call(env, 'POST', '/api/vt/upload/begin', { p_sha256: hash, p_kind: DB_KIND[kind], p_file_name: String(name).slice(0, 300), p_extract_on: ex.date, p_cycle_key: cyc.key });

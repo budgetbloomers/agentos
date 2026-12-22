@@ -104,6 +104,23 @@ eq('a cancellation from a closed month settles in that month', m1.book.cases[908
 { const c = inOn(m1.book, '2026-12-12', [inLine({ cn: 90870011 })]).book, m = merge(c, sheet([{ cn: 90870011, sold: '2026-12-09', result: 'Scheduled' }]), '2026-12-14', [rc('schedulers_data', '2026-12-11')]);
   eq('a sale BI Inactive cancelled is not brought back by the sheet', st(m.book, 90870011), ['cancelled', 'deactivated']); }
 
+head('O · files that arrive late, twice or corrected (code review, 22 Dec)');
+{ const rowOf = (cn, sold, result) => sheet([{ cn, sold, result }]), dash = (b, on) => { const c = E.dashboard(b, ROSTER, { cycleKey: 'cycle-2026-12', asOf: on }).counts; return [c.scheduled, c.cancelled]; };
+  const c1 = inOn(biOn(E.emptyBook(), '2026-12-03', [{ cn: X, inst: '2026-12-03' }]), '2026-12-10', [inLine({ cn: X, deact: '2026-12-05' })]).book;
+  const bi = (on) => merge(c1, E.parseBi(biFile([{ cn: X }])), on, [rc('bi_inactive', '2026-12-10')]).book.cases[X].status;
+  eq('a BI Active older than the BI Inactive that cancelled the sale never makes it Fitted; one of that day or later does', [bi('2026-12-08'), bi('2026-12-10'), bi('2026-12-11')], ['cancelled', 'fitted', 'fitted']);
+  const s1 = merge(B0, rowOf(90870041, '2026-12-09', 'Scheduled'), '2026-12-22', RC1).book, late = inOn(s1, '2026-12-21', [inLine({ cn: 90870041, deact: '2026-12-15' })]).book;
+  eq('a cancellation is never dated before the sale\'s last status day, and the report counts it', [late.cases[90870041].statusOn, dash(late, '2026-12-22')], ['2026-12-22', [0, 1]]);
+  const typed = merge(B0, rowOf(90870042, '2026-12-09', 'Cancelled'), '2026-12-18', RC1).book, proven = inOn(typed, '2026-12-19', [inLine({ cn: 90870042 })]);
+  eq('BI Inactive takes over a cancellation the schedulers typed, with no second event', [st(proven.book, 90870042), proven.events.length], [['cancelled', 'deactivated'], 0]);
+  eq('so a later sheet cannot undo it', st(merge(proven.book, rowOf(90870042, '2026-12-09', 'Scheduled'), '2026-12-22', RC1).book, 90870042), ['cancelled', 'deactivated']);
+  let b = merge(B0, rowOf(90870043, '2026-12-09', 'Scheduled'), '2026-12-18', RC1).book;
+  for (const r of ['Cancelled', 'Scheduled']) b = merge(b, rowOf(90870043, '2026-12-09', r), '2026-12-19', RC1).book;
+  b.events.sort((x, y) => x.caseNumber.localeCompare(y.caseNumber) || x.onDate.localeCompare(y.onDate) || x.to.localeCompare(y.to));   // the order vt_book returns
+  eq('a sheet corrected on the same day: the report shows the corrected status', [st(b, 90870043), dash(b, '2026-12-19')], [['scheduled', null], [1, 0]]);
+  const day = (saved) => ST.dayFor('vtSchedulers', 'sheet.xlsx', sheet(S1), '2026-12-15', saved, [{ ...rc('schedulers_data', '2026-12-10'), id: 1, counts: { cases: 6 } }]).date;
+  eq('two sheets with the same newest sale day are told apart by the day they were saved', [day('2026-12-14'), day('2026-12-10')], ['2026-12-14', '2026-12-10']); }
+
 head('D · the file day');
 { const day = (aoa, name, today, saved) => E.fileDay(name, E.parseBi(aoa).through, today, saved);
   const f = biFile([{ cn: X, inst: '2026-12-13' }, { cn: Y, unit: 'NOTVT', inst: '2026-12-14' }]);

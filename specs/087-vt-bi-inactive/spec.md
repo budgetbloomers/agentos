@@ -1,6 +1,6 @@
 # Spec 087: Vehicle Tracking takes three files, and BI Inactive brings the cancellations
 
-**Status:** BUILDING 2026-12-22 · **Module:** Vehicle Tracking only (`nicks_code/vt-engine.js` decides, `vt-pages.js` takes the files)
+**Status:** BUILT and reviewed 2026-12-22, not applied or deployed · **Module:** Vehicle Tracking only (`nicks_code/vt-engine.js` decides, `vt-pages.js` takes the files)
 **Supersedes:** the paused `078-vt-two-file-station` draft (7 Dec), whose one owner answer is kept: "Schedulers Data adds them".
 
 ## The request, sharpened
@@ -40,9 +40,9 @@
   - It stays as it is, and is counted, when BI Active carried it on that day or later.
   - A case not in the book is counted and left alone: this file never adds a sale.
   - It changes nothing but the status: not the fitment date, price, seller or last-seen day.
-- **R4 Coming back.** A later BI Active that carries the case makes it Fitted again. A BI Active older than the cancellation does not.
+- **R4 Coming back.** A later BI Active that carries the case makes it Fitted again. A BI Active older than the cancellation, or than the newest BI Inactive, does not. A sale typed or inferred Cancelled that BI Inactive also names is proven, so no later sheet brings it back.
 - **R5 Schedulers Data adds the unfitted sales** (owner, 7 Dec). A case not in the book is added with its sale date, seller, appointment and Result, unless the Result is Fitted: that one is counted and left out until BI Active carries it. A sale of a closed business month is added only once that month's final BI Active is loaded; without its fitted sales the month's Fitment Rate would fall for want of a file (rehearsal on the live book: November 63% to 52%). An open case takes Result Scheduled, Missed or Cancelled (`reported`). A Fitted or deactivated case is never moved by the sheet, and a typed "Fitted" is never applied: BI Active decides fitments, and fitments pay commission.
-- **R6 Only the newest sheet decides a status.** An older sheet loaded late still dates and names, and moves nothing. Without the receipts there is no proof, so the merge behaves exactly as before (old uploads replay identically).
+- **R6 Only the newest sheet decides a status.** An older sheet loaded late still dates and names, and moves nothing. Of two sheets saved on the same day, the one loaded last stands, so a correction works. Without the receipts there is no proof, so the merge behaves exactly as before (old uploads replay identically).
 - **R7 File day.** Date in the name; else the newest day inside the file when it is in the same business month as the day it was saved; else the saved day; else today. The receipt says which.
 - **R8 Health and gaps.** Once a BI Inactive has been loaded, the watched files are BI Active and BI Inactive. Until then the old pair stands.
 - **R9 Database (migration-077).** Kind `bi_inactive`; reason `reported`; each reason accepted only from the kind that can prove it; `bi_inactive` never opens the book. `vt_dialled_leads` gives identical answers, reads only the months asked for, cleans each agent code once and remembers a window closed for a week, for a day at a time (a newer one may still be waiting for dialler files). An upload that added sales can still be reverted. The never-used `vt_case_events_on_idx` goes.

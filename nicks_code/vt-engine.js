@@ -1114,7 +1114,7 @@ function applyObs(prev, o, kind, ext, rel, ctx) {
   if (row.cancelReason === undefined) row.cancelReason = null;
   var obsDeact = kind === 'bi' && !!o.deactivated;
   var obsStatus = obsDeact ? 'cancelled' : kind === 'bi' ? R.status.fromBi : o.status, wins = rel === 'new' || rel === 'newer' || rel === 'same';
-  var st = nextStatus(row, obsStatus, obsDeact, kind, ext, rel), next = st.status;
+  var st = nextStatus(row, obsStatus, obsDeact, kind, ext, rel, ctx.inactiveOn), next = st.status;
   var set = function (k, v, overwrite) { if (v != null && (overwrite || row[k] == null)) row[k] = v; };
   if (kind === 'bi') { set('fittedOn', o.fittedOn, wins); set('chargeEx', o.chargeEx, wins); set('bundle', o.bundle, false); }
   else { set('apptOn', o.apptOn, wins); set('smAttempt', o.attempt, wins); set('bundle', o.bundle, wins); }
@@ -1153,14 +1153,14 @@ function applyObs(prev, o, kind, ext, rel, ctx) {
    Fitted > Missed > Scheduled. Newer extract: decides between Missed and Scheduled; Fitted is terminal except to an explicit
    deactivation. A case cancelled because it DROPPED out of both files returns to whatever a file of its cancellation day or
    later says (a late file for an earlier day never un-cancels it). A DEACTIVATED case returns only on a newer BI row that is
-   Active again, of its cancellation day or later — a Scheduled & Missed booking cannot reactivate a contract. A case the
+   Active again, of its cancellation day or later and not older than the newest BI Inactive (spec 087) — a Scheduled & Missed booking cannot reactivate a contract. A case the
    schedulers REPORTED cancelled (spec 087) is Fitted as soon as BI Active carries it. An older extract never changes a status. */
-function nextStatus(row, obs, obsDeact, kind, ext, rel) {
+function nextStatus(row, obs, obsDeact, kind, ext, rel, inactiveOn) {
   var prev = row.status, why = row.cancelReason || null, out = function (s) { return { status: s, reason: s === 'cancelled' ? 'deactivated' : null }; };
   if (rel === 'new') return out(obs);
   if (prev === 'cancelled' && why === 'reported' && kind === 'bi') return rel === 'older' ? { status: prev, reason: why } : out(obs);
   if (prev === 'cancelled' && why !== 'deactivated') return ext >= row.statusOn ? out(obs) : { status: prev, reason: why };
-  if (prev === 'cancelled') return kind === 'bi' && !obsDeact && rel === 'newer' && ext >= row.statusOn ? out(R.status.fromBi) : { status: prev, reason: why };
+  if (prev === 'cancelled') return kind === 'bi' && !obsDeact && rel === 'newer' && ext >= row.statusOn && !(inactiveOn && ext < inactiveOn) ? out(R.status.fromBi) : { status: prev, reason: why };
   if (R.status.terminal.indexOf(prev) > -1) return obsDeact && rel !== 'older' ? out('cancelled') : { status: prev, reason: null };
   if (kind === 'sm' && ext < row.statusOn) return { status: prev, reason: null };   // a newer sheet has already placed it (spec 087)
   if (rel === 'same') return out(better(prev, obs));
@@ -1323,9 +1323,14 @@ function merge(book, parsed, opts) {
     sortedKeys(parsed.cases).forEach(function (cn) {
       counts.cases++;
       var prev = cases[cn]; if (!prev) { counts.notInBook++; return; }
-      if (prev.status === 'cancelled') { counts.alreadyCancelled++; return; }
+      if (prev.status === 'cancelled') {
+        counts.alreadyCancelled++;
+        /* the contract is the stronger evidence: a sale typed or inferred Cancelled is now proven, so no later sheet undoes it */
+        if (prev.cancelReason !== 'deactivated' && prev.lastSeen <= ext) { var up = copy(prev); up.cancelReason = 'deactivated'; cases[cn] = up; changed.push(up); }
+        return;
+      }
       if (prev.lastSeen > ext || (prev.lastSeen === ext && prev.status === R.status.fromBi)) { counts.stillActive++; return; }
-      var row = copy(prev), ev = moveTo(row, 'cancelled', deactDay(parsed.cases[cn].deactivatedOn, ext, prev.statusOn), 'deactivated');
+      var row = copy(prev), ev = moveTo(row, 'cancelled', maxD(deactDay(parsed.cases[cn].deactivatedOn, ext, prev.statusOn), prev.statusOn), 'deactivated');
       cases[cn] = row; changed.push(row); events.push(ev); tallyEvent(ev);
     });
   } else {
@@ -1333,6 +1338,7 @@ function merge(book, parsed, opts) {
     var ctx = { roster: opts.roster || [], aliases: opts.aliases || {}, openedOn: out.openedOn, subOfCode: {} };
     ctx.roster.forEach(function (r) { ctx.subOfCode[r.code] = r.sub; });
     ctx.schedRoster = ctx.roster.filter(function (r) { return !r.sub || r.sub === 'scheduling'; });
+    ctx.inactiveOn = newestReceipt(opts.receipts, 'bi_inactive');
     var uSchD = {};
     if (kind === 'sm') { counts.schedulersSet = 0; counts.referrersSet = 0; }
     sortedKeys(parsed.cases).forEach(function (cn) {
@@ -1530,6 +1536,9 @@ function hrsAhead(facts, asAt, cycleTo) {
 /* ---------------------------------------------------------------- model ---- */
 function statusAt(row, evs, date) {
   if (!evs || !evs.length) return row.firstSeen <= date ? row.status : null;
+  /* from its last status day on, the row itself is the answer: two changes on one day can undo each other, and the events
+     alone cannot say which came last */
+  if (row.statusOn && row.statusOn <= date) return row.status;
   var s = null; for (var i = 0; i < evs.length; i++) if (evs[i].onDate <= date) s = evs[i].to; return s;
 }
 function rosterFor(roster, key) {
