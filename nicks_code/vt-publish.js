@@ -60,7 +60,13 @@ function stale(receipts, liveUpdatedAt) {
 }
 
 /* ---------------------------------------------------------------- state + the save-ack machinery ---- */
-var S = { pending: null, tries: 0, timer: null, last: null, busy: false };
+/* UNSENT WORK IS KEPT PER BUSINESS MONTH (spec 087 R11): one drop can publish two, and one month's success must never clear the
+   other's failure. S.pending = digests not acknowledged; held = commits waiting for the end of the drop; failed = commits whose
+   digest could not be built. The page is clean only when all three are empty. */
+var held = {}, failed = {};
+function keyOf(d) { return (d && d.period && d.period.key) || ''; }
+function unsent() { return [S.pending, held, failed].some(function (m) { return Object.keys(m).length > 0; }); }
+var S = { pending: {}, tries: 0, timer: null, last: null, busy: false };
 function token() { try { return root.sessionStorage && root.sessionStorage.getItem('cbx_token'); } catch (e) { return null; } }
 function doFetch(u, o) { return (root.__vtFetch || root.fetch)(u, o); }
 function base() { return root.__vtApiBase || API; }
@@ -82,7 +88,7 @@ function dirty(on) {
 function schedule() {
   if (S.timer) clearTimeout(S.timer);
   var ms = RETRY_MS[Math.min(S.tries - 1, RETRY_MS.length - 1)];
-  S.timer = setTimeout(function () { S.timer = null; if (S.pending) send(S.pending); }, ms);
+  S.timer = setTimeout(function () { S.timer = null; sendPending(); }, ms);
 }
 /* an information line in the banner's place (not red, no retry button): the server took nothing because it did not need to */
 function notice(text) {
@@ -109,7 +115,7 @@ function postKey(k, body, H, n) {
     return doFetch(base() + '/api/kv?key=' + k, { method: 'POST', headers: h, body: body })
       .then(function (r) { return r.text().then(function (t) { var j = null; try { j = JSON.parse(t); } catch (e) { j = null; } return { key: k, status: r.status, error: j && j.error }; }); },
         function (e) { return { key: k, status: 0, error: String((e && e.message) || e) }; });
-  }).then(function (res) {
+  }).then(null, function (e) { return { key: k, status: 0, error: 'the answer could not be read: ' + String((e && e.message) || e) }; }).then(function (res) {
     return res.status === 409 && /^version_conflict/.test(res.error || '') && n + 1 < CAS_TRIES ? postKey(k, body, H, n + 1) : res;
   });
 }
@@ -119,8 +125,8 @@ function send(d, nowMs, o) {
   o = o || {};
   var tk = token(), keys = keysFor(d, nowMs);
   if (!tk) return Promise.resolve({ ok: false, results: [], why: 'not signed in' });
-  if (!keys.length) return Promise.resolve({ ok: true, results: [], why: 'no key: ' + ((d && d.period && d.period.key) || 'no period') + ' is not a business month this page may publish' });
-  S.pending = d; if (!o.quiet) dirty(true); S.busy = true;
+  if (!keys.length) { if (!unsent()) dirty(false); return Promise.resolve({ ok: true, results: [], why: 'no key: ' + ((d && d.period && d.period.key) || 'no period') + ' is not a business month this page may publish' }); }
+  S.pending[keyOf(d)] = d; if (!o.quiet) dirty(true); S.busy = true;
   var body = JSON.stringify(d), H = { 'Content-Type': 'text/plain', Authorization: 'Bearer ' + tk, 'X-Cbx-Client': 'v5' };
   return Promise.all(keys.map(function (k) { return postKey(k, body, H, 0); })).then(function (results) {
     S.busy = false;
@@ -131,9 +137,11 @@ function send(d, nowMs, o) {
     var is = function (x, re) { return x.status === 409 && re.test(x.error || ''); };
     var newer = results.filter(function (x) { return is(x, /^newer_published/); });
     var denied = results.filter(function (x) { return x.status === 403; });
-    var failed = results.filter(function (x) { return (x.status !== 200 && x.status !== 409 && x.status !== 403) || is(x, /^version_conflict/); });
-    if (!failed.length) {
-      S.pending = null; S.tries = 0; S.last = { at: Date.now(), results: results }; dirty(false);
+    var bad = results.filter(function (x) { return (x.status !== 200 && x.status !== 409 && x.status !== 403) || is(x, /^version_conflict/); });
+    if (!bad.length) {
+      if (S.pending[keyOf(d)] === d) delete S.pending[keyOf(d)];   // a newer copy of the same month keeps its own turn
+      delete failed[keyOf(d)]; S.last = { at: Date.now(), results: results };
+      if (!unsent()) { S.tries = 0; dirty(false); }
       if (newer.length) {
         notice('Newer Vehicle Tracking figures are already published (by another tab or station), so this page\'s older copy was not sent. The page is re-reading the book now — reload it if the figures do not change.');
         try { if (root.dispatchEvent) root.dispatchEvent(typeof CustomEvent === 'function' ? new CustomEvent('vt-digest-newer', { detail: newer[0] }) : { type: 'vt-digest-newer', detail: newer[0] }); } catch (e) { /* the notice already says it */ }
@@ -142,20 +150,37 @@ function send(d, nowMs, o) {
       return { ok: !denied.length, newer: newer.length > 0, denied: denied.length > 0, results: results };
     }
     S.tries++; schedule(); dirty(true);
-    banner('The server did not take ' + failed.map(function (x) { return x.key; }).join(' and ') + ' (' + (failed[0].error || 'HTTP ' + failed[0].status)
+    banner('The server did not take ' + bad.map(function (x) { return x.key; }).join(' and ') + ' (' + (bad[0].error || 'HTTP ' + bad[0].status)
       + '). Agent Analytics still shows the previous figures. Retrying automatically.');
     return { ok: false, results: results };
   });
 }
-function retry() { S.tries = 0; return S.pending ? send(S.pending) : Promise.resolve({ ok: true, results: [] }); }
+/* every month still unsent, one after the other; resolves the last answer */
+function sendPending() {
+  return Object.keys(S.pending).sort().reduce(function (p, k) { return p.then(function (r) { return S.pending[k] ? send(S.pending[k]) : r; }); }, Promise.resolve({ ok: true, results: [] }));
+}
+function retry() {
+  S.tries = 0; var again = failed; failed = {}; for (var k in again) if (!held[k]) held[k] = again[k];
+  return sendPending().then(function (r) { return Object.keys(again).length ? publishHeld() : r; });
+}
 
 /* ---------------------------------------------------------------- the two triggers ---- */
 function receiptsNow() {
   return doFetch(base() + '/api/vt/uploads?limit=100', { headers: { Authorization: 'Bearer ' + token(), 'X-Cbx-Client': 'v5' } })
     .then(function (r) { return r.ok ? r.json() : { uploads: [] }; }).then(function (j) { return j.uploads || []; }, function () { return []; });
 }
+var publishing = 0;   // publishes on their way, from the inputs read to the last answer
 /** VTStation.afterCommit(receipt, book, roster): publish the business month of the extract just committed */
 function afterCommit(receipt, book, roster) {
+  var done = function (x) { publishing--; return x; }, k = E().periods.cycleOf(receipt.extractOn).key;
+  publishing++; delete failed[k];
+  return Promise.resolve().then(function () { return publishMonth(receipt, book, roster); }).then(done, function (e) {
+    done(); failed[k] = [receipt, book, roster]; dirty(true); checked = {};
+    banner('They could not be built (' + ((e && e.message) || e) + '). Agent Analytics still shows the previous figures.');
+    return { ok: false, results: [], why: 'not built' };
+  });
+}
+function publishMonth(receipt, book, roster) {
   var cyc = E().periods.cycleOf(receipt.extractOn).key;
   /* the score's live inputs (targets entered in the app, dialled leads — spec 074) are loaded first, so a publish right after
      an upload scores exactly as the page does; a read that fails is said on the card ("no dialled leads loaded"), never a 0 */
@@ -165,26 +190,37 @@ function afterCommit(receipt, book, roster) {
   var inputs = P().loadScoreInputs ? P().loadScoreInputs(cyc, { fresh: true }).then(null, function () { return { errors: { targets: 'unreadable' } }; }) : Promise.resolve(null);
   return Promise.all([receiptsNow(), inputs]).then(function (r) {
     if (r[1] && r[1].errors && r[1].errors.targets) {
-      dirty(true); banner('The Vehicle Tracking cycle targets could not be read (' + r[1].errors.targets + '), so the new figures were not sent — a score on the wrong month\'s targets would be wrong. Reopen a Vehicle Tracking page to try again — it republishes once the targets read.');
+      failed[cyc] = [receipt, book, roster]; dirty(true); banner('The Vehicle Tracking cycle targets could not be read (' + r[1].errors.targets + '), so the new figures were not sent — a score on the wrong month\'s targets would be wrong. Reopen a Vehicle Tracking page to try again — it republishes once the targets read.');
       checked = {};
       return { ok: false, results: [], why: 'targets unreadable' };
     }
     return send(buildDigest(book, roster, cyc, r[0]));
   });
 }
+/* ONE PUBLISH PER DROP (spec 087 R11). Each publish reads the leads and rebuilds and sends the whole business month, so three
+   files used to do it three times, the first two with figures the next file replaced. A file with others behind it is HELD (the
+   newest book of each business month; the page counts as unsaved meanwhile), and the end of the queue publishes, whatever
+   happened to the last file. */
+function holdPublish(receipt, book, roster) { held[E().periods.cycleOf(receipt.extractOn).key] = [receipt, book, roster]; dirty(true); }
+function publishHeld() {
+  return Object.keys(held).sort().reduce(function (p, k) {   // a month stays held, so unsaved, until its own turn
+    return p.then(function (r) { var j = held[k]; if (!j) return r; delete held[k]; return afterCommit.apply(null, j); });
+  }, Promise.resolve(null));
+}
 /** a VT page is open on a ready model: republish when an upload landed after the live digest (one check per book) */
 var checked = {};
 function onPageReady(book, roster, cycleKey, receipts) {
   if (!book || checked[book.rev + '|' + cycleKey] || !token()) return Promise.resolve(null);
+  if (publishing || S.busy || Object.keys(held).length) return Promise.resolve(null);   // these figures are already being sent; not marked checked, so a later open still looks
   checked[book.rev + '|' + cycleKey] = 1;
   return doFetch(base() + '/api/kv?key=vt-digest&meta=1', { headers: { Authorization: 'Bearer ' + token(), 'X-Cbx-Client': 'v5' } })
     .then(function (r) { return r.ok ? r.json() : { found: false }; }, function () { return null; })
     .then(function (m) { if (m == null) return null; if (!stale(receipts, m.found ? m.updated_at : null)) return null; return send(buildDigest(book, roster, cycleKey, receipts), undefined, { quiet: true }); });
 }
 if (root.addEventListener) root.addEventListener('beforeunload', function (e) { if (root.__vtDigestDirtySince) { e.preventDefault(); e.returnValue = ''; } });
-if (root.VTStation) root.VTStation.afterCommit = afterCommit;   // the station calls it after every commit
+if (root.VTStation) { root.VTStation.afterCommit = afterCommit; root.VTStation.holdPublish = holdPublish; root.VTStation.publishHeld = publishHeld; }   // the station calls one of the first two after every commit; index.html handleFiles the third
 
 return { buildDigest: buildDigest, liveOk: liveOk, keysFor: keysFor, stale: stale, send: send, retry: retry, afterCommit: afterCommit, onPageReady: onPageReady,
-  state: function () { return { pending: !!S.pending, tries: S.tries, last: S.last, busy: S.busy, dirtySince: root.__vtDigestDirtySince || 0 }; },
-  _reset: function () { S.pending = null; S.tries = 0; S.last = null; S.busy = false; if (S.timer) clearTimeout(S.timer); S.timer = null; checked = {}; root.__vtDigestDirtySince = 0; banner(null); } };
+  state: function () { return { pending: Object.keys(S.pending).length > 0, tries: S.tries, last: S.last, busy: S.busy || publishing > 0, dirtySince: root.__vtDigestDirtySince || 0 }; },
+  _reset: function () { S.pending = {}; S.tries = 0; S.last = null; S.busy = false; if (S.timer) clearTimeout(S.timer); S.timer = null; checked = {}; held = {}; failed = {}; root.__vtDigestDirtySince = 0; banner(null); } };
 });

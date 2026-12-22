@@ -355,6 +355,19 @@ head('D9 · the publisher sends X-Cbx-Base, re-checks on conflict, stops on newe
   calls.length = 0; PUB2._reset(); plan = [[403, 'Not permitted.'], [403, 'Not permitted.']];
   res = await PUB2.onPageReady(Object.assign(ENG.bookFromRpc(bookRpc('2026-10-26')), { rev: 99 }), ROSTER, CYCLE, [{ state: 'committed', committed_at: '2026-11-23T09:00:00Z' }]).catch((e) => ({ err: String(e) }));
   ok(!PUB2.state().dirtySince && !PUB2.state().pending, 'H1 a VT page opened by an account without the Upload Station never turns red: its 403 is not a failed save', JSON.stringify(PUB2.state()));
+  /* spec 087 R11: a drop can span two business months, so one month's success never hides the other's failure */
+  const OTHER = { ...D, period: { ...D.period, key: 'cycle-2026-10', from: '2026-09-26', to: '2026-10-25' } };
+  calls.length = 0; PUB2._reset(); plan = PUB2.keysFor(OTHER, N23).map(() => [500, 'boom']);
+  await PUB2.send(OTHER, N23); const red = el.innerHTML; res = await PUB2.send(D, N23);
+  ok(res.ok && PUB2.state().pending && !!PUB2.state().dirtySince && FAKE.document._el && el.innerHTML === red, 'R11 one month failed, the next one published: still unsaved, the banner stays', JSON.stringify(PUB2.state()));
+  calls.length = 0; await PUB2.retry();
+  ok(calls.some((c) => c.method === 'POST' && /cycle-2026-10$/.test(c.u)) && !calls.some((c) => c.method === 'POST' && /cycle-2026-11$/.test(c.u)) && !PUB2.state().pending && !PUB2.state().dirtySince && !FAKE.document._el, 'R11 …"Publish now" sends the month that is missing, and only then is it clean', JSON.stringify(calls.map((c) => c.method + ' ' + c.u)) + JSON.stringify(PUB2.state()));
+  PUB2._reset(); const f0 = FAKE.__vtFetch; FAKE.__vtFetch = async (u, o) => (/meta=1/.test(u) ? new Response('<html>', { status: 200 }) : f0(u, o));
+  res = await PUB2.send(D, N23).catch((e) => ({ threw: String(e) }));
+  ok(res.ok === false && !res.threw && !PUB2.state().busy && PUB2.state().pending, 'R11 an unreadable answer is a failed save that is retried, never a stuck one', JSON.stringify(res) + JSON.stringify(PUB2.state()));
+  FAKE.__vtFetch = f0; PUB2._reset(); FAKE.__vtDigestDirtySince = 5;
+  const NONE = { ...D, empty: true, period: { ...D.period, key: 'cycle-2025-01' } }; await PUB2.send(NONE, N23);
+  ok(!PUB2.keysFor(NONE, N23).length && !PUB2.state().dirtySince, 'R11 a month with nothing to publish does not leave the page unsaved', JSON.stringify(PUB2.state()));
   PUB2._reset();
 }
 

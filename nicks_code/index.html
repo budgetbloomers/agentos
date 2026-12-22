@@ -2913,7 +2913,7 @@ async function ingestText(name, text, expected, hash){
        "Fitted" question is asked on the VT side any more. */
     vasBi=!(/^vt/.test(expected||'')||named||(!expected&&inVtApp));
   }
-  if(vtk&&!vasBi){ await VTStation.ingest(name,__vtBuf,hash,expected,vtk,{pulseRoster:S.roster,fileMs:__vtFileMs}); return 'vt'; }
+  if(vtk&&!vasBi){ await VTStation.ingest(name,__vtBuf,hash,expected,vtk,{pulseRoster:S.roster,fileMs:__vtFileMs,hold:true}); return 'vt'; }
   let ingested=[];
   rosterCovered=new Set(); rosterBestRank=-1; rosterFileCodes=null; rosterFileLoaded=false; rosterRaw=null;
   __rosterAsOf=null;      // a fresh file, a fresh snapshot date (and a fresh one-shot override)
@@ -10298,11 +10298,14 @@ async function storeLoaded(files){
 }
 function handleFiles(list, expected, opts){
   const files=Array.from(list||[]);       // copied NOW: the file input is cleared, and a drop's list emptied, straight after this call
-  const large=files.filter(f=>f.size>LARGE_MIN), small=files.filter(f=>!(f.size>LARGE_MIN));
+  const large=files.filter(f=>f.size>LARGE_MIN); let small=files.filter(f=>!(f.size>LARGE_MIN));
+  const vt=typeof VTStation!=='undefined'&&VTStation;
+  if(vt&&vt.orderFiles&&(/^vt/.test(expected||'')||(typeof VTApp!=='undefined'&&typeof VTApp.on==='function'&&VTApp.on()))) small=vt.orderFiles(small);   // spec 087 R11: BI Active, Schedulers Data, BI Inactive
   const sent=large.length?routeLargeFiles(large):null;
   if(!small.length) return sent||Promise.resolve();
   __ingestQueued++;
-  const run=__ingestChain.then(()=>storeLoaded(small)).then(()=>handleFilesNow(small,expected,opts));
+  const run=__ingestChain.then(()=>storeLoaded(small)).then(()=>handleFilesNow(small,expected,opts))
+    .finally(()=>{ if(__ingestQueued<=1&&vt&&vt.publishHeld) vt.publishHeld(); });   // the last drop waiting publishes the Vehicle Tracking figures, once
   __ingestChain=run.then(()=>{},()=>{}).then(()=>{ __ingestQueued--; });
   return sent?Promise.all([sent,run]).then(()=>{}):run;
 }

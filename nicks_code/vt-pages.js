@@ -130,6 +130,20 @@ function workbookAoa(buf, XLSX) {
   wb.SheetNames.forEach(function (n) { out[n] = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null, blankrows: false }); });
   return out;
 }
+/* ONE SHEET (spec 087 R11): the station needs the sheet that was recognised, not the eight of the master workbook, and only its
+   raw values - not formulas, HTML or display text. Same rows as workbookAoa()[name], in half the time or less. */
+function sheetAoa(buf, XLSX, name) {
+  var wb = XLSX.read(buf, { type: 'array', sheets: name, dense: true, cellFormula: false, cellHTML: false, cellText: false }), ws = wb.Sheets[name];
+  return ws ? XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null, blankrows: false }) : [];
+}
+/* THE ORDER OF ONE DROP (spec 087 R11): BI Active opens the book and marks the fitments, Schedulers Data adds the unfitted sales,
+   and BI Inactive cancels last, because it can only cancel a sale that is already in the book. By NAME, a hint only: what each
+   file is stays decided by its contents, and a file this cannot place keeps its turn in the middle. */
+function orderFiles(files) {
+  var rank = function (n) { n = String(n || ''); return /inactive/i.test(n) ? 2 : /\bactive\b/i.test(n) ? 0 : 1; };
+  return files.map(function (f, i) { return { f: f, i: i, r: rank(f.name) }; })
+    .sort(function (a, b) { return a.r - b.r || a.i - b.i; }).map(function (x) { return x.f; });
+}
 function parseFor(kind, aoa) { var eng = E(); return kind === 'vtBiFitted' ? eng.parseBi(aoa) : kind === 'vtBiInactive' ? eng.parseBiInactive(aoa) : kind === 'vtSchedMissed' ? eng.parseSm(aoa) : eng.parseSchedulers(aoa); }
 /* the case count the thin-pull guard compares with (FR-006): BI = the last BI of the same business month; S&M = the
    last S&M; Schedulers Data = the last Schedulers Data file, whichever month it was loaded in (the sheet is the whole
@@ -335,7 +349,7 @@ function drop(ev, kind) { ev.preventDefault(); if (typeof root.handleFiles === '
 
 /* ---------------------------------------------------------------- intake (C6) ---- */
 /* ingest(name, buf, hash, expected, found, opts) → Promise<true|false>. `found` = kindOfSheets()'s answer.
-   opts: {quietAck, fetch, now, XLSX, pulseRoster}. Every refusal says why, in words, and writes nothing. */
+   opts: {quietAck, fetch, now, XLSX, pulseRoster, hold: more files may follow, so the publish waits for publishHeld()}. Every refusal says why, in words, and writes nothing. */
 async function ingest(name, buf, hash, expected, found, opts) {
   opts = opts || {}; var env = { fetch: opts.fetch }, eng = E(), kind = found.kind;
   var fail = function (msg, actions) { banner(msg, actions); toast(name + ': ' + msg, 'err', 20000); return false; };
@@ -359,7 +373,7 @@ async function ingest(name, buf, hash, expected, found, opts) {
       return true;
     }
     var XL = opts.XLSX || root.XLSX; if (!XL) return fail('The spreadsheet reader did not load. Refresh the page and drop the file again.');
-    var aoa = workbookAoa(buf, XL)[found.sheet] || [];
+    var aoa = sheetAoa(buf, XL, found.sheet);
     /* BI Active and BI Inactive have the same columns: the rows say which this is, whatever card it was dropped on (R2) */
     var which = kind === 'vtBiFitted' ? eng.biFileKind(aoa) : null;
     if (which === 'inactive') kind = 'vtBiInactive';
@@ -392,20 +406,23 @@ async function ingest(name, buf, hash, expected, found, opts) {
       if (!g.ok) {
         var label = g.ask ? 'Yes, it is the full BI Active export — load it' : 'This is a genuine quiet day — load it';   // N1 (review 2026-12-08): the file is "BI Active" since spec 079
         var again = (kind !== 'vtBiFitted' || g.ask) && nCases > 0 ? '<button type="button" class="btn small" onclick="VTStation.retryQuiet()">' + label + '</button>' : '';
-        if (again) root.__vtQuietRetry = function () { banner(null); return ingest(name, buf, hash, expected, found, Object.assign({}, opts, { quietAck: true })); };
+        if (again) root.__vtQuietRetry = function () { banner(null); return ingest(name, buf, hash, expected, found, Object.assign({}, opts, { quietAck: true, hold: false })); };
         return fail(g.reason, again);
       }
       if (kind === 'vtBiFitted' && g.reason) warnings.push(g.reason);   // a confirmed small first file says so on its receipt
     }
-    var roster, fallback = false;
+    var roster, fallback = false, cns = Object.keys(parsed.cases).map(Number);
+    /* the Agent List and the book do not depend on each other, so they are read side by side; a failed book read is thrown where the book is used */
+    var rosterCall = call(env, 'GET', '/api/vt/roster?on=' + cyc.to), firstBook = readBook(env, cyc.from, cns).then(function (b) { return { book: b }; }, function (e) { return { error: e }; });
     try {
-      var rv = must(await call(env, 'GET', '/api/vt/roster?on=' + cyc.to), 'Reading the Agent List');
+      var rv = must(await rosterCall, 'Reading the Agent List');
       roster = rosterFromRpc(rv);
       /* review fix 5: the VT list in force is older than the newest Agent List — that newer list carried no VT rows */
       if (rv && rv.list_as_of && rv.as_of && rv.list_as_of !== rv.as_of) warnings.push(listWarning(rv));
     } catch (e) { roster = rosterFromPulse(opts.pulseRoster || (root.S && root.S.roster)); fallback = true; }
     for (var attempt = 1; attempt <= MAX_TRIES; attempt++) {
-      var book = await readBook(env, cyc.from, Object.keys(parsed.cases).map(Number));
+      var got = attempt === 1 ? await firstBook : { book: await readBook(env, cyc.from, cns) }, book = got.book;
+      if (got.error) throw got.error;
       if (!book) continue;   // the book moved between two parts of the read: re-read (a conflict, FR-008)
       if (kind === 'vtSchedulers' && !book.openedOn) return fail(REFUSE_DATING_FIRST);
       if (kind === 'vtBiInactive' && !book.openedOn) return fail(REFUSE_INACTIVE_FIRST);
@@ -442,7 +459,8 @@ async function ingest(name, buf, hash, expected, found, opts) {
       /* the VT Report takes the same hand-over (spec 072 Phase C note → D5): an upload refreshes the dashboard
          instead of leaving it on the book it read when it was opened */
       if (root.VTDash && typeof root.VTDash.adopt === 'function') { try { root.VTDash.adopt(r, plan.merged.book, roster); } catch (e) { /* the report re-reads the book on its next open */ } }
-      if (root.VTStation && typeof root.VTStation.afterCommit === 'function') { try { root.VTStation.afterCommit(r, plan.merged.book, roster); } catch (e) { /* the publish (Phase E) reports its own failures */ } }
+      var publish = root.VTStation && (opts.hold && root.VTStation.holdPublish || root.VTStation.afterCommit);
+      if (typeof publish === 'function') { try { publish(r, plan.merged.book, roster); } catch (e) { /* the publish (Phase E) reports its own failures */ } }
       return true;
     }
     return fail('The VT book kept changing while this file was being saved (' + MAX_TRIES + ' tries). Nothing was saved — drop the file again.');
@@ -454,7 +472,7 @@ function retryQuiet() { return root.__vtQuietRetry ? root.__vtQuietRetry() : nul
 
 return { API: API, LABEL: LABEL, DB_KIND: DB_KIND, GUARD_KIND: GUARD_KIND, REFUSE_DATING_FIRST: REFUSE_DATING_FIRST, REFUSE_INACTIVE_FIRST: REFUSE_INACTIVE_FIRST, dayFor: dayFor, REFUSE_OPENING_FIRST: REFUSE_OPENING_FIRST,
   caseRowToDb: caseRowToDb, eventToDb: eventToDb, batches: batches, rosterFromRpc: rosterFromRpc, rosterFromPulse: rosterFromPulse,
-  headerOf: headerOf, kindOfSheets: kindOfSheets, workbookAoa: workbookAoa, parseFor: parseFor, lastCountFor: lastCountFor, planCommit: planCommit,
+  headerOf: headerOf, kindOfSheets: kindOfSheets, workbookAoa: workbookAoa, sheetAoa: sheetAoa, orderFiles: orderFiles, parseFor: parseFor, lastCountFor: lastCountFor, planCommit: planCommit,
   receiptLines: receiptLines, slotsHtml: slotsHtml, pick: pick, drop: drop, ingest: ingest, retryQuiet: retryQuiet, call: call, must: must, afterCommit: null, prevMonthCountFor: prevMonthCountFor,
   WORDS: WORDS, wordsFor: wordsFor, readBook: readBook, listWarning: listWarning, ALSO_CHUNK: ALSO_CHUNK };
 });

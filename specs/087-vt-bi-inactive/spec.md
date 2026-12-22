@@ -47,6 +47,7 @@
 - **R8 Health and gaps.** Once a BI Inactive has been loaded, the watched files are BI Active and BI Inactive. Until then the old pair stands.
 - **R9 Database (migration-077).** Kind `bi_inactive`; reason `reported`; each reason accepted only from the kind that can prove it; `bi_inactive` never opens the book. `vt_dialled_leads` gives identical answers, reads only the months asked for, cleans each agent code once and remembers a window closed for a week, for a day at a time (a newer one may still be waiting for dialler files). An upload that added sales can still be reverted. The never-used `vt_case_events_on_idx` goes.
 - **R10 Isolation.** `vas-state` byte-identical; no customer field leaves the browser.
+- **R11 One drop, one pass.** The three files may be dropped together in any order: the station takes BI Active, then Schedulers Data, then BI Inactive (by name, a hint only), so a sale that is new on the sheet and stopped the same day ends Cancelled. It reads the one sheet it recognised with raw values only (BI Active 2.6 s to 1.5 s, the master workbook 1.1 s to 0.3 s, identical rows), reads the Agent List and the book side by side, and publishes once when no drop is waiting, not once per file. A held publish counts as unsaved, and a refused last file never swallows it. `verify-vt-station` S14, S15.
 
 ## Commands
 

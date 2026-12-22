@@ -24,6 +24,9 @@
  *       still publishes the VT digest
  *   S12 the real BI Active Fitted 101126: 1,107 VT lines of 19,404 rows, 1,104 cases (spec US1-1), no reg / chassis /
  *       box value in any request
+ *   S14 all three files in ONE drop, in any order: BI Active, then Schedulers Data, then BI Inactive; every one loads and
+ *       the figures are published once, after the last; a refused last file never swallows the publish of the others
+ *   S15 one sheet is read, not the whole workbook, and the rows are the same (unit, .xlsx and .xls)
  *
  *   node nicks_code/diagnostics/verify-vt-station.mjs
  */
@@ -33,7 +36,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
-import { biFile, smFile, schFile, xlsxBytes, PII } from './vt-fixtures.mjs';
+import { biFile, biInactiveFile, smFile, schFile, xlsxBytes, PII } from './vt-fixtures.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
 const require = createRequire(import.meta.url);
@@ -108,6 +111,7 @@ await page.route(API + '/**', async (route) => {
   if (u.pathname.startsWith('/api/vt/')) W.log.push({ m: r.method(), p: u.pathname, raw: r.postData() || '', body });
   /* the VT digest publish (Phase E, vt-publish.js): POST /api/kv?key=vt-digest… is recorded and acknowledged */
   if (u.pathname === '/api/kv') {
+    if (r.method() === 'POST' && W.kvFails && W.kvFails.test(u.searchParams.get('key'))) return route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"boom"}' });
     if (r.method() === 'POST') { W.kv.push({ key: u.searchParams.get('key'), body: r.postData() || '' }); return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); }
     return route.fulfill({ status: 404, contentType: 'application/json', body: '{"found":false}' });
   }
@@ -339,6 +343,50 @@ try {
   await page.waitForFunction(() => !!window.__vtDigestOk, null, { timeout: 30000 }).catch(() => {});
   ok(W.kv.some((x) => x.key === 'vt-digest') && !W.kv.some((x) => /^agent-/.test(x.key)), 'the commit publishes kv:vt-digest from VT mode — never a VAS key', W.kv.map((x) => x.key).join(','));
   ok(await page.evaluate(() => window.VTApp.on() && window.__mtd.state().ui.tab === 'data'), 'and the page stays in Vehicle Tracking');
+
+  head('S14 · the three files in one drop (VT mode)');
+  const dropAll = async (files) => { await page.evaluate(async (fs3) => {
+    window.__toasts = []; window.__vtDigestOk = null;
+    await window.handleFiles(fs3.map(([n, b64]) => { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new File([u], n); }), null);
+  }, files.map(([n, b]) => [n, Buffer.from(b).toString('base64')])); };
+  const published = async () => { await page.waitForFunction(() => !window.VTPublish.state().busy, null, { timeout: 30000 }).catch(() => {}); await page.waitForFunction(() => !!window.__vtDigestOk && !window.__vtDigestDirtySince, null, { timeout: 30000 }).catch(() => {}); return W.kv.filter((x) => x.key === 'vt-digest').length; };
+  const D3 = '101126', act3 = ['BI Active ' + D3 + '.xlsx', xlsxBytes(biFile([{ cn: 90000001 }, { cn: 90000002 }, { cn: 90000003 }]))],
+    ina3 = ['BI Inactive ' + D3 + '.xlsx', xlsxBytes(biInactiveFile([{ cn: 90000021, inst: '2026-11-08', deact: '2026-11-10' }]))],
+    sch3 = ['Schedulers Data ' + D3 + '.xlsx', xlsxBytes(schFile([{ cn: 90000001, result: 'Fitted' }, { cn: 90000021, sold: '2026-11-08', result: 'Scheduled' }, { cn: 90000022, sold: '2026-11-08', result: 'Missed' }]), 'Schedulers Data')];
+  await published();   // S13's own publish has landed
+  for (const [label, set] of [['Inactive, Schedulers, Active', [ina3, sch3, act3]], ['Schedulers, Inactive, Active', [sch3, ina3, act3]]]) {
+    await dismiss(); resetWorker(); await dropAll(set);
+    ok(W.uploads.map((u) => u.kind + ':' + u.state).join() === 'bi_fitted:committed,schedulers_data:committed,bi_inactive:committed', 'dropped as ' + label + ': BI Active, Schedulers Data, BI Inactive, all committed', W.uploads.map((u) => u.kind + ':' + u.state).join());
+    ok((W.cases['90000021'] || {}).status === 'cancelled', 'a sale that is new on the sheet and stopped the same day ends Cancelled', (W.cases['90000021'] || {}).status);
+    const n = await published(), body = n ? JSON.parse(W.kv.filter((x) => x.key === 'vt-digest').pop().body) : {};
+    ok(n === 1 && calls('/api/vt/leads') === 1, 'the figures are published once for the three files, not three times', n + ' publishes, ' + calls('/api/vt/leads') + ' leads reads');
+    ok(body.floor && body.floor.mtd && body.floor.mtd.sales === 5 && body.floor.mtd.cancelled === 1, 'and they are the figures after the LAST file', JSON.stringify(body.floor && body.floor.mtd).slice(0, 200));
+  }
+  await dismiss(); resetWorker();
+  await dropAll([act3, ['BI Inactive 111126.xlsx', xlsxBytes(biInactiveFile([{ cn: 90000001, inst: '2026-11-08', deact: '2026-11-10' }]).map((r, i) => (i ? r : r.map((h) => (/deactivate/i.test(String(h)) ? 'Something Else' : h)))))]]);
+  ok(/Missing required columns/.test(await page.evaluate(() => (document.getElementById('vtBanner') || {}).innerText || '')) && W.rev === 1 && await published() === 1, 'the last file refused: the ones before it are still published', W.rev + ' ' + W.kv.length);
+  await dismiss(); resetWorker(); await dropAll([act3]); await published(); W.kv = [];
+  W.uploads[0].counts.cases = 3; W.uploads.push({ id: 2, kind: 'schedulers_data', extract_on: '2026-11-10', cycle_key: 'cycle-2026-11', state: 'committed', counts: { cases: 100 }, sha256: 'x' });
+  await dropAll([sch3]); await page.evaluate(async () => { window.__vtDigestOk = null; await window.VTStation.retryQuiet(); });
+  ok(W.uploads.filter((u) => u.kind === 'schedulers_data' && u.state === 'committed').length === 2 && await published() === 1, 'a file loaded from the "genuine quiet day" button is published at once', W.uploads.map((u) => u.state).join() + ' ' + W.kv.length);
+  await dismiss(); resetWorker({ kvFails: /cycle-2026-11/ });
+  await dropAll([['BI Active 241126.xlsx', xlsxBytes(biFile([{ cn: 90000001 }, { cn: 90000002 }]))], ['BI Active 271126.xlsx', xlsxBytes(biFile([{ cn: 90000003, inst: '2026-11-27' }, { cn: 90000004, inst: '2026-11-27' }]))]]);
+  await page.waitForFunction(() => !window.VTPublish.state().busy && window.VTPublish.state().last, null, { timeout: 30000 }).catch(() => {});
+  const two = () => page.evaluate(() => ({ dirty: !!window.__vtDigestDirtySince, banner: (document.getElementById('vtDigestBanner') || {}).innerText || '' }));
+  let t2 = await two(); const sentKeys = W.kv.map((x) => x.key).join();
+  ok(W.rev === 2 && /cycle-2026-12/.test(sentKeys) && !/cycle-2026-11/.test(sentKeys) && t2.dirty && /cycle-2026-11/.test(t2.banner), 'two business months in one drop, the first refused by the server: the page says so although the second was published', W.rev + ' ' + sentKeys + ' ' + JSON.stringify(t2));
+  W.kvFails = null; await page.evaluate(() => window.VTPublish.retry()); t2 = await two();
+  ok(W.kv.some((x) => x.key === 'vt-digest-cycle-2026-11') && !t2.dirty && !t2.banner, '…and "Publish now" sends it', W.kv.map((x) => x.key).join() + ' ' + JSON.stringify(t2));
+
+  head('S15 · one sheet is read, not the whole workbook (unit)');
+  { const XLSX = req('xlsx'), book = { Summary: [['a'], [1]], 'Schedulers Data': schFile([{ cn: 90000001 }, { cn: 90000002, result: 'Missed' }]), Extra: [['b'], [2]] };
+    const wb = XLSX.utils.book_new(); for (const n in book) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(book[n]), n);
+    for (const type of ['xlsx', 'biff8', 'xlsb']) { const b = XLSX.write(wb, { type: 'buffer', bookType: type }), buf = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), seen = [];
+      const spy = { utils: { sheet_to_json: (s, o) => { seen.push(1); return XLSX.utils.sheet_to_json(s, o); } }, read: XLSX.read };
+      const got = ST.sheetAoa ? ST.sheetAoa(buf, spy, 'Schedulers Data') : null;
+      ok(JSON.stringify(got) === JSON.stringify(ST.workbookAoa(buf, XLSX)['Schedulers Data']) && seen.length === 1, type + ': the same rows, from one sheet', seen.length + ' sheets turned into rows'); }
+    const b = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    ok(ST.sheetAoa && JSON.stringify(ST.sheetAoa(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), XLSX, 'Not There')) === '[]', 'a sheet that is not there is empty, never another sheet\'s rows'); }
   ok(!errs.length, 'no page errors', errs.join(' ; '));
 } catch (e) { ok(false, 'the suite ran', String((e && e.stack) || e).slice(0, 400)); }
 finally { await browser.close(); server.close(); }
