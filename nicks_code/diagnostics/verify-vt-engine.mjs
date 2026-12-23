@@ -308,6 +308,33 @@ ok('the refusal names both counts in words', /89.*100|100.*89/.test(E.guardUploa
   eq('a normal first file of the month (1,050 vs 1,104) passes silently', [E.guardUpload('bi', 1050, null, false, 1104).ok, E.guardUpload('bi', 1050, null, false, 1104).reason], [true, null]);
   eq('no previous month on file → passes as before', E.guardUpload('bi', 5, null, false, null).ok, true);
   eq('inside a month a thin BI is still refused outright, confirmed or not', [E.guardUpload('bi', 89, 100, true, 1104).ok, !!E.guardUpload('bi', 89, 100, true, 1104).ask], [false, false]); }
+/* spec 089: any dates. Each figure on its own day; without a range the model is untouched */
+{
+  const L = '2026-12-23', one = [{ code: 'CB9101', name: 'Alpha Test', sf: 'Alpha Test', tl: 'Leader One', tlCode: 'CB9190', sub: 'digital', tenure: 'Exp', target: 2, startDate: '2026-01-05' }];
+  const cs = (cn, status, statusOn, soldOn, fittedOn, o = {}) => ({ caseNumber: cn, status, statusOn, soldOn, soldBasis: 'schedulers_data', firstSeen: soldOn, lastSeen: L, apptOn: fittedOn || '2026-12-22', fittedOn: fittedOn || null, chargeEx: 100, products: [], sellerName: 'Alpha Test', sellerCb: 'CB9101', cancelReason: status === 'cancelled' ? 'deactivated' : null, ...o });
+  const ev = (cn, onDate, from, to) => ({ caseNumber: cn, onDate, from, to, apptOn: '2026-12-22', reason: to === 'cancelled' ? 'deactivated' : null });
+  const B = { rev: 1, openedOn: '2026-11-01', openingBookOn: null, cases: Object.fromEntries([
+    cs('1', 'cancelled', '2026-12-23', '2026-12-10', '2026-12-11'), cs('2', 'cancelled', '2026-12-21', '2026-12-21', '2026-12-21'),
+    cs('3', 'fitted', '2026-12-23', '2026-12-23', '2026-12-23', { soldBasis: 'first_seen' }), cs('4', 'scheduled', '2026-12-22', '2026-12-22'), cs('5', 'fitted', '2026-12-02', '2026-11-30', '2026-12-02', { sellerCb: null, sellerName: 'Nobody Listed' })].map((c) => [c.caseNumber, c])),
+    events: [ev('1', '2026-12-11', null, 'fitted'), ev('1', '2026-12-23', 'fitted', 'cancelled'), ev('2', '2026-12-21', null, 'cancelled'), ev('3', '2026-12-23', null, 'fitted'), ev('4', '2026-12-22', null, 'scheduled'), ev('5', '2026-12-02', null, 'fitted')] };
+  const M = (range, o = {}) => E.model(B, one, { cycleKey: 'cycle-2026-12', range, ...o }), on = (f, t) => M({ from: f, to: t }).floor.range;
+  eq('R089 a sale of the 10th cancelled on the 23rd is a cancellation of the 23rd, and no sale of it', [on(L, L).canDone, on(L, L).cancelled, on(L, L).sales, on(L, L).fitDone], [1, 0, 1, 1]);
+  eq('R089 on its sale day it is a sale since cancelled, and no cancellation of that day', [on('2026-12-10', '2026-12-10').sales, on('2026-12-10', '2026-12-10').cancelled, on('2026-12-10', '2026-12-10').canDone], [1, 1, 0]);
+  const wk = M({ from: '2026-12-21', to: '2026-12-23' });
+  eq('R089 three days: sales, cancellations, agent and team agree', [wk.floor.range.sales, wk.floor.range.canDone, wk.agents[0].range.canDone, wk.tlAgg[0].range.canDone], [3, 2, 2, 2]);
+  eq('R089 the days add up to the dates', ['sales', 'canDone', 'fitDone', 'missAppt'].map((k) => wk.floor.rangeDays.reduce((s, d) => s + d[k], 0)), ['sales', 'canDone', 'fitDone', 'missAppt'].map((k) => wk.floor.range[k]));
+  { const w = wk.weeks.findIndex((x) => x.from === '2026-12-21'), a = wk.floor.weeks[w], b = M({ from: a.from, to: a.to }).floor.range;
+    eq('R089 the dates of a week give exactly that week', ['sales', 'fitted', 'scheduled', 'missed', 'cancelled', 'fitDone', 'missAppt', 'value', 'wd', 'spd', 'toTarget'].map((k) => b[k]), ['sales', 'fitted', 'scheduled', 'missed', 'cancelled', 'fitDone', 'missAppt', 'value', 'wd', 'spd', 'toTarget'].map((k) => a[k])); }
+  eq('R089 working days are the agent\'s own in the dates (Sunday out)', [wk.agents[0].range.wd, on('2026-12-19', '2026-12-21').wd], [3, 1]);
+  eq('R089 dates over two business months count both', [on('2026-11-24', L).sales, M({ from: '2026-11-24', to: L }).range.unmatched.sellers], [5, 1]);
+  eq('R089 sales without a sale date are counted', [M({ from: L, to: L }).range.undated, M({ from: '2026-12-10', to: '2026-12-10' }).range.undated], [1, 0]);
+  eq('R089 the newest BI Inactive is named', [M({ from: L, to: L }, { receipts: [{ kind: 'bi_inactive', state: 'committed', extract_on: L }] }).range.inactiveTo, M({ from: L, to: L }, { receipts: [] }).range.inactiveTo], [L, null]);
+  const plain = M(), ranged = M({ from: L, to: L }), strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (['range', 'rangeDays', 'leadRange'].includes(k) ? undefined : v)));
+  ok('R089 without a range nothing is added, and with one nothing else moves', !/"(range|rangeDays|leadRange|canDone)"/.test(JSON.stringify(plain)) && JSON.stringify(strip(ranged)) === JSON.stringify(strip(plain)));
+  eq('R089 what the dates mean', [E.rangeOf('2026-12-16', '', L), E.rangeOf('2026-12-20', '2026-12-16', L), E.rangeOf('', '2026-12-20', L), E.rangeOf('2026-12-20', '2027-01-09', L)],
+    [{ from: '2026-12-16', to: L }, { from: '2026-12-16', to: '2026-12-20' }, { from: '2026-11-26', to: '2026-12-20' }, { from: '2026-12-20', to: L }]);
+  ok('R089 refusals are in words', /93 days/.test(E.rangeOf('2026-09-01', L, L).error) && /newest/.test(E.rangeOf('2026-12-24', '', L).error) && /No Vehicle Tracking/.test(E.rangeOf('', '', null).error) && !E.rangeOf('2026-09-22', L, L).error);
+}
 /* spec 087 R12: the export restarts at Salesforce's own sales month, so a short count is judged against the book */
 { const bk = (days) => ({ cases: Object.fromEntries(days.map((d, i) => [String(90880000 + i), { status: 'fitted', fittedOn: d }])) });
   const f = (from, through, cns = []) => ({ from, through, cases: Object.fromEntries(cns.map((c) => [String(c), {}])) });

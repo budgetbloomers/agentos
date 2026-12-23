@@ -584,7 +584,7 @@ function vasFor(roster, cycleKey) {
   v.leads = SCORE.leads[cycleKey] || null;   // null = not loaded → Conversion unmeasured, in words
   return v;
 }
-function modelFor(book, roster, cycleKey, receipts) { return E().model(book, roster, { cycleKey: cycleKey, isDataOnlyDay: DO(), aliases: {}, receipts: receipts || undefined, vas: vasFor(roster, cycleKey) }); }
+function modelFor(book, roster, cycleKey, receipts, range) { return E().model(book, roster, { cycleKey: cycleKey, range: range || undefined, isDataOnlyDay: DO(), aliases: {}, receipts: receipts || undefined, vas: vasFor(roster, cycleKey) }); }
 function latestExtract() {
   var d = null; (C.receipts || []).forEach(function (u) { if (u.state === 'committed' && u.kind !== 'opening_book' && (!d || u.extract_on > d)) d = u.extract_on; });
   if (C.book) for (var cn in C.book.cases) { var l = C.book.cases[cn].lastSeen; if (l && (!d || l > d)) d = l; }
@@ -597,8 +597,17 @@ function cycleKeys() {
   for (var k = first ? P.cycleOf(first).key : last, i = 0; k <= last && i < 60; i++) { out.push(k); k = P.cycleOf(P.addDays(P.cycleByKey(k).to, 1)).key; }
   return out.reverse();
 }
+/* ANY DATES (spec 089). One choice per person (S.ui.vt), shared by VT Report and Month to Date: r = 'day' | 'week' follow the
+   newest upload, 'dates' is From / To, where an empty To follows it too. The engine decides what the choice means. */
+var RANGE_TABS = /^vt_(mtd|report)$/;
+function rangeChoice() { var u = ui(); return onTab(RANGE_TABS) && /^(day|week|dates)$/.test(u.r || '') ? u.r : ''; }
+function rangeNow() {
+  var k = rangeChoice(), u = ui(), l = latestExtract(); if (!k) return null;
+  return E().rangeOf(k === 'dates' ? u.rfrom : k === 'day' ? l : l && E().periods.addDays(l, -6), k === 'dates' ? u.rto : '', l);
+}
 function currentCycle() {
-  var P = E().periods, u = ui();
+  var P = E().periods, u = ui(), rg = rangeNow();
+  if (rg && rg.to) return P.cycleOf(rg.to);
   if (u.cycle && /^cycle-\d{4}-\d{2}$/.test(u.cycle)) return P.cycleByKey(u.cycle);
   return P.cycleOf(latestExtract() || sastToday());
 }
@@ -618,12 +627,13 @@ function fetchRoster(cyc) {
     .catch(function () { C.rosters[cyc.key] = ST.rosterFromPulse(pulseRoster()); C.fallback[cyc.key] = true; })
     .then(function () { C.memo = null; });
 }
+function bookNeed(cyc) { var rg = rangeNow(); return rg && rg.from && rg.from < cyc.from ? E().periods.cycleOf(rg.from).from : cyc.from; }
 /* what the shown business month still needs: one load at a time, a repaint when it lands */
 function ensure() {
   if (C.pending || C.status === 'error') return;
   var job = null, cyc = currentCycle();
   if (!C.receipts) job = fetchReceipts();
-  else if (!C.book || C.bookFrom > cyc.from) job = fetchBook(cyc.from);
+  else if (!C.book || C.bookFrom > bookNeed(cyc)) job = fetchBook(bookNeed(cyc));
   else if (!C.rosters[cyc.key]) job = fetchRoster(cyc);
   else if (!SCORE.tried.targets) job = fetchTargets();
   else if (!SCORE.tried['leads|' + cyc.key]) job = fetchLeads(cyc);
@@ -632,7 +642,7 @@ function ensure() {
   C.pending = job.then(function () { C.status = 'ready'; C.error = null; }, function (e) { C.status = 'error'; C.error = String((e && e.message) || e); })
     .then(function () { C.pending = null; ensure(); if (!C.pending) repaint(); });
 }
-function ready() { var cyc = currentCycle(); return !!(C.receipts && C.book && C.bookFrom <= cyc.from && C.rosters[cyc.key] && SCORE.tried.targets && SCORE.tried['leads|' + cyc.key]); }
+function ready() { var cyc = currentCycle(); return !!(C.receipts && C.book && C.bookFrom <= bookNeed(cyc) && C.rosters[cyc.key] && SCORE.tried.targets && SCORE.tried['leads|' + cyc.key]); }
 function retry() { C.status = 'idle'; C.error = null; ensure(); repaint(); }
 /* a station commit hands over the merged book (read from the extract's business month) and the roster it used */
 function adopt(receipt, book, roster) {
@@ -642,8 +652,9 @@ function adopt(receipt, book, roster) {
   if (onTab(/^vt_/)) { ensure(); repaint(); }
 }
 function model() {
-  var cyc = currentCycle(), key = C.bookId + '|' + cyc.key + '|' + SCORE.ver + '|' + (typeof root.vtVasStamp === 'function' ? root.vtVasStamp() : '');
-  if (!C.memo || C.memo.key !== key) C.memo = { key: key, M: modelFor(C.book, C.rosters[cyc.key], cyc.key, C.receipts) };
+  var cyc = currentCycle(), rg = rangeNow(); if (rg && rg.error) rg = null;
+  var key = C.bookId + '|' + cyc.key + '|' + (rg ? rg.from + rg.to : '') + '|' + SCORE.ver + '|' + (typeof root.vtVasStamp === 'function' ? root.vtVasStamp() : '');
+  if (!C.memo || C.memo.key !== key) C.memo = { key: key, M: modelFor(C.book, C.rosters[cyc.key], cyc.key, C.receipts, rg) };
   return C.memo.M;
 }
 /* the missing-day list is the ENGINE's (VTEngine.uploadGaps, Phase E: it travels in the digest too); kept here as a name */
@@ -656,9 +667,11 @@ function figCols(view, M) {
   if (view === 'mtd') c.push(col('Current', 'current'), col('Rollover', 'rollover'));
   c.push(col('Fitted', 'fitted'), col('Scheduled', 'scheduled'), col('Missed', 'missed'), col('Cancelled', 'cancelled'),
     col('Fitted %', 'fitRate', 'p'), col('Missed %', 'missRate', 'p'), col('Scheduled %', 'schedRate', 'p'), col('Cancelled %', 'canRate', 'p'),
-    col('Fitments done', 'fitDone'), col('Missed appointments', 'missAppt'), col('Due to fit', 'due'));
+    col('Fitments done', 'fitDone'), col('Missed appointments', 'missAppt'));
+  if (view === 'range') c.push(col('Cancellations in these dates', 'canDone'));
+  c.push(col('Due to fit', 'due'));
   if (view === 'mtd') c.push(col('Working days', 'workingDays'));
-  if (view === 'weekly') c.push(col('Working days', 'wd'));
+  if (view === 'weekly' || view === 'range') c.push(col('Working days', 'wd'));
   if (view !== 'daily') c.push(col('SPD', 'spd', 'd2'));
   c.push(col('Target SPD', 'target', 'd2'));
   if (view !== 'daily') c.push(col('% to target', 'toTarget', 'p'));
@@ -685,10 +698,11 @@ function ratingText(a) {
 }
 
 /* ---------------------------------------------------------------- rows: model + filters → tables (no arithmetic) ---- */
-function winOf(obj, view, idx) { if (!obj) return null; return view === 'mtd' ? obj.mtd : view === 'weekly' ? (obj.weeks || [])[idx] : (obj.days || [])[idx]; }
+function winOf(obj, view, idx) { if (!obj) return null; return view === 'mtd' ? obj.mtd : view === 'range' ? obj.range : view === 'weekly' ? (obj.weeks || [])[idx] : (obj.days || [])[idx]; }
 function agentWin(a, view, idx, f) {
   if (f.lead) {   // the engine's per-agent split by lead source: MTD, each week, each day (Phase E)
     if (view === 'mtd') return (a.leads || {})[f.lead] || null;
+    if (view === 'range') return (a.leadRange || {})[f.lead] || null;
     var lw = ((view === 'weekly' ? a.leadWeeks : a.leadDays) || {})[f.lead], x = lw ? lw[idx] || null : null;
     if (x && view === 'daily') { x = Object.assign({}, x); x.target = a.target; }
     return x;
@@ -723,17 +737,17 @@ function agentTable(view, M, f, idx) {
       if (t && shown && !f.lead && !f.tl && !f.sub) rows.push({ cls: 'subtotal', meta: { tl: t.tl + ' total', sub: t.subs.map(subLabel).join(', '), agent: '' }, w: winOf(t, view, idx) });
     });
   }
-  var un = M.floor.unmatched;   // FR-032: one line, never agent rows; its in-play cases are inside the floor total
-  if (!f.tl && !f.sub && !f.lead && un && un.sellers) rows.push({ cls: 'subtotal', meta: { tl: 'Unmatched sellers (' + un.sellers + ')', sub: '', agent: '' }, w: view === 'mtd' ? { sales: un.cases } : {} });
+  var un = view === 'range' ? M.range.unmatched : M.floor.unmatched;   // FR-032: one line, never agent rows; its in-play cases are inside the floor total
+  if (!f.tl && !f.sub && !f.lead && un && un.sellers) rows.push({ cls: 'subtotal', meta: { tl: 'Unmatched sellers (' + un.sellers + ')', sub: '', agent: '' }, w: view === 'mtd' ? { sales: un.cases } : view === 'range' ? M.range.unmatched.w : {} });
   var tot = totalOf(M, f);
   rows.push({ cls: 'total', meta: { tl: tot.label, sub: '', agent: '' }, w: winOf(tot.obj, view, idx) });
   var cols = [col('Team leader', 'tl', 's', 1), col('Sub-campaign', 'sub', 's', 1), col('Agent', 'agent', 's', 1)].concat(figCols(view, M));
   if (view === 'mtd') { var rc = col('Rating', 'rating', 's'); rc.tip = ratingTip(M.period && M.period.key); cols.push(rc); }
   return { cols: cols, rows: rows, notes: notes };
 }
-function aggTable(M, label, items) {
-  return { cols: [col(label, 'name', 's', 1)].concat(figCols('mtd', M)), notes: [],
-    rows: items.map(function (it) { return { cls: it.cls || '', meta: { name: it.name }, w: winOf(it.obj, 'mtd', 0) }; }) };
+function aggTable(M, label, items, view) {
+  return { cols: [col(label, 'name', 's', 1)].concat(figCols(view || 'mtd', M)), notes: [],
+    rows: items.map(function (it) { return { cls: it.cls || '', meta: { name: it.name }, w: winOf(it.obj, view || 'mtd', 0) }; }) };
 }
 function hrsTable(M, f) {
   var B = R().periods.leadTimeBuckets, bud = (M.budgets && M.budgets.hrsShare) || {}, cols = [col('Level', 'name', 's', 1), col('Open scheduled', 'total')];
@@ -757,8 +771,21 @@ function hrsTable(M, f) {
     + ' Neither share is scored (the agent rating reads Target Achievement and Fitment Rate only).'];
   return { cols: cols, rows: rows, notes: notes };
 }
+/* spec 089: the tables of any chosen dates */
+function rangeTables(M, f) {
+  var out = [], tot = totalOf(M, f), floor = { name: 'Floor total', obj: M.floor, cls: 'total' };
+  var dayCols = [col('Day', 'name', 's', 1), col('Sales', 'sales'), col('Fitments done', 'fitDone'), col('Missed appointments', 'missAppt'), col('Cancellations', 'canDone'), col('Due to fit', 'due'), col('Fitted value (incl VAT)', 'value', 'r')];
+  var days = (tot.obj.rangeDays || []).slice().reverse().map(function (w) { return { cls: '', meta: { name: dayName(w.d) }, w: w }; });
+  out.push({ cols: dayCols, rows: days.concat([{ cls: 'total', meta: { name: tot.label }, w: tot.obj.range }]), title: 'Day by day', sub: 'each figure on the day it happened', sheet: 'Day by day' });
+  out.push(Object.assign(agentTable('range', M, f, 0), { title: 'Agents', sheet: 'Agents' }));
+  if (!f.lead) out.push(Object.assign(aggTable(M, 'Team leader', tlsShown(M, f).map(function (t) { return { name: t.tl, obj: t }; }), 'range'), { title: 'Team leaders', sheet: 'Team leaders' }));
+  if (!f.tl && !f.lead) out.push(Object.assign(aggTable(M, 'Sub-campaign', subKeys().filter(function (s) { return !f.sub || s === f.sub; }).map(function (s) { return { name: subLabel(s), obj: M.subAgg[s] }; }).concat(f.sub ? [] : [floor]), 'range'), { title: 'Sub-campaigns', sheet: 'Sub-campaigns' }));
+  if (!f.tl && !f.sub) out.push(Object.assign(aggTable(M, 'Lead source', leadOptions(M).filter(function (l) { return !f.lead || l === f.lead; }).map(function (l) { return { name: M.leadAgg[l].label + (M.leadAgg[l].members ? ' (group)' : ''), obj: M.leadAgg[l], cls: M.leadAgg[l].members ? 'subtotal' : '' }; }).concat(f.lead ? [] : [floor]), 'range'), { title: 'Lead sources', sheet: 'Lead sources' }));
+  return out;
+}
 /* every table a view shows, in order — the screen AND the export are drawn from this one list */
 function tables(view, M, f) {
+  if (view === 'range') return rangeTables(M, f);
   var out = [];
   if (view === 'mtd') {
     out.push(Object.assign(agentTable('mtd', M, f, 0), { title: 'Agents', sheet: 'MTD agents' }));
@@ -826,10 +853,22 @@ function headHtml(view, M) {
   return '<div class="page-head"><h2>Vehicle Tracking — ' + esc(VIEWS[view]) + '</h2><div class="sub vt-period">' + sub + '</div><div class="spacer"></div>'
     + (M ? '<button class="btn small" id="vtExport" onclick="VTPages.exportView(\'' + view + '\')">' + DL + '<span>Export .xlsx</span></button>' : '') + '</div>';
 }
+/* the date boxes, one block for both pages (VTDash asks for it too) */
+function dateHtml(page) {   // page: VT Report's own {receipts, cyc}, when this module has not read them yet
+  if (page && !C.receipts && page.receipts) C.receipts = page.receipts;
+  var k = rangeChoice(), u = ui(), l = latestExtract(), cyc = (page && page.cyc) || currentCycle(), first = cycleKeys().slice(-1)[0];
+  var rg = k ? rangeNow() || {} : l && l >= cyc.from ? { from: cyc.from, to: l < cyc.to ? l : cyc.to } : { from: cyc.from, to: cyc.to };
+  var lim = (first ? ' min="' + E().periods.cycleByKey(first).from + '"' : '') + (l ? ' max="' + l + '"' : '');
+  var btn = function (v, label, tip) { return '<button type="button" class="chip' + (k === v ? ' on' : '') + '" aria-pressed="' + (k === v) + '" data-vtrange="' + v + '" title="' + tip + '" onclick="VTPages.setRange(\'' + v + '\')">' + label + '</button>'; };
+  var box = function (key, label, v) { return '<label class="vt-date"><span class="lab">' + label + '</span> <input type="date" aria-label="' + label + ' date" data-vt="' + key + '" value="' + esc(v || '') + '"' + lim + ' onchange="VTPages.setDates(this)"></label>'; };
+  return '<span class="vt-dates" style="display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap">' + box('rfrom', 'From', rg.from || u.rfrom) + box('rto', 'To', rg.to || u.rto)
+    + btn('day', 'Latest day', 'The newest day uploaded. It moves by itself when you upload.') + btn('week', 'Last 7 days', 'Seven days up to the newest upload. It moves by itself when you upload.')
+    + (k ? '<button type="button" class="btn small" data-vtrange="clear" onclick="VTPages.setRange(\'\')">Back to business month</button>' : '') + '</span>';
+}
 function controlsHtml(view, M, f) {
-  var opt = function (v, label, on) { return '<option value="' + esc(v) + '"' + (on ? ' selected' : '') + '>' + esc(label) + '</option>'; };
-  var html = '<select aria-label="Business month" data-vt="cycle" onchange="VTPages.set(\'cycle\',this.value)">'
-    + cycleKeys().map(function (k) { return opt(k, monthOf(k) + ' (26th–25th)', k === currentCycle().key); }).join('') + '</select>';
+  var opt = function (v, label, on) { return '<option value="' + esc(v) + '"' + (on ? ' selected' : '') + '>' + esc(label) + '</option>'; }, rk = rangeChoice();
+  var html = '<select aria-label="Business month" data-vt="cycle" onchange="VTPages.' + (rk ? 'leaveRange(' : 'set(\'cycle\',') + 'this.value)">' + (rk ? opt('', 'Chosen dates', true) : '')
+    + cycleKeys().map(function (k) { return opt(k, monthOf(k) + ' (26th–25th)', !rk && k === currentCycle().key); }).join('') + '</select>' + (view === 'mtd' || view === 'range' ? dateHtml() : '');
   if (M) {
     html += '<select aria-label="Team leader" data-vt="tl" onchange="VTPages.set(\'tl\',this.value)">' + opt('', 'All team leaders', !f.tl)
       + M.tlAgg.map(function (t) { return opt(t.tlCode, t.tl, f.tl === t.tlCode); }).join('') + '</select>'
@@ -869,7 +908,39 @@ function statesHtml(M) {
   out.push('<div class="card vt-note"><p class="note vt-cancel-note" style="margin:0;max-width:none">Cancelled comes from the BI Inactive file (a contract that was deactivated, on that day) and from Schedulers Data (a sale the schedulers mark Cancelled). For days before the first BI Inactive file, Cancelled includes sales that dropped out of both daily files: a Scheduled or Missed sale that is in neither the BI Active Fitted nor the Scheduled & Missed file of a day with both files in counts as Cancelled from that day (this is inferred), and a contract the BI file shows as deactivated. A cancelled sale stays in Sales, is no longer Scheduled or Missed, and comes back if a later file carries it; it is not fitted, so it lowers the agent\'s Fitment Rate (the one place the rating counts it). Cancellation % = cancelled ÷ sales, beside the ' + fmtCell('p', (((M.budgets || {}).cancelled) || {})['*']) + ' budget. Fitted value is the Charge Amount × VAT, not the bundle price.</p></div>');
   return out.join('');
 }
+/* THE VIEW OF ANY DATES (spec 089): painted by both pages from the one engine model */
+function rangeTiles(M, f) {
+  var o = totalOf(M, f).obj.range, inact = M.range.inactiveTo;
+  var t = function (k, label, type, v, sub) { return '<div class="vt-kpi" data-kpi="' + k + '"><div class="lab">' + label + '</div><div class="val">' + esc(fmtCell(type, v)) + '</div><div class="sub">' + sub + '</div></div>'; };
+  return '<div class="vt-kpis">' + t('sales', 'Sales made', 'n', o.sales, 'sold in these dates')
+    + t('fitDone', 'Fitments done', 'n', o.fitDone, 'fitted in these dates, whenever sold')
+    + t('canDone', 'Cancellations', 'n', o.canDone, 'cancelled in these dates, whenever sold. ' + (inact ? 'BI Inactive is loaded to ' + esc(longDay(inact)) : '<b>No BI Inactive file is loaded yet</b>'))
+    + t('missAppt', 'Missed appointments', 'n', o.missAppt, 'missed in these dates, whenever sold')
+    + t('fitRate', 'Fitted %', 'p', o.fitRate, esc(fmtCell('n', o.fitted)) + ' of the ' + esc(fmtCell('n', o.sales)) + ' sales made in these dates are fitted, ' + esc(fmtCell('n', o.cancelled)) + ' cancelled') + '</div>';
+}
+function rangeStates(M) {
+  var out = [], X = M.range;
+  if (C.fallback[currentCycle().key]) out.push(warn('Agent List read from this page', 'the server roster could not be reached', 'Sub-campaigns are unknown until the Worker answers. Refresh to try again.'));
+  if (C.recErr) out.push(warn('Upload receipts could not be read', '', 'Missing days are not checked on this screen until the receipts load again.'));
+  if ((X.gaps || []).length) out.push(warn('A day\'s upload is missing', X.gaps.length + ' working day' + (X.gaps.length === 1 ? '' : 's') + ' in these dates', X.gaps.map(function (g) { return '<b>' + esc(dayName(g.date)) + '</b>: no ' + esc(g.missing.join(' or ')); }).join(' · ')));
+  if (X.undated) out.push(warn('Some sales have no sale date yet', fmtCell('n', X.undated) + ' of the sales in these dates', 'They sit on the day an upload first carried them. Load the newest Schedulers Data file and they move to the day they were sold.'));
+  return out.join('');
+}
+function renderRange() {
+  ensure();
+  var rg = rangeNow() || {}, f = filters();
+  var head = function (M) { return '<div class="page-head"><h2>Vehicle Tracking — ' + (rg.from ? esc(rg.from === rg.to ? dayName(rg.from) : shortDay(rg.from) + ' to ' + longDay(rg.to)) : 'Chosen dates') + '</h2><div class="sub vt-period">'
+    + (M ? 'figures to ' + esc(longDay(M.period.asOf)) + ' · updated ' + esc(updatedAt()) + ' · teams as on the ' + esc(monthOf(M.period.key)) + ' Agent List' : '') + '</div><div class="spacer"></div>'
+    + (M ? '<button class="btn small" id="vtExport" onclick="VTPages.exportView(\'range\')">' + DL + '<span>Export .xlsx</span></button>' : '') + '</div>'; };
+  if (C.status === 'error') return head(null) + warn('The Vehicle Tracking book could not be read', esc(C.error || ''), 'Nothing on this page is shown from an old copy. <button class="btn small primary" onclick="VTPages.retry()">Retry</button>', 'crit');
+  if (C.receipts && C.book && rg.error) return head(null) + controlsHtml('range', null, f) + warn('These dates cannot be shown', '', esc(rg.error));
+  if (!ready()) return head(null) + '<div class="card vt-loading"><div class="empty"><div class="big">Reading the Vehicle Tracking book…</div>The case book and the Agent List for these dates are loading.</div></div>';
+  var M = model(); f = validFilters(M);
+  return head(M) + controlsHtml('range', M, f) + rangeTiles(M, f) + rangeStates(M) + tables('range', M, f).map(card).join('')
+    + '<p class="note vt-range-note" style="margin:12px 0 0;max-width:none">Fitted, Scheduled, Missed and Cancelled say what has become of the sales made in these dates. Fitments done, Missed appointments and Cancellations in these dates count on their own day, whenever the sale was made. Scores belong to a business month, so none is shown here.</p>';
+}
 function render(view) {
+  if (E() && ST && view === 'mtd' && rangeChoice()) return renderRange();
   if (!VIEWS[view]) view = 'mtd';
   if (!E() || !ST) return '<div class="card"><div class="empty"><div class="big">Vehicle Tracking did not load</div>Refresh the page.</div></div>';
   ensure();
@@ -895,21 +966,31 @@ function render(view) {
 }
 
 /* ---------------------------------------------------------------- actions + export ---- */
+function setRange(k) { ui().r = k; saveUi(); repaint(); }
+/* a date typed or picked: both boxes are read as they stand on screen, so the one not touched keeps what it showed */
+function setDates(el) {
+  var u = ui(), v = {}; el.closest('.vt-dates').querySelectorAll('input[type=date]').forEach(function (i) { v[i.dataset.vt] = i.value; });
+  if (/^(0|1)/.test(v.rfrom) || /^(0|1)/.test(v.rto)) return;   // a year still being typed
+  u.r = 'dates'; u.rfrom = v.rfrom; u.rto = v.rto === latestExtract() ? '' : v.rto;   // To on the newest upload keeps following it
+  saveUi(); repaint();
+}
+/* a business month picked while dates are on: back to that month, on whichever of the two pages is open */
+function leaveRange(cycle) { ui().r = ''; if (!onTab(/^vt_mtd$/) && root.VTDash) root.VTDash.set('cycle', cycle); else set('cycle', cycle); }
 function set(k, v) { var u = ui(); u[k] = v == null ? '' : String(v); if (k === 'cycle') u.day = ''; saveUi(); repaint(); }
 function clear() { var u = ui(); u.tl = ''; u.sub = ''; u.lead = ''; saveUi(); repaint(); }
 function step(dir) { if (!ready()) return; var M = model(), i = M.dates.indexOf(dayOf(M, filters())) + dir; if (i >= 0 && i < M.dates.length) set('day', M.dates[i]); }
 function exportValue(c, r) { var v = cellOf(c, r); if (c.t === 's') return v == null || v === '' ? '—' : String(v); return typeof v === 'number' && isFinite(v) ? v : '—'; }
 /* the workbook of a view: one sheet per table on screen, the same rows and columns, generated now from the model */
 function workbookFor(view) {
-  if (!ready() || !VIEWS[view]) return null;
-  var M = model(); if (!M.dates.length) return null;
+  if (!ready() || !(VIEWS[view] || (view === 'range' && rangeNow() && !rangeNow().error))) return null;
+  var M = model(); if (view !== 'range' && !M.dates.length) return null;
   var f = validFilters(M), used = {};
   var sheets = tables(view, M, f).map(function (t) {
     var nm = String(t.sheet).replace(/[:\\\/?*\[\]]/g, '-').slice(0, 31), i = 1; while (used[nm]) nm = (String(t.sheet).slice(0, 27) + ' ~' + (i++)).slice(0, 31); used[nm] = 1;
     return { name: nm, cols: t.cols, aoa: [t.cols.map(function (c) { return c.h; })].concat(t.rows.map(function (r) { return t.cols.map(function (c) { return exportValue(c, r); }); })) };
   });
   var tag = [f.tl ? tlName(M, f.tl) : '', f.sub ? subLabel(f.sub) : '', f.lead ? M.leadAgg[f.lead].label : ''].filter(Boolean).join(' ') || 'All';
-  return { sheets: sheets, name: ('VT ' + VIEWS[view] + ' - ' + tag + ' - ' + monthOf(M.period.key) + ' to ' + shortDay(view === 'daily' ? dayOf(M, f) : M.period.asOf)).replace(/[\\\/:*?"<>|]+/g, '-') + '.xlsx' };
+  return { sheets: sheets, name: (view === 'range' ? 'VT - ' + tag + ' - ' + shortDay(M.range.from) + ' to ' + longDay(M.range.to) : 'VT ' + VIEWS[view] + ' - ' + tag + ' - ' + monthOf(M.period.key) + ' to ' + shortDay(view === 'daily' ? dayOf(M, f) : M.period.asOf)).replace(/[\\\/:*?"<>|]+/g, '-') + '.xlsx' };
 }
 function exportView(view) {
   var X = root.XLSX, wb = workbookFor(view), say = typeof root.toast === 'function' ? root.toast : function () {};
@@ -923,7 +1004,7 @@ function exportView(view) {
   });
   root.__vtLastExport = { name: wb.name, sheets: wb.sheets.map(function (s) { return { name: s.name, aoa: s.aoa, types: s.cols.map(function (c) { return c.t; }) }; }) };
   X.writeFile(book, wb.name);
-  say('Vehicle Tracking ' + VIEWS[view] + ' exported (.xlsx)');
+  say('Vehicle Tracking ' + (VIEWS[view] || 'chosen dates') + ' exported (.xlsx)');
   return root.__vtLastExport;
 }
 
@@ -947,7 +1028,7 @@ function receiptsCardHtml() {
     + '</tbody></table></div></div>';
 }
 
-return { VIEWS: VIEWS, TAB: TAB, render: render, set: set, clear: clear, step: step, retry: retry, adopt: adopt, exportView: exportView, workbookFor: workbookFor,
+return { VIEWS: VIEWS, TAB: TAB, render: render, renderRange: renderRange, rangeChoice: rangeChoice, dateHtml: dateHtml, setRange: setRange, setDates: setDates, leaveRange: leaveRange, set: set, clear: clear, step: step, retry: retry, adopt: adopt, exportView: exportView, workbookFor: workbookFor,
   receiptsCardHtml: receiptsCardHtml, modelFor: modelFor, uploadGaps: uploadGaps, fmtCell: fmtCell, tables: tables,
   setScoreInputs: setScoreInputs, loadScoreInputs: loadScoreInputs, scoreInputs: scoreInputs,
   /* the VT digest after a targets save (VTTargets.save): the page's own book, roster and receipts, the station's publish path */

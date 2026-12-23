@@ -1561,6 +1561,23 @@ function statusAt(row, evs, date) {
   if (row.statusOn && row.statusOn <= date) return row.status;
   var s = null; for (var i = 0; i < evs.length; i++) if (evs[i].onDate <= date) s = evs[i].to; return s;
 }
+/* ANY DATES (spec 089). The day a cancelled case became cancelled, as at `date`: the row's own status day, else the last
+   cancelling change up to then. */
+function cancelledOn(row, evs, date) {
+  if (row.status === 'cancelled' && row.statusOn && row.statusOn <= date) return row.statusOn;
+  var d = null; (evs || []).forEach(function (e) { if (e.to === 'cancelled' && e.onDate <= date) d = maxD(d, e.onDate); }); return d;
+}
+var RANGE_MAX_DAYS = 93;   // the campaign manager's limit (worker/src/range.mjs)
+/** the dates a person asked for → {from, to} or {error}. An empty `to` is the newest upload; an empty `from` the start of
+ *  that business month; the wrong way round is swapped; nothing runs past the newest upload. */
+function rangeOf(from, to, latest) {
+  var iso10 = /^20\d{2}-\d{2}-\d{2}$/, a = iso10.test(from || '') ? from : null, b = iso10.test(to || '') ? to : null, x;
+  if (!latest) return { error: 'No Vehicle Tracking upload has been loaded yet.' };
+  if (a && b && a > b) { x = a; a = b; b = x; }
+  if (a && a > latest) return { error: 'The newest Vehicle Tracking upload is ' + latest + ', so there is nothing from ' + a + ' on yet.' };
+  b = minD(b || latest, latest); a = a || cycleOf(b).from;
+  return dayDiff(b, a) >= RANGE_MAX_DAYS ? { error: 'Pick ' + RANGE_MAX_DAYS + ' days or fewer.' } : { from: a, to: b };
+}
 function rosterFor(roster, key) {
   if (Array.isArray(roster)) return roster;
   var keys = sortedKeys(roster || {}).filter(function (k) { return k <= key; });
@@ -1574,6 +1591,7 @@ function model(book, roster, opts) {
   var latest = null; for (var cn0 in book.cases) latest = maxD(latest, book.cases[cn0].lastSeen, book.cases[cn0].statusOn);
   var asOf = opts.asOf || latest, cyc = opts.cycleKey ? cycleByKey(opts.cycleKey) : cycleOf(asOf);
   asOf = minD(asOf, cyc.to);
+  var rg = opts.range ? { from: opts.range.from, to: minD(opts.range.to, asOf) } : null;   // spec 089: extra windows, nothing else moves
   var DO = opts.isDataOnlyDay, ros = rosterFor(roster, cyc.key), byCode = {};
   ros.forEach(function (r) { byCode[r.code] = r; });
   var trackFrom = maxD(cyc.from, book.openingBookOn ? cyc.from : (book.openedOn ? addDays(book.openedOn, 1) : cyc.from));
@@ -1593,6 +1611,7 @@ function model(book, roster, opts) {
       soldOn: row.soldOn, current: current, inPlay: inPlay, fittedOn: row.fittedOn, apptOn: row.apptOn, charge: +row.chargeEx || 0,
       /* a fitment done stays done: a unit fitted and later deactivated still counts as an install on its day (R4) */
       installed: st === 'fitted' || (st === 'cancelled' && row.cancelReason === 'deactivated' && !!row.fittedOn && R.status.cancellation.fitDoneKeepsInstall) };
+    if (rg) { f.canOn = st === 'cancelled' ? cancelledOn(row, evs, asOf) : null; f.basis = row.soldBasis; f.seller = row.sellerName || '(blank)'; }
     facts.push(f);
     if (!code && inPlay) unmatchedNames[row.sellerName || '(blank)'] = (unmatchedNames[row.sellerName || '(blank)'] || 0) + 1;
     (evs || []).forEach(function (e) { if (e.to === 'missed' && e.onDate <= asOf) missEv.push({ f: f, apptOn: e.apptOn }); });
@@ -1601,28 +1620,40 @@ function model(book, roster, opts) {
   for (var d = cyc.from; d <= asOf; d = addDays(d, 1)) dates.push(d);
   var wd = function (a, b) { return a && b && a <= b ? workingDaysBetween(a, b, DO) : 0; };
   var mtdWin = { from: cyc.from, to: cyc.to };
-  function windows(fs, ev, wdOf) {
-    return {
+  var rgTrack = book.openingBookOn || !book.openedOn ? null : addDays(book.openedOn, 1);
+  function rangeTally(fs, ev, w, days) {
+    var t = tally(fs, ev, w, false, asOf); t.canDone = 0;
+    fs.forEach(function (f) { if (inWin(f.canOn, w)) t.canDone++; });
+    var r = rates(t, days); r.wd = days; r.from = w.from; r.to = w.to; return r;
+  }
+  function rangeDays(fs, ev) {
+    var out = []; for (var x = rg.from; x <= rg.to; x = addDays(x, 1)) { var r = rangeTally(fs, ev, { from: x, to: x }, 0); r.d = x; out.push(r); } return out;
+  }
+  function windows(fs, ev, wdOf, start) {
+    var W = {
       mtd: rates(tally(fs, ev, mtdWin, true, asOf), wdOf(cyc.from, asOf)),
       weeks: weeks.map(function (w) { var n = wdOf(w.from, minD(w.to, asOf)), r = rates(tally(fs, ev, w, false, asOf), n); r.k = w.k; r.from = w.from; r.to = w.to; r.wd = n; return r; }),
       days: dates.map(function (x) { var r = rates(tally(fs, ev, { from: x, to: x }, false, asOf), 0); r.d = x; return r; })
     };
+    if (rg) W.range = rangeTally(fs, ev, rg, wd(maxD(rg.from, rgTrack, start), rg.to));
+    return W;
   }
   var factsOf = function (pred) { return facts.filter(pred); }, evOf = function (pred) { return missEv.filter(function (e) { return pred(e.f); }); };
   var agents = ros.map(function (a) {
     var start = maxD(trackFrom, a.startDate), mine = function (f) { return f.code === a.code; }, fs = factsOf(mine);
-    var W = windows(fs, evOf(mine), function (x, y) { return wd(maxD(x, start), y); });
+    var W = windows(fs, evOf(mine), function (x, y) { return wd(maxD(x, start), y); }, a.startDate);
     var fb = fitBudget(bud, a.sub, a.tenure), wdays = wd(start, asOf);
     var finishRow = function (r) { r.target = a.target; r.toTarget = a.target && r.spd != null ? r.spd / a.target : null; return r; };
-    W.mtd = finishRow(W.mtd); W.mtd.fitBudget = fb; W.mtd.canBudget = canBudget(bud, a.sub); W.mtd.workingDays = wdays; W.weeks.forEach(finishRow);
+    W.mtd = finishRow(W.mtd); W.mtd.fitBudget = fb; W.mtd.canBudget = canBudget(bud, a.sub); W.mtd.workingDays = wdays; W.weeks.forEach(finishRow); if (rg) finishRow(W.range);
     /* the agent split by lead source: MTD (leads), and each week / day (leadWeeks / leadDays, Phase E) so the lead-source
        filter shows agent rows on Weekly and Daily too. The digest carries only the MTD split (plan §P). */
-    var leads = {}, leadWeeks = {}, leadDays = {}; fs.forEach(function (f) { leads[f.lead] = 1; });
+    var leads = {}, leadWeeks = {}, leadDays = {}, leadRange = {}; fs.forEach(function (f) { leads[f.lead] = 1; });
     sortedKeys(leads).forEach(function (l) { var p = function (f) { return f.code === a.code && f.lead === l; }, lf = factsOf(p), le = evOf(p);
       leads[l] = rates(tally(lf, le, mtdWin, true, asOf), wdays);
-      var LW = windows(lf, le, function (x, y) { return wd(maxD(x, start), y); }); leadWeeks[l] = LW.weeks.map(finishRow); leadDays[l] = LW.days; });
+      var LW = windows(lf, le, function (x, y) { return wd(maxD(x, start), y); }, a.startDate); if (rg) leadRange[l] = finishRow(LW.range); leadWeeks[l] = LW.weeks.map(finishRow); leadDays[l] = LW.days; });
     var row = { code: a.code, name: a.name, tl: a.tl, tlCode: a.tlCode, sub: a.sub, tenure: a.tenure, role: a.role, target: a.target, startDate: a.startDate || null,
       workingDays: wdays, trackedDays: wdays, mtd: W.mtd, weeks: W.weeks, days: W.days, leads: leads, leadWeeks: leadWeeks, leadDays: leadDays };
+    if (rg) { row.range = W.range; row.leadRange = leadRange; }
     /* spec 077: the VAS-fed drivers run to the VAS files' own end (vtVasInputs.through, capped at the month's end); without
        it, the pre-077 cut at the newest VT upload — byte for byte */
     /* (review 2026-12-03) the two-window fields — vasTo and the stale "waiting" reasons — exist ONLY when PULSE sent
@@ -1659,6 +1690,11 @@ function model(book, roster, opts) {
     W.mtd.toTarget = den > 0 ? tg.reduce(function (s, m) { return s + (m.mtd.current || 0); }, 0) / den : null;
     W.weeks.forEach(function (w, i) { var dn = tg.reduce(function (s, m) { return s + m.target * m.weeks[i].wd; }, 0);
       w.target = W.mtd.target; w.toTarget = dn > 0 ? tg.reduce(function (s, m) { return s + m.weeks[i].sales; }, 0) / dn : null; });
+    if (rg) {
+      var rn = tg.reduce(function (s, m) { return s + m.target * m.range.wd; }, 0);
+      W.range.target = W.mtd.target; W.range.toTarget = rn > 0 ? tg.reduce(function (s, m) { return s + m.range.sales; }, 0) / rn : null;
+      W.rangeDays = rangeDays(fs, evOf(pred));
+    }
     W.hrsAhead = hrsAhead(fs, hAsAt, cyc.to);
     var subs = union(members.map(function (m) { return m.sub; }));
     W.mtd.canBudget = canBudget(bud, extra.sub || (subs.length === 1 ? subs[0] : '*'));
@@ -1680,7 +1716,16 @@ function model(book, roster, opts) {
      has been uploaded. Every page says so in words instead of painting the empty month as zeros, and prints no window
      whose end precedes its start (the owner's screenshot read "26 Nov – 10 Nov"). */
   var period = { key: cyc.key, from: cyc.from, to: cyc.to, asOf: asOf, hrsAsAt: hAsAt, stale: !!asOf && asOf < cyc.from, newestOn: asOf || null };
-  return {
+  var range = null;
+  if (rg) {
+    var lost = factsOf(function (f) { return !f.code; }), soldIn = facts.filter(function (f) { return inWin(f.soldOn, rg); }), names = {};
+    lost.forEach(function (f) { if (inWin(f.soldOn, rg) || inWin(f.canOn, rg) || (f.installed && inWin(f.fittedOn, rg))) names[f.seller] = 1; });
+    range = { from: rg.from, to: rg.to, gaps: opts.receipts ? uploadGaps(opts.receipts, { period: { from: rg.from, asOf: rg.to } }, DO) : null,
+      undated: soldIn.filter(function (f) { return f.basis === R.saleDay.basis; }).length,
+      inactiveTo: newestReceipt(opts.receipts, 'bi_inactive'),
+      unmatched: { sellers: Object.keys(names).length, w: rangeTally(lost, evOf(function (f) { return !f.code; }), rg, 0) } };
+  }
+  var out = {
     period: period, gaps: opts.receipts ? uploadGaps(opts.receipts, { period: period }, DO) : null,
     workingDays: wd(cyc.from, cyc.to), workingDaysElapsed: wd(trackFrom, asOf), trackFrom: trackFrom,
     weeks: weeks, dates: dates, agents: agents,
@@ -1688,6 +1733,8 @@ function model(book, roster, opts) {
     tlAgg: tlAgg, subAgg: subAgg, leadAgg: leadAgg, floor: floor,
     budgets: bud ? { cycle: bud.cycle, fitment: bud.b.fitment, missed: bud.b.missed, cancelled: bud.b.cancelled, hrsShare: bud.b.hrsShare, spd: bud.b.spd } : null
   };
+  if (range) out.range = range;
+  return out;
 }
 
 /* THE UPLOAD GAP (moved here from the page in Phase E, so the digest carries it to Agent Analytics): every working day
@@ -2636,7 +2683,7 @@ return {
   normSeller: normSeller, resolveSeller: resolveSeller, leadSourceOf: leadSourceOf, leadGroupOf: leadGroupOf, subOf: subOf,
   emptyBook: emptyBook, merge: merge, reportDerived: reportDerived, bookFromRpc: bookFromRpc, BOOK_COLS: BOOK_COLS, guardUpload: guardUpload, continuesBi: continuesBi,
   cyclesInBook: cyclesInBook, prevCycleFor: prevCycleFor,
-  rates: rates, model: model, dashboard: dashboard, cycleBudgetFor: cycleBudgetFor, channelOf: channelOf, rating: rating, driversFor: driversFor, bandOf: bandOf, digest: digest, emptyCyclePayload: emptyCyclePayload, uploadGaps: uploadGaps,
+  rates: rates, model: model, rangeOf: rangeOf, dashboard: dashboard, cycleBudgetFor: cycleBudgetFor, channelOf: channelOf, rating: rating, driversFor: driversFor, bandOf: bandOf, digest: digest, emptyCyclePayload: emptyCyclePayload, uploadGaps: uploadGaps,
   budgetFor: budgetFor, spdBudget: spdBudget, setCycleTargets: setCycleTargets, cycleTargets: cycleTargets, convTargetFor: convTargetFor, vasOf: vasOf,
   VT_COMM_RULES: VT_COMM_RULES, vtCommPlan: vtCommPlan, vtCommFor: vtCommFor, todayFor: todayFor, tileStatus: tileStatus, ordinal: ordinal, withPrevious: withPrevious
 };

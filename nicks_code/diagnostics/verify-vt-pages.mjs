@@ -22,6 +22,7 @@
  *   P13 honest states: no uploads yet · missing day's upload · book unreadable (Retry) · roster fallback
  *   P14 export: one sheet per table on screen, same header, every cell equal to the screen; file name names the view
  *   P15 the Upload Station shows the last 10 VT receipts; laptop width 1280: no page-wide horizontal scroll
+ *   P18 any dates (spec 089): From / To, Latest day, Last 7 days on VT Report and Month to date, one view, engine figures
  *   P16 no page errors; screenshots of the three pages (fictional data) in diagnostics/scratch/vt/
  *
  *   node nicks_code/diagnostics/verify-vt-pages.mjs [--source] [--no-build]
@@ -402,6 +403,61 @@ try {
   ok(gaps.length === 1 && gaps[0].date === '2026-11-05' && gaps[0].missing.length === 2, 'uploadGaps (unit): only Thu 5 Nov, both files', JSON.stringify(gaps));
   ok(JSON.stringify(M11.gaps) === JSON.stringify(gaps), 'the model carries the engine missing-day list (model.gaps, painted by the page and published in the digest)', JSON.stringify(M11.gaps));
   ok(PG.fmtCell('n', null) === '—' && PG.fmtCell('p', 0) === '0.0%' && PG.fmtCell('n', 0) === '0' && PG.fmtCell('s', '') === '—', 'fmtCell (unit): an absence is "—", a real zero is 0');
+
+  head('P18 · any dates (spec 089)');
+  {
+    const box = () => page.evaluate(() => { const v = (k) => (document.querySelector('#view input[data-vt="' + k + '"]') || {}).value; return { from: v('rfrom'), to: v('rto'), h: (document.querySelector('#view h2') || {}).textContent, on: [...document.querySelectorAll('#view .vt-dates .chip.on')].map((x) => x.dataset.vtrange).join() }; });
+    const pick = async (k, v) => { await page.evaluate(([key, val]) => { const i = document.querySelector('#view input[data-vt="' + key + '"]'); i.value = val; i.dispatchEvent(new Event('change', { bubbles: true })); }, [k, v]); await settle(); };
+    const press = async (k) => { await page.click('#view [data-vtrange="' + k + '"]'); await settle(); };
+    const tile = (k) => page.evaluate((x) => N(document.querySelector('#view .vt-kpi[data-kpi="' + x + '"] .val').textContent), k).catch(() => null);
+    await page.evaluate(() => { window.N = (s) => String(s == null ? '' : s).replace(/[\u00a0\u202f]/g, ' ').replace(/\s+/g, ' ').trim(); });
+    const node = (from, to) => ENG.model(ENG.bookFromRpc(bookRpc(ENG.periods.cycleOf(from).from)), ROSTER, { cycleKey: ENG.periods.cycleOf(to).key, aliases: {}, receipts: FX.receipts, range: { from, to } });
+    const figs = async (from, to) => { const r = node(from, to).floor.range; const got = [await tile('sales'), await tile('fitDone'), await tile('canDone'), await tile('missAppt'), await tile('fitRate')];
+      return { same: JSON.stringify(got) === JSON.stringify([F('n', r.sales), F('n', r.fitDone), F('n', r.canDone), F('n', r.missAppt), F('p', r.fitRate)].map(N)), got: got.join(' '), r }; };
+
+    for (const tab of ['vt_weekly', 'vt_daily']) { await reset(); await open(tab); ok(!(await page.$('#view .vt-dates')), tab + ' keeps its own weeks and days: no date boxes'); }
+    await reset(); await open('vt_mtd'); const b0 = await box();
+    ok(b0.from === '2026-10-26' && b0.to === '2026-11-10' && !b0.on, 'Month to date opens as before, the boxes showing the business month up to the newest upload', JSON.stringify(b0));
+    await pick('rfrom', '2026-11-02'); let b = await box(), f = await figs('2026-11-02', '2026-11-10');
+    ok(b.from === '2026-11-02' && b.to === '2026-11-10' && f.same, 'From 2 Nov: the box not touched stays, every tile is the engine figure', JSON.stringify(b) + f.got);
+    await pick('rto', '2026-11-06'); f = await figs('2026-11-02', '2026-11-06');
+    ok(f.same && /2 Nov to 6 Nov/.test((await box()).h), 'From 2 to 6 Nov', f.got);
+    ok(/Thu 5 Nov/.test(await viewText()), 'a day with no upload inside the dates is named');
+    ok(/No BI Inactive file is loaded yet/.test(await viewText()), 'no BI Inactive loaded: the Cancellations tile says so beside its 0');
+    const scr = await tablesOnScreen(), D5 = node('2026-11-02', '2026-11-06');
+    ok(scr.map((t) => t.sheet).join() === 'Day by day,Agents,Team leaders,Sub-campaigns,Lead sources' && scr[0].rows.length === 6 && N(scr[0].rows[5][1]) === F('n', D5.floor.range.sales), 'day by day, agents, team leaders, sub-campaigns and lead sources', scr.map((t) => t.sheet + t.rows.length).join());
+    ok(!scr.some((t) => t.head.includes('Rating')), 'no score for chosen dates');
+    await page.evaluate(() => { window.__xl = []; document.getElementById('vtExport').click(); });
+    const x = await page.evaluate(() => ({ cap: window.__xl[0], last: window.__vtLastExport }));
+    ok(x.cap && /^VT - All - 2 Nov to 6 Nov 2026\.xlsx$/.test(x.cap.name) && x.cap.sheets.length === scr.length && x.cap.sheets.every((s, i) => s.aoa.length - 1 === scr[i].rows.length && s.aoa.slice(1).every((row, ri) => row.every((v, ci) => N(F(x.last.sheets[i].types[ci], v)) === N(scr[i].rows[ri][ci])))), 'export: the same tables, every cell equal to the screen', x.cap && x.cap.name);
+    await page.evaluate(() => VTPages.set('tl', 'CB9191')); await settle();
+    ok((await tile('sales')) === N(F('n', D5.tlAgg.find((t) => t.tlCode === 'CB9191').range.sales)), 'the team leader filter reaches the tiles');
+    await page.evaluate(() => VTPages.clear()); await page.evaluate(() => VTPages.set('lead', 'referral')); await settle();
+    ok(!/undefined|NaN/.test(await viewText()), 'the lead source filter paints');
+    await page.evaluate(() => VTPages.clear()); await open('vt_report'); f = await figs('2026-11-02', '2026-11-06');
+    ok(f.same && (await box()).from === '2026-11-02', 'VT Report shows the same dates and the same figures', f.got);
+    await page.screenshot({ path: path.join(SHOTS, 'vt-pages-range.png'), fullPage: true });
+    ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no page-wide horizontal scroll at 1280 px');
+    await open('vt_weekly'); ok(/Week of/.test(await viewText()), 'Weekly is not moved by the chosen dates');
+    await open('vt_report'); await press('clear'); const back = await page.evaluate(() => ({ d: !!document.querySelector('#view [data-panel="kpis"]'), n: document.querySelectorAll('#view .vt-dates input').length }));
+    ok(back.d && back.n === 2, 'Back to business month: the VT Report is back, with its date boxes', JSON.stringify(back));
+    await press('week'); await page.selectOption('#view select[data-vt="cycle"]', 'cycle-2026-10'); await settle();
+    ok(await page.evaluate(() => document.querySelector('#view select[data-vtr="cycle"]').value === 'cycle-2026-10'), 'picking a business month leaves the dates and opens that month');
+    await page.evaluate(() => VTDash.set('cycle', 'cycle-2026-11')); await settle();
+
+    await open('vt_mtd'); await press('day'); ok((await box()).h.includes('Tue 10 Nov') && (await figs('2026-11-10', '2026-11-10')).same, 'Latest day is the newest upload', JSON.stringify(await box()));
+    await pick('rfrom', '2026-11-09'); await pick('rto', '2026-11-10');
+    /* the next day's files land: BI Active and BI Inactive of 11 Nov, one contract sold on an earlier day now cancelled */
+    const old = Object.values(FX.book.cases).find((c) => c.status === 'fitted' && c.soldOn && c.soldOn < '2026-11-09' && c.lastSeen === '2026-11-10');
+    Object.assign(old, { status: 'cancelled', statusOn: '2026-11-11', cancelReason: 'deactivated' }); FX.book.events.push({ caseNumber: old.caseNumber, onDate: '2026-11-11', from: 'fitted', to: 'cancelled', apptOn: old.apptOn });
+    for (const kind of ['bi_fitted', 'bi_inactive']) FX.receipts.push({ id: 900 + FX.receipts.length, kind, state: 'committed', extract_on: '2026-11-11', file_name: 'x.xlsx', counts: {}, unmatched: [], warnings: [], committed_at: '2026-11-12T06:00:00Z' });
+    const ui = await page.evaluate(() => JSON.parse(JSON.stringify(window.__mtd.state().ui.vt))); await reset(ui); await open('vt_mtd', ui); f = await figs('2026-11-09', '2026-11-11');
+    ok((await box()).to === '2026-11-11' && f.same && f.r.canDone === 1, 'after the next upload To has moved to it by itself, and the cancellation shows', JSON.stringify(await box()) + f.got);
+    ok(/BI Inactive is loaded to 11 Nov 2026/.test(await viewText()), 'the tile says how far BI Inactive is loaded');
+    await press('day'); ok((await tile('canDone')) === '1' && (await box()).h.includes('Wed 11 Nov'), 'Latest day moved too: 1 cancellation on the 11th, whatever day it was sold');
+    await pick('rfrom', '2026-01-05'); ok(/93 days or fewer/.test(await viewText()) && !!(await page.$('#view .vt-dates')), 'too many days: refused in words, the boxes stay');
+    await press('clear'); ok(await page.evaluate(() => [...document.querySelectorAll('#view .vt-card h3')].some((h) => /Hrs Ahead/.test(h.textContent))), 'and back to the month');
+  }
   ok(!errs.length, 'no page errors', errs.join(' ; '));
 } catch (e) { ok(false, 'the suite ran', String((e && e.stack) || e).slice(0, 600)); }
 finally { await browser.close(); server.close(); }

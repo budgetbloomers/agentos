@@ -275,6 +275,7 @@ function controlsHtml(D) {
     + cycleKeys().map(function (k) { return opt(k, monthOf(k) + ' (26th–25th)', k === currentCycle().key); }).join('') + '</select>'
     + '<select aria-label="View" data-vtr="view" onchange="VTDash.set(\'view\',this.value)">'
     + R().views.list.map(function (v) { return opt(v.k, v.label, v.k === viewKey()); }).join('') + '</select>'
+    + (root.VTPages ? root.VTPages.dateHtml({ receipts: C.receipts, cyc: currentCycle() }) : '')
     /* E3: the whole dashboard as one workbook, built from the model this page is painting right now */
     + (D ? '<button class="btn small" id="vtrExport" onclick="VTDash.exportView()">' + DL + '<span>Export .xlsx</span></button>' : '');
   return '<div class="filters vt-filters">' + html + '</div>'
@@ -957,6 +958,7 @@ var DL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-widt
 function render() {
   var eng = E(), st = ST(), ch = CH();
   if (!eng || !st || !ch) return '<div class="card"><div class="empty"><div class="big">The VT Report did not load</div>Refresh the page.</div></div>';
+  if (root.VTPages && root.VTPages.rangeChoice()) return root.VTPages.renderRange();   // spec 089: chosen dates, one view for both pages
   ensure();
   if (C.status === 'error') return headHtml(null) + warn('The Vehicle Tracking book could not be read', C.error || '',
     'Nothing on this page is shown from an old copy. <button class="btn small primary" onclick="VTDash.retry()">Retry</button>', 'crit');
