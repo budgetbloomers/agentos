@@ -1571,7 +1571,7 @@ var RANGE_MAX_DAYS = 93;   // the campaign manager's limit (worker/src/range.mjs
 /** the dates a person asked for → {from, to} or {error}. An empty `to` is the newest upload; an empty `from` the start of
  *  that business month; the wrong way round is swapped; nothing runs past the newest upload. */
 function rangeOf(from, to, latest) {
-  var iso10 = /^20\d{2}-\d{2}-\d{2}$/, a = iso10.test(from || '') ? from : null, b = iso10.test(to || '') ? to : null, x;
+  var iso10 = /^\d{4}-\d{2}-\d{2}$/, a = iso10.test(from || '') ? from : null, b = iso10.test(to || '') ? to : null, x;
   if (!latest) return { error: 'No Vehicle Tracking upload has been loaded yet.' };
   if (a && b && a > b) { x = a; a = b; b = x; }
   if (a && a > latest) return { error: 'The newest Vehicle Tracking upload is ' + latest + ', so there is nothing from ' + a + ' on yet.' };
