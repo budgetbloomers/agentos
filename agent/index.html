@@ -2309,8 +2309,23 @@ function nbaNorm(a){
 }
 function nbaAgents(){ var n=D.nba; var rows=(n&&!n.error&&n.agents)?n.agents:[];
   return rows.map(nbaNorm); }
-/* the score a team leader reads beside a ladder row: the VAS composite when published, else the ladder's own */
-function teamScoreOf(a){ var v=journeyFor(a.cb); return (v&&v.composite&&v.composite.rated!==false&&v.composite.adj!=null)?v.composite.adj:a.composite.adj; }
+/* THE SCORE A LEADER READS IS THE SCORE ON THE AGENT'S OWN CARD (spec 088 R3): the VT rating for a Vehicle Tracking agent,
+   the VAS composite for everyone else. The ladder's own composite is internal to the ladder: it read 87 beside a VT card of
+   61,1. It stands in only when no card is published for the agent at all. */
+function vtScoreOf(a){ return window.VTView&&VTView.scoreFor?VTView.scoreFor(a.cb):undefined; }
+function vasRatedOf(a){ var v=journeyFor(a.cb), c=v&&v.composite; return c&&c.rated!==false&&c.adj!=null?c:null; }
+function teamScoreOf(a){ var vt=vtScoreOf(a); if(vt) return vt.score;
+  if(a.campaign==='VT') return null;                       // the VT slice has not landed yet: a dash, never the wrong score
+  var c=vasRatedOf(a); if(c) return c.adj;
+  var v=journeyFor(a.cb); return v&&v.composite?null:a.composite.adj; }   // a card that says "not rated" is a dash here too
+/* where most of THAT score's points are still open, named by the same card */
+function teamDriverOf(a){ var vt=vtScoreOf(a); if(vt) return vt.driver;
+  if(a.campaign==='VT') return null;
+  var c=vasRatedOf(a), w=c&&c.weakest; if(!w) return null;
+  var p=(c.parts||[]).filter(function(x){return x.k===w.k;})[0], v=p?p.value:null;
+  return {label:w.label, points:w.available,
+    now:v==null?'—':w.k==='gwpSale'||w.k==='gwpTotal'?R(v):w.k==='talk'?num(v,0)+' min':num(v,0)+'%'}; }
+function byLadder(a,b){ return (a.nba.lvl-b.nba.lvl)||((teamScoreOf(a)||0)-(teamScoreOf(b)||0)); }
 function nbaBy(cb){ var a=nbaAgents(); for(var i=0;i<a.length;i++) if(a[i].cb===cb) return a[i]; return null; }
 function nbaMissingCard(){
   var n=D.nba;
@@ -2342,9 +2357,7 @@ function byDeadline(h){ return h==null?'—':(h<=24?'Within 24 hours':h<=48?'Wit
    Ordered by the ladder, because that IS the order: it is checked top to bottom
    and the first rule that fires is the single next best action. */
 function pageMyTeam(){
-  var everyone=nbaAgents().slice().sort(function(a,b){
-    return (a.nba.lvl-b.nba.lvl) || ((a.composite.adj||0)-(b.composite.adj||0));
-  });
+  var everyone=nbaAgents().slice().sort(byLadder);
   var closed=everyone.filter(actDone);
   var list=everyone.filter(function(a){return !actDone(a);});   // Done → off this page (Nick, 2026-09-17)
   var need=list.filter(function(a){return a.nba.lvl<=2;});
@@ -2358,12 +2371,15 @@ function pageMyTeam(){
     +'<div class="ac-meta">'+num((D.agents||[]).length)+' agents'
     +(camps.length?' · '+esc(camps.join(' and ')):'')+' · '+esc(prettyPeriod())+'</div></div></div>';
 
+  /* a Vehicle Tracking team has no VAS target: its own, from the VT digest, never "0 of 0" (spec 088 R4) */
+  var vtT=!(t.target>0)&&window.VTView&&VTView.teamTarget?VTView.teamTarget():null;
+  if(vtT) t=vtT;
   var pctT=t.pctT==null?0:t.pctT;
   var remain=Math.max(0,Math.ceil((t.target||0)-(t.sales||0)));
   var cards='<div class="kpi-grid three">'
     +'<div class="kpi"><div class="kpi-name">Team target</div>'
       +'<div class="kpi-val num">'+num(t.sales)+' of '+num(t.target)+'</div>'
-      +'<div class="kpi-sub">'+num(remain)+' qualifying sales remaining</div>'
+      +'<div class="kpi-sub">'+num(remain)+(vtT?' sales behind the target so far · business month':' qualifying sales remaining')+'</div>'
       +'<div class="track" style="margin-top:9px"><i style="width:'+Math.min(100,Math.round(pctT*100))+'%;background:var(--ink)"></i></div></div>'
     +'<div class="kpi '+(need.length?'alert':'')+'"><div class="kpi-name">Agents needing help</div>'
       +'<div class="kpi-val num'+(need.length?' bad':'')+'">'+num(need.length)+'</div>'
@@ -2410,7 +2426,7 @@ function pageMyTeam(){
          reading 71 beside a breakdown that adds to 56,7. The NBA rule, its reason and its action
          stay the ladder's. Falls back to the ladder's figure only when VAS has not rated the agent. */
       +'<div class="lead-b"><b>Agent rating:</b> '+num(teamScoreOf(a))+' out of 100'
-      +(a.driver?' — most points available in '+esc(a.driver.label):'')+'</div>'
+      +(teamDriverOf(a)?' — most points available in '+esc(teamDriverOf(a).label):'')+'</div>'
       +'<div class="lead-b"><b>Do this:</b> '+esc(a.nba.action||'—')+'</div>'
       +(a.nba.hrs!=null?'<div class="lead-b"><b>By:</b> '+esc(byDeadline(a.nba.hrs))+'</div>':'')
       +'<button class="btn primary" data-cb="'+esc(a.cb)+'">Open '+esc(firstName(a.name))+'</button>'
@@ -2455,7 +2471,8 @@ function pageMyTeam(){
 
 /* ---- SCREEN 2 · TEAM RESULTS ---- */
 function pageTeamResults(){
-  var list=nbaAgents().slice().sort(function(a,b){ return (a.nba.lvl-b.nba.lvl)||((a.composite.adj||0)-(b.composite.adj||0)); });
+  var list=nbaAgents().slice().sort(byLadder);
+  var scored=list.map(teamScoreOf).filter(function(v){return v!=null;});
   if(!list.length) return '<div class="card"><h3>Your Team Results</h3>'
     +'<p class="why">Agents on target, the next best action for each, and what is coming off the score.</p></div>'
     +nbaMissingCard();
@@ -2475,9 +2492,9 @@ function pageTeamResults(){
     +'<div class="kpi"><div class="kpi-name">On a compliance tier</div>'
       +'<div class="kpi-val num">'+num(list.filter(function(a){return a.r2a.tier&&a.r2a.tier!=='Tier 0';}).length)+' of '+num(list.length)+'</div>'
       +'<div class="kpi-sub">Critical fails to coach. A tier never withholds Elite or moves a score.</div></div>'
-    +'<div class="kpi"><div class="kpi-name">Average composite</div>'
-      +'<div class="kpi-val num">'+num(list.reduce(function(n,a){return n+(a.composite.adj||0);},0)/list.length,1)+'</div>'
-      +'<div class="kpi-sub">Out of 100, after penalties.</div></div>'
+    +'<div class="kpi"><div class="kpi-name">Average score</div>'
+      +'<div class="kpi-val num">'+(scored.length?num(scored.reduce(function(n,v){return n+v;},0)/scored.length,1):'—')+'</div>'
+      +'<div class="kpi-sub">Out of 100 — the score on each agent&rsquo;s own card.</div></div>'
     +'</div>';
 
   /* NEXT BEST ACTION — ONE PER AGENT. Checked top to bottom; the first rule that
@@ -2489,18 +2506,16 @@ function pageTeamResults(){
     +'<span class="pill g">P4</span></p>'
     +'<div class="scroller"><table class="tbl nbatbl"><thead><tr>'
     +'<th class="l">Agent</th><th class="l">NBA</th><th class="l">Reason</th><th class="l">Action</th>'
-    +'<th class="num">Composite</th></tr></thead><tbody>'
+    +'<th class="num">Score</th></tr></thead><tbody>'
     +list.map(function(a){
       var l=lvlOf(a.nba.lvl);
-      /* "before" only when a penalty moved the score — the same number twice is noise */
-      var before=(a.composite.raw!=null&&num(a.composite.raw)!==num(a.composite.adj))?'<div class="before">'+num(a.composite.raw)+' before</div>':'';
       return '<tr><td class="l"><button class="lnk" data-cb="'+esc(a.cb)+'">'+esc(a.name)+'</button>'
         +'<div class="sub2">'+esc(a.cb)+' · '+esc(a.group||'')+'</div></td>'
         +'<td class="l"><div class="nbastack"><span class="pill '+l.p+'">P'+a.nba.lvl+' · '+esc(a.nba.code)+'</span>'
         +'<div class="nbaname">'+esc(a.nba.label)+'</div></div></td>'
         +'<td class="l sml">'+esc(a.nba.reason||'—')+'</td>'
         +'<td class="l sml">'+esc(a.nba.action||'—')+'</td>'
-        +'<td class="num"><b>'+num(a.composite.adj)+'</b>'+before+'</td></tr>';
+        +'<td class="num"><b>'+num(teamScoreOf(a))+'</b></td></tr>';
     }).join('')+'</tbody></table></div></div>';
 
   /* TWO-CHECK: value is checked BEFORE volume, and the wording says which. */
@@ -2548,19 +2563,16 @@ function pageTeamResults(){
     +esc((D.nba&&D.nba.period&&D.nba.period.to)||'?')+' — far wider than the month you are looking at. '
     +'Scores and actions below come from that window, so treat them as history, not as today. '
     +'Your agents are not being shown next best actions from it.</p></div>';
-  var top3=list.slice().filter(function(a){return a.driver;})
-    .sort(function(a,b){return (b.driver.points||0)-(a.driver.points||0);}).slice(0,3);
+  var top3=list.map(function(a){return {name:a.name,d:teamDriverOf(a)};}).filter(function(x){return x.d&&x.d.points>0;})
+    .sort(function(a,b){return b.d.points-a.d.points;}).slice(0,3);
   var spend=top3.length?'<div class="card"><h3>Where your time buys the most</h3>'
     +'<p class="why">The three agents with the most points sitting unclaimed, and the one driver to spend the time on. '
     +'Not a ranking — every agent is measured against their own tenure group.</p>'
     +'<div class="scroller"><table class="tbl"><thead><tr><th class="l">Agent</th>'
     +'<th class="l">Spend the time on</th><th>Now</th><th>Points to release</th></tr></thead><tbody>'
-    +top3.map(function(a){
-      var now={qa:a.stats.qa==null?null:pct(a.stats.qa,0),conv:a.stats.conv==null?null:pct(a.stats.conv,0),
-        gwpSale:a.stats.gwpSale==null?null:R(a.stats.gwpSale),targetAch:a.stats.ta==null?null:num(a.stats.ta,0)+'%',
-        talk:a.stats.talkDay==null?null:num(a.stats.talkDay,0)+'m',attendance:a.stats.att==null?null:pct(a.stats.att,0)}[a.driver.key];
-      return '<tr><td class="l">'+esc(a.name)+'</td><td class="l">'+esc(a.driver.label)+'</td>'
-        +'<td class="num">'+(now||'—')+'</td><td class="num"><b>'+num(a.driver.points,1)+'</b></td></tr>';
+    +top3.map(function(x){
+      return '<tr><td class="l">'+esc(x.name)+'</td><td class="l">'+esc(x.d.label)+'</td>'
+        +'<td class="num">'+esc(x.d.now)+'</td><td class="num"><b>'+num(x.d.points,1)+'</b></td></tr>';
     }).join('')+'</tbody></table></div></div>':'';
 
   return staleWarn+banner+cards+ladder+two+adj+spend;
@@ -2673,11 +2685,11 @@ function nbaDetail(){
     +(a.nba.hrs!=null?'<div class="nbab"><b>By:</b> '+esc(byDeadline(a.nba.hrs))+'</div>':'')
     +'</div>';
 
+  var sc=teamScoreOf(a);
   var score='<div class="card"><h3>The score, and what came off it</h3>'
     +'<div class="ac-tiles">'
-    +acTile('COMPOSITE',f1(a.composite.adj),'Out of 100, after penalties',
-        a.composite.adj>=75?'pass':(a.composite.adj>=55?'watch':'focus'))
-    +acTile('BEFORE PENALTIES',f1(a.composite.raw),'The weighted score itself','none')
+    +acTile('SCORE',f1(sc),'Out of 100 — the agent\'s own rating card',
+        sc==null?'none':(sc>=75?'pass':(sc>=55?'watch':'focus')))
     +acTile('CRITICAL FAILS',num(a.r2a.fails),
         (a.r2a.cfr==null?'':'CFR '+num(a.r2a.cfr,1)+'% of audited calls'),
         a.r2a.fails?'focus':'pass')
@@ -2751,7 +2763,7 @@ function drawerHTML(P){
   var a=P.me, n=(P.nba&&P.nba.agent)||null;
   if(!a) return '<div class="dk-body"><p class="dk-empty">No published figures for this agent this month.</p></div>';
 
-  var score=n?n.composite.adj:null;
+  var score=n?teamScoreOf(nbaNorm(n)):null;   // the agent's own card's score (spec 088 R3)
   var ring=(function(){
     if(score==null) return '';
     var pctv=Math.max(0,Math.min(100,score));
@@ -2798,7 +2810,7 @@ function drawerHTML(P){
       +'<p><b>What happens next:</b> '+esc(n.nba.action||'—')+'</p>'
       +'</div>'
       +'<div class="dk-mini">'
-      +'<span>Composite <b>'+num(n.composite.adj,1)+'</b> <i>of 100, after '+num(n.composite.pen,1)+' off</i></span>'
+      +'<span>Score <b>'+num(score,1)+'</b> <i>of 100</i></span>'
       +'<span>Critical fails <b>'+num(n.r2a.fails)+'</b> <i>'+esc(n.r2a.tier||'Tier 0')+'</i></span>'
       +'<span>Elite <b>'+esc(n.r2a.elite||'Eligible')+'</b></span>'
       +'<span>Two checks <b>'+esc(n.twoCheck.status||'—')+'</b></span>'

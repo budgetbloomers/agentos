@@ -133,6 +133,28 @@ export function classifyUnmatched(names, prior, newestAsOf) {
   return { dropped, left, never, onNewest, newest: newestAsOf, previous };
 }
 
+/* SPEC 088 R5: A LEAVER IS NOT "ON NO LIST". The look-back above is 45 days and compares whole names, so a seller who left
+   earlier, or whose Sales Force name carries a middle name the list does not, read as never listed and somebody was sent to
+   fix a name that was right. Those few are looked up once more by first + last name on every accepted VT list. Naming the
+   cause is all this does: it credits nobody. A hit on the newest list stays "never": that one does need the name fixed. */
+const firstLast = (s) => { const t = normName(s).split(' ').filter(Boolean); return t.length > 1 ? [t[0], t[t.length - 1]] : null; };
+export function neverQuery(names) {
+  const ks = [...new Set((names || []).map(firstLast).filter(Boolean).map((k) => k.join('*')))].slice(0, 25);
+  return ks.length ? 'agent_list_raw?select=name,sf,as_of&campaign=eq.VT&accepted=is.true&or=(' + ks.flatMap((k) => ['name.ilike.' + k, 'sf.ilike.' + k]).join(',') + ')&order=as_of.desc&limit=1000' : null;
+}
+export function placeNever(split, rows) {
+  const last = {};
+  for (const r of rows || []) for (const n of [r.name, r.sf]) {
+    const k = firstLast(n), d = String(r.as_of || '').slice(0, 10); if (k && d > (last[k.join(' ')] || '')) last[k.join(' ')] = d;
+  }
+  const out = { ...split, dropped: [...split.dropped], left: [...split.left], never: [] };
+  for (const n of split.never) {
+    const k = firstLast(n), d = k && last[k.join(' ')];
+    if (!d || d >= split.newest) out.never.push(n); else (d === split.previous ? out.dropped : out.left).push({ name: n, lastListed: d });
+  }
+  return out;
+}
+
 /**
  * The VT alerts from what the cron read. Pure.
  *   t.uploads   vt_uploads rows (newest first, ≤ 60) | null/undefined = unreadable → no opinion at all
@@ -293,6 +315,8 @@ export async function gatherVt(DB, rows, nowMs = Date.now()) {
       const since = new Date(nowMs - 45 * 864e5).toISOString().slice(0, 10);
       const prior = await DB.select('agent_list_raw?select=name,sf,as_of&campaign=eq.VT&accepted=is.true&as_of=gte.' + since + '&order=as_of.desc&limit=5000');
       if (Array.isArray(prior) && prior.length) out.unmatchedSplit = classifyUnmatched(umNames, prior, prior.map((r) => String(r.as_of || '').slice(0, 10)).sort().pop());
+      const more = out.unmatchedSplit && neverQuery(out.unmatchedSplit.never);
+      if (more) { const older = await DB.select(more); if (Array.isArray(older)) out.unmatchedSplit = placeNever(out.unmatchedSplit, older); }
     } catch (e) { out.unmatchedSplit = undefined; }
   }
   let last = null;

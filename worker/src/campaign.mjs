@@ -495,10 +495,13 @@ function agg(rows, digest) {
   o.contactRate = o.calls ? o.ans / o.calls : null;
   o.attempts = (o.leadsKnown && o.leads) ? o.calls / o.leads : null;
   o.leadCover = (o.leadsKnown && o.sales) ? o.leads / o.sales : null;
-  /* MTD comparison prorates the full-month target by days worked — the digest's
-     target is the whole month's, and comparing month-to-date sales to it made
-     every team read 40% behind on the 12th. */
-  o.targetMtd = wd ? o.target * Math.min(1, dd / wd) : o.target;
+  /* THE DIGEST'S TARGET IS ALREADY MONTH TO DATE (spec 088 R1): daily target × Employed Shifts, and a day with no data
+     yet is no shift. It was cut a second time here by days elapsed, so on day 15 of 21 a floor at 80 % read 112 %.
+     The whole month's figure is that target on the projection's own scale (planned ÷ completed dialling days). */
+  const toMonth = dd && wd > dd ? wd / dd : 1;
+  o.targetMtd = o.target;
+  o.targetMonth = Math.round(o.target * toMonth);
+  o.gwpTMonth = o.gwpT * toMonth;
   o.pct = o.targetMtd ? o.sales / o.targetMtd : null;
   o.behind = o.pct != null && o.pct < 1;
   /* Projection: avg GWP per completed dialling day × planned dialling days —
@@ -664,7 +667,7 @@ export function cmOverviewBody(digest, auth, assist, ctx, opts) {
         || teamAs(teamKeyOf(tl, label));
       const lad = ladder(t, as, slaC);
       return { tl, cb: leader ? leader.cb : '', team: label + ' · ' + (tl.split(/\s+/)[0] || tl),
-        agents: t.agents, sales: t.sales, target: Math.round(t.targetMtd), targetMonth: t.target,
+        agents: t.agents, sales: t.sales, target: Math.round(t.targetMtd), targetMonth: t.targetMonth,
         pct: t.pct, gwp: Math.round(t.gwp), aveG: t.aveG, qa: t.qa, canc: t.canc, cancRate: t.cancRate,
         conv: convOf(t, slaC), leads: t.leadsKnown ? t.leads : null, contactRate: contactOf(t), ...whyOf(t, slaC),
         att: t.att, talkPerDay: t.talkPerDay, fails: t.fails,
@@ -686,8 +689,8 @@ export function cmOverviewBody(digest, auth, assist, ctx, opts) {
 
     /* The fourteen measures. null = not published yet; never a zero. */
     const kpis = {
-      sales: { v: c.sales, target: Math.round(c.targetMtd), month: c.target, pct: c.pct },
-      gwp: { v: Math.round(c.gwp), target: gwpMonthOv != null ? Math.round(gwpMonthOv) : Math.round(c.gwpT),
+      sales: { v: c.sales, target: Math.round(c.targetMtd), month: c.targetMonth, pct: c.pct },
+      gwp: { v: Math.round(c.gwp), target: gwpMonthOv != null ? Math.round(gwpMonthOv) : Math.round(c.gwpTMonth),
         set: gwpMonthOv != null || undefined, projected: c.projGwp == null ? null : Math.round(c.projGwp) },
       aveG: aveGKpi(c.aveG, slaC),
       /* No pitch count exists anywhere in this suite — answered calls are contacts,
@@ -766,8 +769,8 @@ export function cmOverviewBody(digest, auth, assist, ctx, opts) {
       agentIndex: onePerPerson(rows).map((a) => ({ code: a.code, name: a.name })),
       teams,
       kpis: {
-        sales: { v: c.sales, target: Math.round(c.targetMtd), month: c.target, pct: c.pct },
-        gwp: { v: Math.round(c.gwp), target: Math.round(c.gwpT), projected: c.projGwp == null ? null : Math.round(c.projGwp) },
+        sales: { v: c.sales, target: Math.round(c.targetMtd), month: c.targetMonth, pct: c.pct },
+        gwp: { v: Math.round(c.gwp), target: Math.round(c.gwpTMonth), projected: c.projGwp == null ? null : Math.round(c.projGwp) },
         aveG: aveGKpi(c.aveG, sla),
         pitches: null,
         conv: convOf(c, sla),

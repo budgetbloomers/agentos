@@ -149,6 +149,16 @@ ok(cud.kpis.sales.v === 330 && cud.teams.reduce((n, t) => n + t.sales, 0) === 33
 ok(cud.kpis.pitches === null && cud.kpis.conv === null && cud.kpis.checks === null, 'unsourced measures are null — an absence is not a nought');
 ok(Math.round(cud.kpis.gwp.projected) === Math.round((32900 / 20) * 21), 'projection = GWP/diallingDays × workingDays');
 ok(cud.teams.length === 2, 'a team is one leader AND one campaign — Shane appears once per campaign');
+/* spec 088 R1/R2: the digest's target is daily target × Employed Shifts, days with data only — already month to date.
+   The fixture is day 20 of 21, so a second cut by 20/21 shows. */
+ok(cud.kpis.sales.target === 540 && Math.abs(cud.kpis.sales.pct - 330 / 540) < 1e-9, 'the month-to-date target is the digest\'s own (540), never cut a second time by days elapsed', JSON.stringify(cud.kpis.sales));
+ok(cud.teams.every((t) => t.target === (t.tl === 'Renolan Pillay' ? 360 : 180) && Math.abs(t.pct - t.sales / t.target) < 1e-9), 'every team row too — the same percentage its leader reads');
+ok(cud.kpis.sales.month === 567 && cud.teams.find((t) => t.tl === 'Renolan Pillay').targetMonth === 378, 'the whole month\'s sales target = the target so far × 21/20');
+ok(cud.kpis.gwp.target === Math.round(53460 / 20 * 21), 'the GWP "month target" is the whole month\'s, on the projection\'s own scale', String(cud.kpis.gwp.target));
+{ const mid = cmOverviewBody({ ...digest, diallingDays: 15 }, authorise(cmUser, digest), { requests: [] }, globalThis.__cmCtx);
+  const c15 = mid.campaigns.find((c) => c.key === 'cuddle');
+  ok(c15.kpis.sales.target === 540 && c15.kpis.sales.month === 756, 'day 15 of 21: 540 so far, 756 for the month');
+  ok(mid.campaigns[0].key === 'all' && mid.campaigns[0].kpis.sales.target === 640 && Math.abs(mid.campaigns[0].kpis.sales.pct - 390 / 640) < 1e-9, 'All campaigns: 390 of 640 = 61 %, not 85 %', JSON.stringify(mid.campaigns[0].kpis.sales)); }
 ok(body.freshness.label.indexOf('live') === -1 && body.freshness.label.indexOf('real time') === -1, 'freshness language never says live/real time');
 
 console.log('C. THE PIPELINE — restricted, duplicates, one search');

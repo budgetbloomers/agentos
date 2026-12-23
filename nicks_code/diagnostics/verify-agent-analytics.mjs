@@ -821,7 +821,7 @@ function loadPage(fetchImpl) {
   };
   const fn = new Function(
     'document', 'window', 'localStorage', 'location', 'fetch', 'URLSearchParams', 'setTimeout', 'Intl', 'console',
-    src + '\nreturn {show,notReported,commCalc,heroHTML,doneHTML,trackHTML,standHTML,whatIfHTML,comsPage,coachHTML,coachTeamHTML,teamView,loginScreen,greeting,sastHour,prettyPeriod,setD:function(d){D=d},setMe:function(m){ME=m},setTeam:function(t){TEAM=t},setView:function(v){VIEW=v},'
+    src + '\nreturn {pageTeamResults,show,notReported,commCalc,heroHTML,doneHTML,trackHTML,standHTML,whatIfHTML,comsPage,coachHTML,coachTeamHTML,teamView,loginScreen,greeting,sastHour,prettyPeriod,setD:function(d){D=d},setMe:function(m){ME=m},setTeam:function(t){TEAM=t},setView:function(v){VIEW=v},'
     + 'getD:function(){return D},getView:function(){return VIEW},cellOf,reportMTD,reportWeekly,reportDaily,reportTLSummary,exportReports,refreshPortal,liveFiguresChanged,setDayFilter:function(d){DAY_FILTER=d},setForm:function(f){FORM=f},render,'
     + 'sidebarHTML,pgMyHelp,helpPage,setHelpUnread:function(n){HELP_UNREAD=n},setMyHelp:function(m){MYHELP=m},setHelpD:function(h){HELPD=h},'
     + 'agentKpis,drillPanelHTML,todayHTML,campaignSplitHTML,commissionSplitHTML,calcNow,calcNowInitial};'
@@ -1086,6 +1086,17 @@ try {
   if (!/<table class="tbl tltable"/.test(html)) throw new Error('the team is not rendered as the AgentOS agents table');
   if (!/class="totrow"/.test(html)) throw new Error('the agents table has no team totals row');
   ok('the team leader page is the AgentOS agents table, with totals and a coaching column');
+  /* spec 088 R3: Team Results shows the score on the agent's own card, not the action ladder's internal composite */
+  { const row = (cb, name, adj) => ({ cb, name, group: 'EXP', nba: { lvl: 2, code: 'R6', label: 'Low', reason: 'r', action: 'a' }, composite: { adj, raw: adj, pen: 0 }, r2a: { fails: 0, tier: 'Tier 0' }, twoCheck: { status: 'Both Pass' } });
+    const d0 = P.getD(), ag = { ...(d0.agents[0]), composite: { rated: true, adj: 61, score: 61, weakest: { k: 'qa', label: 'QA Score', available: 14.2 }, parts: [{ k: 'qa', value: 64.6 }] } };
+    P.setD({ ...d0, agents: [ag], nba: { updatedAt: '2026-08-04T06:00:00Z', period: { from: '2026-08-01', to: '2026-08-04' }, workDays: 3, agents: [row(ag.code, ag.name, 88)] } });
+    const t = P.pageTeamResults().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    P.setD(d0);
+    (/ 61 /.test(t) && !/ 88[ ,]/.test(t) && /Average score 61,0/.test(t)) ? ok('Team Results shows the agent card\'s score (61), never the ladder\'s own composite (88)') : bad('Team Results paints a second score', t.slice(0, 500));
+    P.setD({ ...d0, agents: [{ ...ag, composite: { rated: false, adj: null, score: null } }], nba: { updatedAt: '2026-08-04T06:00:00Z', period: { from: '2026-08-01', to: '2026-08-04' }, workDays: 3, agents: [row(ag.code, ag.name, 88)] } });
+    const u = P.pageTeamResults().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '); P.setD(d0);
+    (!/ 88[ ,]/.test(u) && /Average score —/.test(u)) ? ok('an agent whose card says "not rated" is a dash on Team Results, never the ladder\'s 88') : bad('an unrated agent shows a score', u.slice(0, 500));
+    (/Where your time buys the most.*QA Score 65% 14,2/.test(t) && !/\d{4,}%/.test(t)) ? ok('"Where your time buys the most" reads the card\'s weakest driver, value and points (QA 65 %, 14,2)') : bad('the time card does not read the agent card', t.slice(-400)); }
 } catch (e) {
   bad('team leader page', e.message);
 }

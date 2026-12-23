@@ -1301,6 +1301,20 @@ window.VTView = {
     return '<tr class="vt-teamrow" data-vtrow="' + esc(r.code) + '">' + nm + '<td colspan="11"><b>Vehicle Tracking</b> · ' + esc(subLabel(r.sub)) + ' · ' + esc(ratingText(r)) + ' · sales ' + n0(m.sales) + ' · fitted ' + p1(m.fitRate)
       + ' · missed ' + p1(m.missRate) + ' · ' + p1(m.toTarget) + ' to target <button class="btn2" data-vtcb="' + esc(r.code) + '">Open VT card</button></td></tr>';
   },
+  /* scoreFor(cb): the agent's own VT score for a leader's page (spec 088 R3) — undefined = not a VT agent on this slice,
+     so the VAS card answers; score null = a VT agent with no rating yet, which paints a dash, never another score */
+  scoreFor: function (cb) {
+    var r = ((VT.team && VT.team.agents) || []).filter(function (x) { return x.code === cb; })[0]; if (!r) return undefined;
+    var g = r.rating || {}, wk = (g.parts || []).filter(function (p) { return p.k === g.weakest; })[0];
+    return { score: g.rated ? g.adj : null, driver: g.rated && wk ? { label: drv(VT.team, wk.k).label, points: wk.available, now: fmtDrv(wk) } : null };
+  },
+  /* teamTarget(): the leader's VT team against its target so far — the engine's own team rule (targeted agents only) */
+  teamTarget: function () {
+    var ags = ((VT.team && VT.team.agents) || []).filter(function (a) { return a.target > 0; }); if (!ags.length) return null;
+    var o = { sales: 0, target: 0 };
+    ags.forEach(function (a) { o.sales += (a.mtd && a.mtd.current) || 0; o.target += a.target * (a.workingDays || 0); });
+    o.pctT = o.target ? o.sales / o.target : null; return o;
+  },
   boot: function () { ensureScope(false); },
   exportReport: exportReport,
   state: function () { return { team: VT.team, cycle: VT.cycle, back: VT.back || '' }; },

@@ -914,6 +914,25 @@ publish();
     ok(!!L && !/you need about|Your last session|your daily target/.test(L.t) && /they need about|their daily target|Their last session/.test(L.t),
       '…worded about the agent ("they" / "their"), never "you"', L && L.t.slice(0, 260));
   }
+  /* spec 088 R3/R4: the leader's My Team, Team Results and drill-down show the agent's own VT score, never the ladder's
+     internal composite (it read 87 beside a card of 61,1), and the team card is the VT target, never "0 of 0" */
+  { const own = VT.agents.find((a) => a.code === 'CB9101').rating;
+    const S = await page.evaluate(() => {
+      const keep = [D.nba, D.totals]; D.totals = { sales: 0, target: 0, pctT: null };
+      const row = (cb, adj) => ({ cb, name: cb, campaign: 'VT', group: 'EXP - VT', nba: { lvl: 2, code: 'R6', label: 'Low Sales Achievement', reason: 'r', action: 'a' },
+        composite: { adj, raw: adj, pen: 0 }, r2a: { fails: 0, tier: 'Tier 0' }, twoCheck: { status: 'Both Pass' }, stats: {}, driver: { key: 'talk', label: 'Ladder Driver', points: 4.7 } });
+      D.nba = { updatedAt: '2026-11-24T06:00:00Z', period: { from: '2026-11-01', to: '2026-11-24' }, workDays: 17, agents: [row('CB9101', 12.3)] };
+      const text = (h) => { const e = document.createElement('div'); e.innerHTML = h; return e.textContent.replace(/\s+/g, ' '); };
+      const o = { one: teamScoreOf(D.nba.agents[0]), my: text(pageMyTeam()), res: text(pageTeamResults()) };
+      D.nba = keep[0]; D.totals = keep[1]; return o; });
+    ok(S.one === own.adj, 'the leader reads the VT card\'s score', S.one + ' vs ' + own.adj);
+    ok(S.my.includes('Agent rating: ' + nf(own.adj, 0) + ' out of 100') && !/Ladder Driver/.test(S.my), 'My Team: "Agent rating" is that score and names that card\'s driver', S.my.slice(0, 500));
+    { const w = VT.drivers.find((d) => d.k === own.weakest);
+      ok(!!w && S.my.includes('most points available in ' + w.label) && S.res.includes(w.label), '…by the card\'s own name for it', w && w.label); }
+    ok(S.res.includes(nf(own.adj, 0)) && !/Average composite/.test(S.res) && !/12,3/.test(S.res), 'Team Results: the same score in the list and in the average', S.res.slice(0, 400));
+    const tl = VT.tlAgg.find((x) => x.tlCode === 'CB9190'), tg = tl.agents ? VT.agents.filter((a) => a.tlCode === 'CB9190' && a.target > 0) : [];
+    const want = tg.reduce((n, a) => n + a.target * a.workingDays, 0);
+    ok(want > 0 && !/Team target 0 of 0/.test(S.my) && S.my.includes(' of ' + nf(want, 0)), 'the team card is the VT target so far', want + ' | ' + S.my.slice(0, 200)); }
   await page.evaluate(() => document.getElementById('vtOv').remove());
   const navs = await page.evaluate(() => { VIEW = 'mtd_team'; render(); return [...document.querySelectorAll('[data-report]')].map((b) => b.textContent); });
   ok(['VT Month to date', 'VT Weekly', 'VT Daily'].every((x) => navs.includes(x)) && navs.includes('Month to date'), 'Reports: the VAS tabs AND VT Month to date / VT Weekly / VT Daily', navs.join(','));

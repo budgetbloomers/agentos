@@ -128,6 +128,20 @@ ok('the tables past ~2× the plan → vt-db-size', H.evaluateVtHealth({ now: T0,
   ok('the alert splits the three causes, each with its fix (live 30 Nov: 5 dropped, 10 left earlier, 3 never listed)', !!u && /5 were on the Fri 27 Nov list and are not on the newest \(Mon 30 Nov\)/.test(u.message) && /re-upload/i.test(u.message)
     && /3 left the VT list earlier \(last listed Tue 3 Nov – Wed 18 Nov\)/.test(u.message) && /3 are on no Agent List/.test(u.message) && /alias/.test(u.message), u && u.message);
   ok('…and still carries no seller names', !!u && !/\b[a-e]\b,|n1[0-2]/.test(u.message)); }
+{ /* spec 088 R5 (23 Dec 2026): four leavers were called "on no Agent List" — two last listed before the 45-day look-back, two
+     listed without the middle name Sales Force prints. A seller the look-back misses is looked up once more by first + last. */
+  const split = { dropped: [], left: [{ name: 'old leaver', lastListed: '2026-11-12' }], never: ['mala testone', 'thabani midname testtwo', 'zack mwamba', 'nomsa respelt', "o'test; drop"], onNewest: [], newest: '2026-12-22', previous: '2026-12-21' };
+  const rows = [{ name: 'Mala Testone', sf: null, as_of: '2026-11-03' }, { name: 'Mala Testone', sf: null, as_of: '2026-10-05' }, { name: 'Thabani Testtwo', sf: null, as_of: '2026-11-27' }, { name: 'Nomsa Extra Respelt', sf: null, as_of: '2026-12-22' }];
+  const p = H.placeNever(split, rows);
+  ok('placeNever: a seller on any earlier list, by first and last name, left the VT list — with the day last listed', JSON.stringify(p.left.slice(1)) === JSON.stringify([{ name: 'mala testone', lastListed: '2026-11-03' }, { name: 'thabani midname testtwo', lastListed: '2026-11-27' }]), JSON.stringify(p));
+  ok('…one on no list stays "never", and so does one on the NEWEST list under another spelling (that one does need the name fixed)', JSON.stringify(p.never) === JSON.stringify(['zack mwamba', 'nomsa respelt', "o'test; drop"]) && split.never.length === 5, JSON.stringify(p.never));
+  const calls = [];
+  const text = '{"period":{"key":"cycle-2026-12","from":"2026-11-26","to":"2026-12-25"},"floor":{"mtd":{"sales":800},"unmatched":{"sellers":2,"cases":120,"names":["mala testone","zack mwamba"]}}}';
+  const DB = { select: async (q) => { calls.push(q); return /^agent_list_raw/.test(q) ? (/ilike/.test(q) ? rows : [{ name: 'Alpha Kept', sf: null, as_of: '2026-12-22' }]) : []; }, rpc: async () => ({}), storageGet: async () => text, insert: async () => {} };
+  const g = await H.gatherVt(DB, [{ key: 'kv:vt-digest', value: { store: 'raw/kv/vt-digest' } }], at('2026-12-23T08:00:00Z'));
+  const q = calls.filter((c) => /ilike/.test(c));
+  ok('gatherVt asks once more, by name, only for the ones it could not place', q.length === 1 && /name\.ilike\.mala\*testone/.test(q[0]) && /sf\.ilike\.zack\*mwamba/.test(q[0]) && !/as_of=gte/.test(q[0]) && g.unmatchedSplit.left.length === 1 && g.unmatchedSplit.never.length === 1, q.join(' '));
+  ok('…letters only reach the query', H.neverQuery(["o'test; drop", 'x']).includes('name.ilike.o*drop') && H.neverQuery(['x', '(blank)']) === null, H.neverQuery(["o'test; drop"])); }
 ok('every VT alert is plain words with an id, a severity and a since', [...H.evaluateVtHealth({ now: T0, uploads: [up('bi_fitted', '2026-11-20'), up('sched_missed', '2026-11-20'), { kind: 'bi_fitted', state: 'staging', started_at: '2026-11-24T08:00:00Z' }], digest: dg({ updatedAt: '2026-11-01T00:00:00Z', budgetCycle: 'cycle-2026-10', unmatched: { sellers: 9, cases: 400 } }), size: { vt_cases: { bytes: 9e7 } } })]
   .every((x) => /^vt-/.test(x.id) && /^(warning|critical)$/.test(x.severity) && x.since && x.message.length > 40 && !/undefined|NaN|null/.test(x.message)));
 
