@@ -93,7 +93,8 @@ var VT_RULES = {
       "contractStatus": "contract status",
       "deactivateOn": "contract deactivate date",
       "contractCreatedOn": "contract create date",
-      "unitType": "the first of two 'unit type' columns, else 'marketing type', else the only 'unit type'"
+      "unitType": "the first of two 'unit type' columns, else 'marketing type', else the only 'unit type'",
+      "optional": { "createdBy": "created by", "sourcePartner": "source partner", "bundle": "product bundle" }
     },
     "discardAll": "every column not listed above — including Schedulers Data col G 'Customer Contact' — plus customer name, mobile, registration, chassis, box, account/contract numbers, consultants, fitment partner and last modified by",
     "dateSerial": "Excel 1900 serial, integer part; text dates refused"
@@ -133,7 +134,8 @@ var VT_RULES = {
         "reason": "deactivated",
         "from": "bi_inactive",
         "when": "a Vehicle Tracking case with an inactive line and no active line in the file",
-        "notWhen": "BI Active carried the case on the file's day or later, or the case is not in the book",
+        "notWhen": "BI Active carried the case on the file's day or later",
+        "adds": "a case the book has never held and a loaded BI Active of its cancellation day or later does not carry, as a Cancelled sale of the contract create day with its seller; no fitment and no value; never one of a closed business month whose final BI Active is not loaded",
         "changesOnly": ["status","statusOn","cancelReason"]
       },
       "reported": {
@@ -899,6 +901,7 @@ function parseBiInactive(aoa) {
     missing: [], cases: {}, partlyActive: 0, warnings: [], through: null };
   var col = function (name) { var i = H.indexOf(name); if (i < 0) out.missing.push(name); return i; };
   var cnI = col(C.caseNumber), stI = col(C.contractStatus), deI = col(C.deactivateOn), crI = col(C.contractCreatedOn);
+  var opt = {}; Object.keys(C.optional).forEach(function (f) { opt[f] = H.indexOf(C.optional[f]); });   // what a sale never seen before needs (R14)
   var u1 = H.indexOf('unit type'), mk = H.indexOf('marketing type'), unI = u1 > -1 && H.indexOf('unit type', u1 + 1) > -1 ? u1 : mk > -1 ? mk : u1;
   if (unI < 0) out.missing.push('unit type');
   if (out.missing.length) return out;
@@ -911,8 +914,10 @@ function parseBiInactive(aoa) {
     if (R.vtUnitTypes.indexOf(strCell(r[unI])) < 0) continue;
     out.vtLines++;
     if (norm(r[stI]) === active) { live[cn] = 1; continue; }
-    var d = dateCell(r[deI], W.add, 'Contract Deactivate Date'), c = out.cases[cn] || (out.cases[cn] = { deactivatedOn: null });
-    c.deactivatedOn = minD(c.deactivatedOn, d);
+    var d = dateCell(r[deI], W.add, 'Contract Deactivate Date'), c = out.cases[cn] || (out.cases[cn] = { deactivatedOn: null, createdOn: null, products: [], seller: null, partner: null, bundle: null });
+    var txt = function (f) { return opt[f] > -1 ? strCell(r[opt[f]]) : null; };
+    c.deactivatedOn = minD(c.deactivatedOn, d); c.createdOn = minD(c.createdOn, serialDay(r[crI])); c.products = union(c.products, [strCell(r[unI])]);
+    c.seller = c.seller || normSeller(txt('createdBy')) || null; c.partner = c.partner || txt('sourcePartner'); c.bundle = c.bundle || txt('bundle');
   }
   for (var k in live) if (out.cases[k]) { delete out.cases[k]; out.partlyActive++; }
   out.warnings = W.list;
@@ -1318,11 +1323,29 @@ function merge(book, parsed, opts) {
     if (dtotal && !place) warnings.push(dtotal + ' case(s) carry a Result that disagrees with the status the daily exports decided: counted and shown, never applied.');
   } else if (kind === 'bi_inactive') {
     /* SPEC 087 R3. The file says which contracts are cancelled; it changes a case's status and nothing else, and never
-       marks the case as "seen", so the next BI Active still decides whether it is live. */
+       marks the case as "seen", so the next BI Active still decides whether it is live.
+       R14 (owner, 23 Dec 2026): a case the book never held was sold and cancelled between two uploads. It is added as a
+       Cancelled sale of the day its contract was made: a sale, not a fitment, and no value. The proof it was never seen
+       live is a loaded BI Active of its cancellation day or later that does not carry it; without that, without a seller,
+       or in a closed month still short of its final BI Active, it is counted and left out, and the next file asks again. */
+    var early = {}, activeTo = newestReceipt(opts.receipts, 'bi_fitted');
     counts.stillActive = 0; counts.alreadyCancelled = 0; counts.partlyActive = parsed.partlyActive || 0;
     sortedKeys(parsed.cases).forEach(function (cn) {
       counts.cases++;
-      var prev = cases[cn]; if (!prev) { counts.notInBook++; return; }
+      var prev = cases[cn], p = parsed.cases[cn];
+      if (!prev) {
+        var made = minD(p.createdOn, ext), gone = made && maxD(deactDay(p.deactivatedOn, ext, null), made), proven = !!(gone && p.seller && activeTo && activeTo >= gone);
+        if (!proven) { counts.notInBook++; return; }
+        if (!monthTakesSales(made, ext, opts.receipts)) { var mk = cycleOf(made).key; early[mk] = (early[mk] || 0) + 1; counts.notInBook++; return; }
+        var add = newRow(cn, ext), who = resolveSeller(p.seller, opts.roster || [], opts.aliases || {});
+        add.soldOn = made; add.soldBasis = R.saleDay.basis; add.products = p.products.slice(); add.bundle = p.bundle; add.partnerRaw = p.partner;
+        add.sellerName = who.name; add.sellerCb = who.code; add.sellerMatch = who.method;
+        if (!who.code) unmatched[who.name] = (unmatched[who.name] || 0) + 1;
+        add.leadSource = leadOf(add, ((opts.roster || []).filter(function (r) { return r.code === who.code; })[0] || {}).sub || null);
+        var born = moveTo(add, 'cancelled', gone, 'deactivated');
+        cases[cn] = add; changed.push(add); events.push(born); tallyEvent(born); counts['new']++;
+        return;
+      }
       if (prev.status === 'cancelled') {
         counts.alreadyCancelled++;
         /* the contract is the stronger evidence: a sale typed or inferred Cancelled is now proven, so no later sheet undoes it */
@@ -1333,6 +1356,8 @@ function merge(book, parsed, opts) {
       var row = copy(prev), ev = moveTo(row, 'cancelled', maxD(deactDay(parsed.cases[cn].deactivatedOn, ext, prev.statusOn), prev.statusOn), 'deactivated');
       cases[cn] = row; changed.push(row); events.push(ev); tallyEvent(ev);
     });
+    if (sortedKeys(early).length) warnings.push('Cancelled sale(s) of closed business months (' + sortedKeys(early).map(function (k) { return k + ': ' + early[k]; }).join(', ')
+      + ') are counted and left out, because the final BI Active of that month is not loaded.');
   } else {
     if (!out.openedOn) out.openedOn = ext;
     var ctx = { roster: opts.roster || [], aliases: opts.aliases || {}, openedOn: out.openedOn, subOfCode: {} };

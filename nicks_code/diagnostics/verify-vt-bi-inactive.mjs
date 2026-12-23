@@ -6,6 +6,7 @@
  * leaves the machine.
  *   P  parsing: both real layouts by column name, no VT line is a normal day, Active and Inactive told apart by content
  *   M  BI Inactive in the merge: cancels on its own day, once; never a live case, never a new sale; order does not matter
+ *   R14 a sale made and cancelled between two uploads is added as a Cancelled sale, never as a fitment; only on proof
  *   S  Schedulers Data: adds unfitted sales, moves open cases, never a fitted one; only the newest sheet; no receipts = as before
  *   D  the file day: name, then the file's own newest day in the same business month, then the saved day
  *   I  the station: which card, which kind is committed, the receipt in words, no customer field sent
@@ -67,10 +68,27 @@ const B0 = biOn(E.emptyBook(), '2026-12-08', [{ cn: X, inst: '2026-12-08' }, { c
   eq('active and inactive on one day: it stays Fitted, whichever file is loaded first', [ina(act(B0)).cases[X].status, act(ina(B0)).cases[X].status], ['fitted', 'fitted']);
   eq('…and the receipt counts it', inOn(act(B0), '2026-12-11', [inLine({ cn: X })]).counts.stillActive, 1); }
 eq('a deactivation dated after the file is held to the file day', inOn(B0, '2026-12-11', [inLine({ cn: X, deact: '2027-01-31' })]).book.cases[X].statusOn, '2026-12-11');
+{ const RCA = [rc('bi_fitted', '2026-12-11')], P = (lines) => E.parseBiInactive(biInactiveFile(lines)), Zl = inLine({ cn: Z, inst: '2026-12-09', deact: '2026-12-10', seller: 'Alpha Test - Panimax', partner: 'RevX' });
+  const m = merge(B0, P([Zl, inLine({ cn: Z, unit: 'BEAME', inst: '2026-12-09', deact: '2026-12-10' })]), '2026-12-11', RCA), r = m.book.cases[Z] || {};
+  eq('R14 a sale no BI Active ever carried is added as a Cancelled sale, on its own days, with its seller', [r.status, r.cancelReason, r.soldOn, r.statusOn, r.sellerCb, r.leadSource, r.products], ['cancelled', 'deactivated', '2026-12-09', '2026-12-10', 'CB9101', 'revx', ['BEAME', 'MXV']]);
+  eq('R14 one new sale, one cancellation, one event from nothing', [m.counts['new'], m.counts.toCancelled, m.counts.notInBook, m.events.length, m.events[0] && m.events[0].from], [1, 1, 0, 1, null]);
+  const fl = (b, o) => E.model(b, ROSTER, { cycleKey: 'cycle-2026-12', asOf: '2026-12-11', ...o }), a0 = fl(B0).floor.mtd, a1 = fl(m.book).floor.mtd;
+  eq('R14 it is one more sale and one more cancelled, and no fitment or value: nothing to be paid on', ['sales', 'cancelled', 'fitted', 'fitDone', 'value'].map((k) => a1[k] - a0[k]), [1, 1, 0, 0, 0]);
+  eq('R14 it shows on its own cancellation day in any dates (spec 089)', [fl(m.book, { range: { from: '2026-12-10', to: '2026-12-10' } }).floor.range.canDone, fl(m.book, { range: { from: '2026-12-11', to: '2026-12-11' } }).floor.range.canDone], [1, 0]);
+  const again = merge(m.book, P([Zl]), '2026-12-12', RCA); eq('R14 the cumulative file next day adds nothing twice', [again.counts['new'], again.events.length, again.counts.alreadyCancelled], [0, 0, 1]);
+  const none = (what, lines, on, rcs) => { const x = merge(B0, P(lines), on, rcs); eq('R14 not added: ' + what, [x.counts['new'], x.counts.notInBook, !!x.book.cases[Z]], [0, 1, false]); return x; };
+  none('no BI Active is loaded', [Zl], '2026-12-11', []); none('the newest BI Active is older than the cancellation, so it proves nothing', [Zl], '2026-12-11', [rc('bi_fitted', '2026-12-09')]);
+  none('the line names no seller', [{ ...Zl, seller: '' }], '2026-12-11', RCA);
+  const shut = none('a closed month without its final BI Active', [{ ...Zl, inst: '2026-11-20', deact: '2026-11-21' }], '2026-12-11', RCA); ok(shut.warnings.some((w) => /cycle-2026-11: 1/.test(w)), 'R14 and the receipt names that month', shut.warnings.join('|'));
+  const un = merge(B0, P([{ ...Zl, seller: 'Nobody Listed' }]), '2026-12-11', RCA); eq('R14 a seller not on the list is added and named, credited to nobody', [un.unmatched.map((u) => u.cases), un.book.cases[Z].sellerCb], [[1], null]);
+  eq('R14 a later BI Active that carries it makes it Fitted', biOn(m.book, '2026-12-14', [{ cn: Z, inst: '2026-12-12' }]).cases[Z].status, 'fitted'); }
 { const m = inOn(B0, '2026-12-11', []); eq('a file with no VT line changes nothing', [m.events.length, m.cases.length, m.counts.cases], [0, 0, 0]); }
 
 head('S · Schedulers Data');
 const sheet = (rows) => E.parseSchedulers(schFile(rows));
+{ const RCA = [rc('bi_fitted', '2026-12-11')], m = merge(B0, E.parseBiInactive(biInactiveFile([inLine({ cn: Z, inst: '2026-12-09', deact: '2026-12-10', seller: 'Alpha Test' })])), '2026-12-11', RCA);
+  const moved = merge(m.book, sheet([{ cn: Z, sold: '2026-12-08', result: 'Scheduled' }]), '2026-12-12', [rc('bi_fitted', '2026-12-11'), rc('bi_inactive', '2026-12-11')]).book.cases[Z];
+  eq('R14 Schedulers Data gives it the true sale date, and it stays Cancelled', [moved.soldOn, moved.soldBasis, moved.status], ['2026-12-08', 'schedulers_data', 'cancelled']); }
 const S1 = [{ cn: X, sold: '2026-12-07', result: 'Cancelled' }, { cn: 90870011, sold: '2026-12-09', result: 'Scheduled', appt: '2026-12-15' }, { cn: 90870012, sold: '2026-12-09', result: 'Missed' },
   { cn: 90870013, sold: '2026-12-10', result: 'Cancelled' }, { cn: 90870014, sold: '2026-12-10', result: 'Fitted' }, { cn: 90870015, sold: '2026-11-03', result: 'Cancelled' }];
 const st = (b, cn) => b.cases[cn] && [b.cases[cn].status, b.cases[cn].cancelReason];
@@ -221,6 +239,10 @@ await commit('bi_inactive', '2026-12-12', { cases: [], events: [], counts: {} })
   eq('a sheet that added a sale sold before its own day is planned for removal', planned.delete, ['90870031']);
   const undone = (await one('select vt_upload_revert($1,$2,$3,$4::jsonb,$5) v', [up.upload, rev, [90870031], '[]', 'tester'])).v;
   eq('and can be undone in the database', [undone.deleted, !!(await book()).cases[90870031]], [1, false]); }
+{ const base = await book(), N = 90870051, m = merge(base, E.parseBiInactive(biInactiveFile([inLine({ cn: N, inst: '2026-12-10', deact: '2026-12-11', seller: 'Alpha Test' })])), '2026-12-12', [rc('bi_fitted', '2026-12-12')]);
+  const up = await commit('bi_inactive', '2026-12-12', m), got = (await book()).cases[N], rev = (await one('select rev from vt_book_rev')).rev;
+  eq('R14 the database takes the added sale as it is', [got && got.status, got && got.soldOn, got && got.sellerCb], ['cancelled', '2026-12-10', 'CB9101']);
+  const undone = (await one('select vt_upload_revert($1,$2,$3,$4::jsonb,$5) v', [up.upload, rev, [N], '[]', 'tester'])).v; eq('R14 and the upload can be undone', [undone.deleted, !!(await book()).cases[N]], [1, false]); }
 { const b = await book(), forged = (reason) => { const r = { ...b.cases[X], status: 'cancelled', statusOn: '2026-12-13', cancelReason: reason }; return { cases: [r], events: [{ caseNumber: String(X), onDate: '2026-12-13', from: 'fitted', to: 'cancelled', apptOn: null, reason }], counts: {} }; };
   ok(/bad_cancel/.test(await err(() => commit('bi_inactive', '2026-12-13', forged('reported')))) && /bad_cancel/.test(await err(() => commit('schedulers_data', '2026-12-13', forged('deactivated')))), 'each reason is accepted only from the file that can prove it'); }
 { const g = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'vt\\_%' and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))`)).rows;

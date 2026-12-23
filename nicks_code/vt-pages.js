@@ -219,7 +219,8 @@ function receiptLines(r) {
     lines.push('VT lines ' + num(c.vtLines) + ' of ' + num(c.rows) + ' rows · cases ' + num(c.cases) + (c.cases ? '' : ' — No Vehicle Tracking contract is cancelled in this file, which is a normal day'));
     lines.push('Now Cancelled: ' + num(c.toCancelled) + ' (each on the day its contract was deactivated) · already Cancelled ' + num(c.alreadyCancelled));
     lines.push('Left alone: ' + num(c.stillActive) + ' still in a BI Active file of that day or later · ' + num(c.partlyActive) + ' with another contract still active · '
-      + num(c.notInBook) + ' not in the book (this file never adds a sale)');
+      + num(c.notInBook) + ' not in the book');
+    if (c['new']) lines.push('Added as cancelled sales: ' + num(c['new']) + ' (sold and cancelled before any BI Active carried them; no fitment counted)');
   } else {
     lines.push((r.kind === 'vtBiFitted' ? 'VT lines ' + num(c.vtLines) + ' of ' + num(c.rows) + ' rows' : num(c.vtLines) + ' rows') + ' · cases ' + num(c.cases)
       + (c.skippedFooter || c.skippedBlank ? ' · skipped ' + num((c.skippedFooter || 0) + (c.skippedBlank || 0)) + ' footer/blank rows' : ''));

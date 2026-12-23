@@ -1,6 +1,6 @@
 # Spec 089: Any dates on Vehicle Tracking
 
-**Status:** BUILT on `feat/086-store-overwrite`, not live. **Date:** 2026-12-23
+**Status:** LIVE 2026-12-23. **Date:** 2026-12-23
 **Asked (owner):** "add a free date picker to VT, so if I upload active and inactive for the 23 the latest data will show with the cancellations as well"
 
 The VT pages could only show a business month (26th to 25th), a week or one day of it. Cancelled was counted only against the day of

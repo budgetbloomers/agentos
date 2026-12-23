@@ -63,7 +63,8 @@
       "from": "a BI Active with under 90 % of the cases of the last file of the business month was refused",
       "to": "the same 90 % is then judged against the book: accepted when no day is missing between the newest fitment loaded and the first day of the file, and the file carries 90 % of the fitments the book has for the days it covers; otherwise refused, naming the days",
       "why": "the export holds the current sales month of Salesforce, which restarted on 16 December inside our business month, so every daily file since 17 December was refused although no day was missing"
-    }
+    },
+    { "date": "2026-12-23", "by": "owner (\"add the cancelled sales too\")", "key": "status.cancellation.biInactive.adds, columns.biInactive.optional", "from": "a case not in the book was counted and left alone", "to": "added as a Cancelled sale of its contract create day, with its seller; no fitment, no value; never into a closed month without its final BI Active", "why": "spec 087 R14: a sale made and cancelled between two uploads is in no BI Active file, so its cancellation was lost (2 of 2 on BI Inactive 21 Dec)" }
   ],
 
   "detection": {
@@ -134,7 +135,8 @@
       "contractStatus": "contract status",
       "deactivateOn": "contract deactivate date",
       "contractCreatedOn": "contract create date",
-      "unitType": "the first of two 'unit type' columns, else 'marketing type', else the only 'unit type'"
+      "unitType": "the first of two 'unit type' columns, else 'marketing type', else the only 'unit type'",
+      "optional": { "createdBy": "created by", "sourcePartner": "source partner", "bundle": "product bundle" }
     },
     "discardAll": "every column not listed above — including Schedulers Data col G 'Customer Contact' — plus customer name, mobile, registration, chassis, box, account/contract numbers, consultants, fitment partner and last modified by",
     "dateSerial": "Excel 1900 serial, integer part; text dates refused"
@@ -162,7 +164,8 @@
         "reason": "deactivated",
         "from": "bi_inactive",
         "when": "a Vehicle Tracking case with an inactive line and no active line in the file",
-        "notWhen": "BI Active carried the case on the file's day or later, or the case is not in the book",
+        "notWhen": "BI Active carried the case on the file's day or later",
+        "adds": "a case the book has never held and a loaded BI Active of its cancellation day or later does not carry, as a Cancelled sale of the contract create day with its seller; no fitment and no value; never one of a closed business month whose final BI Active is not loaded",
         "changesOnly": [
           "status",
           "statusOn",
