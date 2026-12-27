@@ -93,6 +93,18 @@ await db3.exec('alter default privileges for role postgres grant select on table
 ok(/new objects would still open to: anon:r/.test((await migrate(db3, MIGRATION)) || ''), 'a global default naming a public role aborts it too');
 ok((await audit(db3)).defaults.includes('anon:r'), 'and the audit tool sees that default');
 
+const db4 = await project(); await migrate(db4, MIGRATION);
+const opens = async (sql) => { await db4.exec(sql); return audit(db4); };
+ok((await opens('grant update (role) on accounts_on_default_password to anon')).open.includes('anon:accounts_on_default_password'), 'the audit tool sees a grant on one column');
+await db4.exec('revoke all on accounts_on_default_password from anon');
+ok(isClosed(await audit(db4)), 'and is closed again once it is revoked');
+ok((await opens('alter default privileges for role postgres in schema public grant select on tables to public')).defaults.includes('public:r'), 'it sees a default open to everyone');
+ok((await migrate(db4, MIGRATION)) === null && isClosed(await audit(db4)), 'which the migration removes');
+ok((await opens('revoke execute on function norm_cb(text) from service_role')).serviceRoleMissing.includes('norm_cb'), 'it sees the Worker role losing a function');
+const db5 = await project();
+await db5.exec('revoke select on agent_day from service_role; grant select on agent_day to public');   // the Worker's only access is through PUBLIC
+ok(/service_role would lose 1 grant/.test((await migrate(db5, MIGRATION)) || ''), 'the migration aborts when the Worker role would lose access it had through PUBLIC');
+
 console.log('\nP6 twice, and undone');
 ok((await migrate(db, MIGRATION)) === null, 'a second run is harmless');
 ok((await migrate(db, ROLLBACK)) === null, 'the rollback applies');
