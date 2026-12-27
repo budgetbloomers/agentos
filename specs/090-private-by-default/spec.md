@@ -22,4 +22,4 @@ calls and `anon` only our own test queries; no public key in the repo; the QA to
 as before, the web API, the live VT checks (50 + 46) and the site answer. Undo: `rollback.sql`.
 
 **Not covered.** Objects created by `supabase_admin` (not us) keep Supabase's own defaults; `audit-db-grants` would show them.
-`lake_pre_request` exists in production but in no migration file: record it in Phase B.
+`lake_pre_request` is in migration-057, which was missing from main until spec 091.
