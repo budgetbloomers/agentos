@@ -18,7 +18,8 @@ Asked for on 28 Dec 2026: "optimize the supabase tables and organise it the way 
 **Evidence that nothing uses the public roles** (production, 28 Dec): in `pg_stat_statements` since 22 Dec, `service_role` ran 567,664
 calls and `anon` only our own test queries; no public key in the repo; the QA tool is a different Supabase project.
 
-**Release.** Apply after 20:00 SAST → `audit-db-grants` → sign in, open PULSE and VT → one tick with every step ok. Undo: `rollback.sql`.
+**Status: LIVE since 28 Dec 2026, about 00:46 SAST.** `audit-db-grants` says CLOSED on production, `service_role` reads the same counts
+as before, the web API, the live VT checks (50 + 46) and the site answer. Undo: `rollback.sql`.
 
 **Not covered.** Objects created by `supabase_admin` (not us) keep Supabase's own defaults; `audit-db-grants` would show them.
 `lake_pre_request` exists in production but in no migration file: record it in Phase B.
