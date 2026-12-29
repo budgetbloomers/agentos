@@ -12,6 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import crypto from 'node:crypto';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -150,6 +151,39 @@ head('G · every tool that reads a store directly copes with a compressed one');
   }
   const bk = fs.readFileSync(path.join(ROOT, 'tools', 'backup-facts.mjs'), 'utf8');
   ok(/isGzip\(/.test(bk), 'backup-facts copies a gzip store as it is (isGzip)');
+}
+
+head('H · a store is handed over whole, without the Worker touching every piece (spec 094)');
+{
+  /* 29 Dec 2026: the hand-over read and re-queued every chunk in JavaScript, ran past the free plan's 10 ms of CPU part-way
+     and the browser got a 200 with the end missing. The Worker may look at the start of the store (is it gzip?) and no more.
+     Node has no IdentityTransformStream, so this proves the rule by counting the reads the Worker's own code makes. */
+  const realFetch = globalThis.fetch, proto = ReadableStreamDefaultReader.prototype, realRead = proto.read;
+  const chunked = (buf, size, breakAt) => { let i = 0; return new ReadableStream({ pull(c) {
+    if (breakAt != null && i >= breakAt) { c.error(new Error('storage dropped the line')); return; }
+    if (i >= buf.length) { c.close(); return; } c.enqueue(new Uint8Array(buf.subarray(i, i + size))); i += size; } }); };
+  const handOver = async (key, buf, size, breakAt) => {
+    rules['kv:' + key] = { value: { store: 'raw/kv/' + key }, updated_at: '2026-12-29T00:00:00Z' };
+    globalThis.fetch = async (u, o) => String(u).includes('/storage/v1/object/raw/kv/' + key) ? new Response(chunked(buf, size, breakAt), { status: 200 }) : realFetch(u, o);
+    let reads = 0; proto.read = function (...a) { reads++; return realRead.apply(this, a); };
+    try { const r = await call('GET', 'key=' + key); let b = null, err = '';
+      try { const parts = []; const w = new WritableStream({ write(c) { parts.push(Buffer.from(c)); } }); await r.body.pipeTo(w); b = Buffer.concat(parts); } catch (e) { err = String(e && e.message || e); }
+      return { r, b, err, reads }; }
+    finally { proto.read = realRead; globalThis.fetch = realFetch; }
+  };
+  const text = Buffer.from(small.repeat(20)), packed = zlib.gzipSync(crypto.randomBytes(400000));
+  const p = await handOver('cb-facts-QA_EVALUATIONS', text, 1024);
+  ok(p.b && Buffer.compare(p.b, text) === 0, 'a plain store in ' + Math.ceil(text.length / 1024) + ' pieces arrives whole', p.err);
+  ok(p.reads <= 10, '…and the Worker itself read only its start (the session and pointer look-ups are 5)', p.reads + ' reads');
+  const g = await handOver('cb-facts-VICI_CALL_REPORT', packed, 1024);
+  ok(g.b && Buffer.compare(g.b, packed) === 0 && /gzip/.test(g.r.headers.get('content-encoding') || ''), 'a compressed store arrives whole, labelled gzip', g.err);
+  ok(g.reads <= 10, '…and the Worker itself read only its start', g.reads + ' reads');
+  const one = await handOver('cb-facts-VICI_CALL_REPORT', packed, 1);
+  ok(one.b && Buffer.compare(one.b, packed) === 0 && /gzip/.test(one.r.headers.get('content-encoding') || ''), 'a first piece of a single byte is still recognised as gzip');
+  const cut = await handOver('cb-facts-QA_EVALUATIONS', text, 1024, 20480);
+  ok(cut.err !== '', 'when storage drops the line, the reader is told (never a short "OK")', 'read ' + (cut.b && cut.b.length) + ' bytes and no error');
+  const none = await handOver('cb-facts-QA_EVALUATIONS', Buffer.alloc(0), 1024);
+  ok(none.b && none.b.length === 0 && none.r.status === 200, 'an empty object ends cleanly', none.err);
 }
 
 console.log('\n==== ' + pass + ' passed, ' + fail + ' failed ====');

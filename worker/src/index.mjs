@@ -185,19 +185,33 @@ function plainIsObject(u8) {
        flagged stale:true — never the whole-state parse that got requests killed (review F2); the page catches it up;
      · there is no valid summary at all → the whole state, unpacked by streaming under KV_INFLATE_MAX. */
 const sameStamp = (a, b) => !!a && !!b && (a === b || (Date.parse(a) === Date.parse(b) && !isNaN(Date.parse(a))));
+/* A STORED OBJECT, READ ONLY FAR ENOUGH TO SEE WHETHER IT IS GZIP (spec 094). The rest is joined up by the runtime, never
+   by us: until 29 Dec 2026 every chunk was read and queued again in JavaScript, which ran past the free plan's 10 ms of CPU
+   on any store over about 1.5 MB — Cloudflare stopped it part-way and the browser held a 200 with the end missing. A line
+   that drops still reaches the reader as an error (pipeTo aborts the other side). Node has no IdentityTransformStream; the
+   bare TransformStream is the same thing there, and is only ever used by the tests. */
+async function openStored(source) {
+  const rd = source.getReader(), start = [];
+  let size = 0, done = false;
+  while (size < 2 && !done) { const n = await rd.read(); done = n.done; if (n.value && n.value.length) { start.push(n.value); size += n.value.length; } }
+  rd.releaseLock();
+  const lead = start.length === 1 ? start[0] : new Uint8Array(start.flatMap((c) => [...c]));   // more than one piece only when the first was a single byte
+  const { readable, writable } = new (globalThis.IdentityTransformStream || TransformStream)();
+  const join = async () => {
+    const w = writable.getWriter();
+    if (lead.length) await w.write(lead);
+    if (done) { await w.close(); return; }
+    w.releaseLock();
+    await source.pipeTo(writable);
+  };
+  join().catch(() => {});   // the reader has already been told: either side failing errors the other
+  return { gz: lead.length > 1 && lead[0] === 0x1f && lead[1] === 0x8b, body: readable };
+}
 async function storedText(env, store, cap) {
   const sr = await fetch(`${env.SUPABASE_URL}/storage/v1/object/${store}`, { headers: { apikey: env.SUPABASE_SECRET_KEY, Authorization: 'Bearer ' + env.SUPABASE_SECRET_KEY } });
   if (!sr.ok) return { status: sr.status };
-  const rd = sr.body.getReader();
-  const first = await rd.read();
-  const lead = first.value || new Uint8Array(0);
-  const rest = new ReadableStream({
-    start(c) { if (first.done) { c.close(); return; } if (lead.length) c.enqueue(lead); },
-    async pull(c) { const n = await rd.read(); if (n.done) c.close(); else c.enqueue(n.value); },
-    cancel(why) { return rd.cancel(why); },
-  });
-  const gz = lead.length > 1 && lead[0] === 0x1f && lead[1] === 0x8b;
-  try { return { text: await new Response((gz ? rest.pipeThrough(new DecompressionStream('gzip')) : rest).pipeThrough(countCap(cap))).text() }; }
+  const { gz, body } = await openStored(sr.body);
+  try { return { text: await new Response((gz ? body.pipeThrough(new DecompressionStream('gzip')) : body).pipeThrough(countCap(cap))).text() }; }
   catch (e) { return /too_large/.test(String((e && e.message) || e)) ? { status: 413, tooLarge: true } : { status: 500 }; }
 }
 async function vasView(env, DB) {
@@ -2059,17 +2073,9 @@ export default {
           if (!sr.ok) return json({ found: false }, 404);
           /* A STORE KEPT COMPRESSED (spec 013) goes out compressed, labelled so the browser unpacks it. Decided by the
              stored BYTES (the first chunk), never by a flag — a tool that rewrote the store plain is read correctly too. */
-          const rd = sr.body.getReader();
-          const first = await rd.read();
-          const lead = first.value || new Uint8Array(0);
-          const gz = lead.length > 1 && lead[0] === 0x1f && lead[1] === 0x8b;
-          const rest = new ReadableStream({
-            start(c) { if (first.done) { c.close(); return; } if (lead.length) c.enqueue(lead); },
-            async pull(c) { const n = await rd.read(); if (n.done) c.close(); else c.enqueue(n.value); },
-            cancel(why) { return rd.cancel(why); },
-          });
-          return gz ? new Response(rest, { status: 200, headers: { ...hs, 'Content-Encoding': 'gzip' }, encodeBody: 'manual' })
-            : new Response(rest, { status: 200, headers: hs });
+          const { gz, body: stored } = await openStored(sr.body);
+          return gz ? new Response(stored, { status: 200, headers: { ...hs, 'Content-Encoding': 'gzip' }, encodeBody: 'manual' })
+            : new Response(stored, { status: 200, headers: hs });
         }
         return new Response(String(v.data ?? ''), { status: 200, headers: hs }); // legacy small row
       }
