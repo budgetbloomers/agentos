@@ -29,8 +29,14 @@
  * exactly what a sequential upsert would have kept) and are counted in the report; a source that
  * fails is reported FAILED and the rest still load; the pg client has an 'error' listener, so a
  * dropped connection is a reported failure instead of an "Unhandled 'error' event" crash.
+ *
+ * A STORE THAT HAS NOT CHANGED COSTS NOTHING (spec 092, 2026-12-29). The tick runs this every ~15 minutes and it did the whole
+ * job each time: two full-table counts per source, every unchanged row re-sent, every ViciDial day compared — over four hours of
+ * database time in six working days. Now a store identical to the one loaded earlier the same day is skipped, new rows are counted
+ * by the insert itself, and the duplicate report runs once a day. The first run of each day still does everything.
  */
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import pg from '../nicks_code/diagnostics/node_modules/pg/lib/index.js';
@@ -128,7 +134,7 @@ export const MAP = {
       employee_code: s(r.user_cb), batch_id: s(r._batch) }),
   },
   REFERRALS: {
-    table: 'referrals', conflict: '(contact_id)',
+    table: 'referrals', conflict: '(contact_id)', stamp: 'synced_at',
     /* TWO SHAPES IN ONE STORE. The HighLevel pull gained a contact_id at some point: 2 037 of
        the 2 567 rows carry one, 530 do not. The table is keyed on it, so the older rows are
        reported as unusable rather than given a made-up key — an unkeyable row is a reporting
@@ -188,8 +194,10 @@ export function upsertStatements(m, mapped, chunk = CHUNK) {
       tuples.push('(' + cols.map((_, ci) => '$' + (n * cols.length + ci + 1)).join(',') + ')');
       cols.forEach((c) => params.push(o[c]));
     });
+    /* NEW OR UPDATED? The stamp column defaults to now() and is never in the update list, so only a row this statement inserted
+       carries this statement's now(). (The usual "xmax = 0" test is refused by Postgres on a partitioned table.) */
     out.push({ rows: slice, params, text: `insert into ${m.table} (${cols.join(',')}) values ${tuples.join(',')}
-         on conflict ${m.conflict} do ${upd ? 'update set ' + upd : 'nothing'}` });
+         on conflict ${m.conflict} do ${upd ? 'update set ' + upd : 'nothing'} returning (${m.stamp || 'loaded_at'} = now()) as fresh` });
   }
   return out;
 }
@@ -216,6 +224,33 @@ export function changedDays(mapped, lakeRows, delta) {
   return { send, surplus: surplus.sort() };
 }
 
+/* WHAT WAS LOADED TODAY (spec 092): {day, sources: {SOURCE: signature of the store's text}, auditDay, refreshDue}. A shortcut, never a
+   dependency: unreadable, senseless or from another day = load everything. A new day forgets it on purpose, so a row that went
+   missing from the lake is put back within a day. */
+const STATE_KEY = 'kv:lake-load-state';
+/* the loader's own text is part of it: a release that maps a column differently sends every store again */
+const LOADER = fs.readFileSync(fileURLToPath(import.meta.url));
+export const signatureOf = (text) => crypto.createHash('sha256').update(LOADER).update(text).digest('hex');
+const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+export async function readState(client, today, log = console.log) {
+  let v = null;
+  try { v = ((await client.query('select value from rules where key = $1', [STATE_KEY])).rows[0] || {}).value; }
+  catch (e) { log('what was loaded earlier today could not be read (' + pgLine(e) + ') — loading every store'); }
+  if (!isObject(v)) return { sources: {}, auditDay: '', refreshDue: false };
+  return { sources: v.day === today && isObject(v.sources) ? v.sources : {}, auditDay: String(v.auditDay || ''), refreshDue: v.refreshDue === true };
+}
+/** the record after a run: what failed or was never reached is forgotten; agent_day stays owed until a refresh succeeds */
+export function nextState({ state, today, signatures, failed, audited, refreshDue }) {
+  const sources = Object.fromEntries(Object.entries({ ...state.sources, ...signatures }).filter(([k]) => !failed.includes(k)));
+  return { day: today, sources, auditDay: audited ? today : state.auditDay, refreshDue: !!refreshDue };
+}
+export async function saveState(client, state, log = console.log) {
+  try {
+    await client.query(`insert into rules (key, value, updated_by, updated_at) values ($1, $2::jsonb, 'lake-load', now())
+      on conflict (key) do update set value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at`, [STATE_KEY, JSON.stringify(state)]);
+  } catch (e) { log('what was loaded could not be recorded (' + pgLine(e) + ') — the next run loads every store again (warning, not a failure)'); }
+}
+
 /** a pg error as one line: message [code] — detail (hint) */
 const pgLine = (e) => String((e && e.message) || e) + (e && e.code ? ' [' + e.code + ']' : '')
   + (e && e.detail ? ' — ' + e.detail : '') + (e && e.hint ? ' (hint: ' + e.hint + ')' : '');
@@ -228,19 +263,22 @@ const pgLine = (e) => String((e && e.message) || e) + (e && e.code ? ' [' + e.co
 const isClientTimeout = (e) => /Query read timeout/i.test(String((e && e.message) || e));
 
 /**
- * Load every mapped source. readRows(src) → the blob's rows, or null when there is none (it says why).
+ * Load every mapped source. readRows(src, seen) → null when there is no blob (it says why), the blob's rows, or
+ * { sig, rows } — rows null when the blob is the one already loaded today (its signature is `seen[src]`): nothing is sent.
  * A source that fails is logged FAILED and the next one still loads — unless it failed on a client-side query timeout:
  * then the remaining sources are FAILED "not attempted" and `aborted` says why.
- * Returns { grandIn, grandOut, failed, reasons, aborted }.
+ * Returns { grandIn, grandOut, failed, reasons, aborted, fresh: {source: new rows}, signatures: {source: what the lake now holds} }.
  */
-export async function loadAll({ client, map = MAP, readRows, log = console.log, only = '', dry = false, chunk = CHUNK }) {
-  let grandIn = 0, grandOut = 0, aborted = ''; const failed = [], reasons = {};
+export async function loadAll({ client, map = MAP, readRows, log = console.log, only = '', dry = false, chunk = CHUNK, seen = {} }) {
+  let grandIn = 0, grandOut = 0, aborted = ''; const failed = [], reasons = {}, fresh = {}, signatures = {};
   const todo = Object.keys(map).filter((src) => (only ? src === only : !map[src].retired));
   for (let i = 0; i < todo.length; i++) {
     const src = todo[i], m = map[src];
     try {
-      const rows = await readRows(src);
-      if (rows == null) continue;
+      const got = await readRows(src, seen[src]);
+      if (got == null) continue;
+      const { rows, sig } = Array.isArray(got) ? { rows: got, sig: '' } : got;
+      if (rows == null) { signatures[src] = sig; log('  ' + src.padEnd(22) + 'unchanged since it was loaded earlier today — nothing sent'); continue; }
       /* Rows the table cannot accept are REPORTED, never silently dropped: a not-null column
          with nothing to put in it is a mapping problem or a bad export, and both need naming. */
       const mapped = []; let unusable = 0;
@@ -253,7 +291,6 @@ export async function loadAll({ client, map = MAP, readRows, log = console.log, 
       const twins = dedupeByKey(mapped, keyCols).dropped;
       grandIn += rows.length;
 
-      const before = (await client.query(`select count(*)::int n from ${m.table}`)).rows[0].n;
       let send = mapped, dayNote = '';
       if (m.delta && mapped.length) {
         const deduped = dedupeByKey(mapped, keyCols).rows;
@@ -266,19 +303,19 @@ export async function loadAll({ client, map = MAP, readRows, log = console.log, 
           + (surplus.length ? ' · the lake holds MORE rows than the store for ' + surplus.length + ' day(s) ' + surplus[0]
             + (surplus.length > 1 ? '…' + surplus[surplus.length - 1] : '') + ' — twins an upsert cannot remove (not re-sent)' : '');
       }
+      let added = 0;
       if (!dry && send.length) {
         const stm = upsertStatements(m, send, chunk);
         for (let k = 0; k < stm.length; k++) {
-          try { await client.query(stm[k].text, stm[k].params); }
+          try { added += (((await client.query(stm[k].text, stm[k].params)) || {}).rows || []).filter((r) => r.fresh).length; fresh[src] = added; }
           catch (e) { throw Object.assign(new Error('chunk ' + (k + 1) + '/' + stm.length + ': ' + ((e && e.message) || e)), { code: e && e.code, detail: e && e.detail, hint: e && e.hint }); }
         }
       }
-      const after = (await client.query(`select count(*)::int n from ${m.table}`)).rows[0].n;
-      grandOut += after - before;
+      grandOut += added; fresh[src] = added;
+      if (sig && !dry) signatures[src] = sig;   // only once every statement went through
 
       log('  ' + src.padEnd(22) + String(rows.length).padStart(7) + ' blob rows → '
-        + String(mapped.length).padStart(7) + ' mapped   table ' + String(before).padStart(6) + ' → ' + String(after).padStart(6)
-        + '   new ' + String(after - before).padStart(6)
+        + String(mapped.length).padStart(7) + ' mapped   new ' + String(added).padStart(6)
         + (unusable ? '   unusable (no key): ' + unusable : '')
         + (twins ? '   twin rows collapsed (same key, last kept): ' + twins : '') + dayNote);
     } catch (e) {
@@ -294,7 +331,7 @@ export async function loadAll({ client, map = MAP, readRows, log = console.log, 
       }
     }
   }
-  return { grandIn, grandOut, failed, reasons, aborted };
+  return { grandIn, grandOut, failed, reasons, aborted, fresh, signatures };
 }
 
 /* AFTER THE LOAD — data first, report second (2026-10-09). Every source had loaded ("new 0") and the step still said
@@ -302,25 +339,41 @@ export async function loadAll({ client, map = MAP, readRows, log = console.log, 
    passed the 5-minute statement timeout, and because agent_day's refresh came after it, a run that DID add rows would
    have left agent_day behind. So: the refresh runs first; the report runs only when something new landed (otherwise
    nothing it counts can have changed); and a report that fails is a warning in the log, never the step's verdict.
-   After a client-side query timeout neither runs — the connection may still be busy (014 review T-R2). */
-export async function afterLoad({ client, grandOut, aborted, dry, log = console.log }) {
-  if (aborted) { log('\nSTOPPED after a query timeout (' + aborted + ') — the lake audit and the agent_day refresh are skipped.'); return { failed: false, auditNote: 'skipped after a query timeout' }; }
-  if (!grandOut) return { failed: false, auditNote: 'skipped — nothing new loaded' };
+   After a client-side query timeout neither runs — the connection may still be busy (014 review T-R2).
+   SPEC 092: agent_day is rebuilt only when a source it is built from has a new row (`fresh`; without it, any new row), and the
+   report (~85 s; every key it counts is already enforced by the table) runs once a day — `audit` false = it has run today.
+   `refreshDue` = an earlier run added rows and never got its refresh through: it is owed, even when this run adds nothing. */
+/** is agent_day behind? A source it reads has a new row — in a load that then failed too — or an earlier refresh is still owed */
+export const refreshNeeded = (fresh, refreshDue) => !!refreshDue || AGENT_DAY_SOURCES.some((k) => (fresh || {})[k] > 0);
+export const AGENT_DAY_SOURCES = ['ATTENDANCE', 'QA_EVALUATIONS', 'SF_OPEN_CASES', 'SF_CLOSED_CASES', 'VICI_CALL_REPORT'];
+export async function afterLoad({ client, grandOut, aborted, dry, log = console.log, fresh = null, audit = true, refreshDue = false }) {
+  if (aborted) { log('\nSTOPPED after a query timeout (' + aborted + ') — the lake audit and the agent_day refresh are skipped.'); return { failed: false, audited: false, auditNote: 'skipped after a query timeout' }; }
+  if (!grandOut && !refreshDue) return { failed: false, audited: false, auditNote: 'skipped — nothing new loaded' };
   /* agent_day is built from these tables and was only ever refreshed by the rake after ITS loads —
      so when this tool was the one adding days (Vici, closed cases) the view sat behind (14–21 Sep 2026). */
-  if (!dry) { log('refreshing agent_day…'); await client.query('refresh materialized view concurrently agent_day'); }
+  if (!dry && (!fresh || refreshNeeded(fresh, refreshDue))) { log('refreshing agent_day…'); await client.query('refresh materialized view concurrently agent_day'); }
+  if (!audit || !grandOut) return { failed: false, audited: false, auditNote: audit ? 'skipped — nothing new loaded' : 'skipped — the duplicate report already ran today' };
   try {
-    const audit = await client.query('select * from lake_duplicates order by source');   // the contract, straight from the database
+    const report = await client.query('select * from lake_duplicates order by source');   // the contract, straight from the database
     log('\n  ' + 'source'.padEnd(20) + 'rows'.padStart(9) + 'distinct'.padStart(11) + '   one row, one fact?');
-    for (const r of audit.rows)
+    for (const r of report.rows)
       log('  ' + r.source.padEnd(20) + String(r.rows).padStart(9) + String(r.distinct_keys).padStart(11)
         + '   ' + (String(r.rows) === String(r.distinct_keys) ? 'yes' : 'NO — ' + (r.rows - r.distinct_keys) + ' extra'));
-    return { failed: false, auditNote: 'ran' };
+    return { failed: false, audited: true, auditNote: 'ran' };
   } catch (e) {
     const note = 'duplicate report skipped (warning, not a failure): ' + pgLine(e);
     log('\n' + note);
-    return { failed: false, auditNote: note };
+    return { failed: false, audited: true, auditNote: note };
   }
+}
+
+/* after a query timeout the run's own connection is still busy: the record goes over a second, short one. A record that
+   cannot be written is said in the log — the run has already failed, and the next one reads the stores again. */
+export async function onFreshConnection(newClient, fn, log = console.log) {
+  const c = newClient(); c.on('error', swallow);
+  try { await c.connect(); await fn(c); return true; }
+  catch (e) { log('the record of this run could not be saved: ' + pgLine(e)); return false; }
+  finally { await c.end().catch(swallow); }
 }
 
 async function main() {
@@ -335,8 +388,9 @@ async function main() {
 
   /* query_timeout is the client-side bound (a dead socket never answers a statement_timeout);
      connectionTimeoutMillis bounds the connect itself */
-  const client = new pg.Client({ connectionString: env.SUPABASE_DB_URL, ssl: { rejectUnauthorized: false }, statement_timeout: 300000,
+  const newClient = () => new pg.Client({ connectionString: env.SUPABASE_DB_URL, ssl: { rejectUnauthorized: false }, statement_timeout: 300000,
     query_timeout: 330000, connectionTimeoutMillis: 60000, keepAlive: true });
+  const client = newClient();
   /* WITHOUT THIS LISTENER a dropped connection is an "Unhandled 'error' event" crash — the run dies with
      no source named. With it, the in-flight query rejects and its source is reported FAILED. */
   client.on('error', (e) => { console.error('FAILED: the database connection dropped — ' + pgLine(e)); process.exitCode = 1; });
@@ -346,17 +400,28 @@ async function main() {
   await client.query(`set statement_timeout to '300s'`);
   try {
     console.log((DRY ? 'DRY RUN — nothing will be written' : 'LOADING') + '\n');
-    const readRows = async (src) => {
+    /* --source and --dry always read the store in full; a scheduled run skips what it already loaded today (SAST) */
+    const today = new Date(Date.now() + 2 * 3600000).toISOString().slice(0, 10);
+    const state = await readState(client, today);
+    const seen = ONLY || DRY ? {} : state.sources;
+    const readRows = async (src, known) => {
       const r = await fetch(`${env.SUPABASE_URL}/storage/v1/object/raw/kv/cb-facts-${src}`, { headers: H });
       if (!r.ok) { console.log('  ' + src.padEnd(22) + 'no blob (' + r.status + ')'); return null; }
-      try { return JSON.parse(storeText(Buffer.from(await r.arrayBuffer()))); }   // plain or kept-compressed (spec 013)
-      catch { console.log('  ' + src.padEnd(22) + 'not JSON'); return null; }
+      try {
+        const text = storeText(Buffer.from(await r.arrayBuffer())), sig = signatureOf(text);   // plain or kept-compressed (spec 013)
+        return { sig, rows: sig === known ? null : JSON.parse(text) };
+      } catch { console.log('  ' + src.padEnd(22) + 'not JSON'); return null; }
     };
-    const { grandIn, grandOut, failed, reasons, aborted } = await loadAll({ client, readRows, dry: DRY, only: ONLY });
+    const { grandIn, grandOut, failed, reasons, aborted, fresh, signatures } = await loadAll({ client, readRows, dry: DRY, only: ONLY, seen });
 
     console.log('\n' + (DRY ? 'dry run. ' : '') + grandIn.toLocaleString('en-ZA') + ' blob rows considered, '
       + grandOut.toLocaleString('en-ZA') + ' new row(s) in the lake.');
-    await afterLoad({ client, grandOut, aborted, dry: DRY });
+    /* recorded BEFORE the refresh, with the refresh owed: if it fails or the run is killed, the next run still does it */
+    const due = refreshNeeded(fresh, state.refreshDue), record = (audited, refreshDue, c = client) => saveState(c, nextState({ state, today, signatures, failed, audited, refreshDue }));
+    if (!DRY && !aborted) await record(false, due);
+    if (!DRY && aborted) await onFreshConnection(newClient, (c) => record(false, due, c));
+    const { audited } = await afterLoad({ client, grandOut, aborted, dry: DRY, fresh, audit: state.auditDay !== today, refreshDue: state.refreshDue });
+    if (!DRY && !aborted && (audited || due)) await record(audited, false);
     if (failed.length) { console.error('FAILED: ' + failed.map((s) => s + ' — ' + reasons[s]).join(' · ')); process.exitCode = 1; }
   } finally { await client.end().catch(swallow); }
 }
